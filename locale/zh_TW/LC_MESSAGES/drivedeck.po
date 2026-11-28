@@ -1,7 +1,13 @@
 # DriveDeck : traduction "zh_TW"
 msgid ""
 msgstr ""
+"Project-Id-Version: DriveDeck 2.5.1\n"
+"PO-Revision-Date: 2026-11-28 00:00+0000\n"
+"Last-Translator: DriveDeck contributors\n"
+"Language-Team: DriveDeck contributors\n"
+"MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
 "Language: zh_TW\n"
 
 msgid "1 item"
@@ -192,9 +198,6 @@ msgstr "類別"
 
 msgid "Chassis type"
 msgstr "機殼類型"
-
-msgid "Check for a new version once a week"
-msgstr "每週檢查一次新版本"
 
 msgid "Chipset (from the model name)"
 msgstr "晶片組(依型號名稱)"
@@ -1321,17 +1324,11 @@ msgstr "顯示記憶體類型"
 msgid "Vendor"
 msgstr "廠商"
 
-msgid "Version {version} of DriveDeck is available. To update, download it and run ./install.sh again."
-msgstr "DriveDeck {version} 版本已推出。若要更新，請下載後重新執行 ./install.sh。"
-
 msgid "Version {version} · Plasma version"
 msgstr "版本 {version} · Plasma 版"
 
 msgid "Videos"
 msgstr "影片"
-
-msgid "View"
-msgstr "檢視"
 
 msgid "Virtualization"
 msgstr "虛擬化"

@@ -1,7 +1,13 @@
 # DriveDeck : traduction "ja"
 msgid ""
 msgstr ""
+"Project-Id-Version: DriveDeck 2.5.1\n"
+"PO-Revision-Date: 2026-11-28 00:00+0000\n"
+"Last-Translator: DriveDeck contributors\n"
+"Language-Team: DriveDeck contributors\n"
+"MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
 "Language: ja\n"
 
 msgid "1 item"
@@ -192,9 +198,6 @@ msgstr "カテゴリー"
 
 msgid "Chassis type"
 msgstr "筐体の種類"
-
-msgid "Check for a new version once a week"
-msgstr "週に 1 回新しいバージョンを確認する"
 
 msgid "Chipset (from the model name)"
 msgstr "チップセット (モデル名から)"
@@ -1321,17 +1324,11 @@ msgstr "VRAM の種類"
 msgid "Vendor"
 msgstr "ベンダー"
 
-msgid "Version {version} of DriveDeck is available. To update, download it and run ./install.sh again."
-msgstr "DriveDeck のバージョン {version} が利用可能です。更新するには、ダウンロードして ./install.sh をもう一度実行してください。"
-
 msgid "Version {version} · Plasma version"
 msgstr "バージョン {version} · Plasma 版"
 
 msgid "Videos"
 msgstr "ビデオ"
-
-msgid "View"
-msgstr "表示"
 
 msgid "Virtualization"
 msgstr "仮想化"

@@ -2179,7 +2179,7 @@ def charger_cache_disques():
     return []
 
 
-_DISQUES_ECRIT = None
+_DISQUES_ECRIT: str | None = None
 _DISQUES_STAND = [None, 0.0]   # (Signatur ohne Füllstände, Zeitpunkt) des letzten Schreibens
 
 
@@ -2202,7 +2202,7 @@ def enregistrer_cache_disques(liste):
         pass
 
 
-_RESEAU_ECRIT = None   # cachesEcriture : dernier contenu écrit, pour ne réécrire que si la liste change
+_RESEAU_ECRIT: str | None = None   # cachesEcriture : dernier contenu écrit, pour ne réécrire que si la liste change
 
 
 def enregistrer_cache_reseau(liste):
@@ -2233,7 +2233,7 @@ def charger_cache_imprimantes():
     return []
 
 
-_PRN_ECRIT = None   # cachesEcriture
+_PRN_ECRIT: str | None = None   # cachesEcriture
 
 
 def enregistrer_cache_imprimantes(liste):
@@ -2802,75 +2802,6 @@ def cartes_scanners(scanners, trouves, imprimantes):
                     "icon": disk_icon(["scanner", "document-scan", "printer"]), "statusText": texte,
                     "device": "", "uri": s["device"], "inks": [], "indicator": True, "scanner": True, "offline": not present})
     return res
-
-
-# miseAJour : au plus une fois par semaine, DriveDeck demande à GitHub le numéro de la dernière
-# version publiée. Rien n'est installé : un bandeau propose seulement d'ouvrir la page de la version.
-# Aucune donnée personnelle n'est envoyée (GitHub voit l'adresse IP, comme pour toute visite).
-# Désactivable dans « À propos ». Essai du bandeau : DRIVEDECK_MAJ_TEST=9.9 python3 drivedeck.py
-MAJ_CONFIG = os.path.join(CONFIG_DIR, "mise-a-jour.json")
-# Fork : leer = keine Update-Prüfung (das Original-Repository würde sonst ein Update melden, das diesen Fork
-# überschreibt). Für ein eigenes Repository z. B.:
-#   MAJ_API  = "https://api.github.com/repos/DEIN-NAME/DEIN-REPO/releases/latest"
-#   MAJ_PAGE = "https://github.com/DEIN-NAME/DEIN-REPO/releases/latest"
-MAJ_API = ""
-MAJ_PAGE = ""
-MAJ_INTERVALLE = 7 * 24 * 3600
-
-
-def _version_tuple(v):
-    """(1, 1) et (1, 1, 0) sont la même version : on complète par des zéros avant de comparer.
-    Eine Vorabversion ist älter als die fertige : alpha < beta < rc < Endversion, innerhalb einer Stufe zählen alle Zahlen
-    (2.0.0-beta.8.6 < 2.0.0-rc1 < 2.0.0-rc2 < 2.0.0). Unbekannte Bezeichnungen zählen wie beta."""
-    kern, _, vor = (v or "").partition("-")
-    t = [int(x) for x in re.findall(r"\d+", kern)[:3]]
-    if not t:
-        return ()
-    kern3 = tuple(t + [0] * (3 - len(t)))
-    if not vor:
-        return kern3 + (1, 0, 0, 0, 0)
-    stufe = {"alpha": 0, "a": 0, "beta": 1, "b": 1, "rc": 2}.get((re.match(r"[A-Za-z]+", vor) or [""])[0].lower(), 1)
-    nummer = [int(x) for x in re.findall(r"\d+", vor)[:3]]
-    return kern3 + (0, stufe, *nummer, *([0] * (3 - len(nummer))))
-
-
-def charger_maj():
-    etat = {"last": 0, "latest": "", "url": "", "enabled": True}
-    try:
-        with open(MAJ_CONFIG, encoding="utf-8") as f:
-            data = json.load(f)
-        etat["last"] = float(data.get("last", 0))
-        etat["latest"] = str(data.get("latest", ""))
-        etat["url"] = str(data.get("url", ""))
-        etat["enabled"] = bool(data.get("enabled", True))
-    except (OSError, ValueError, TypeError, AttributeError):
-        pass
-    return etat
-
-
-def enregistrer_maj(etat):
-    try:
-        os.makedirs(CONFIG_DIR, exist_ok=True)
-        schreibe_atomar(MAJ_CONFIG, json.dumps(etat))
-    except OSError:
-        pass
-
-
-def lire_derniere_version():
-    """(version, adresse de la page) de la dernière version publiée sur GitHub, ou None (hors ligne, erreur)."""
-    import urllib.request
-    try:
-        req = urllib.request.Request(MAJ_API, headers={"User-Agent": "DriveDeck/" + APP_VERSION,
-                                                       "Accept": "application/vnd.github+json"})
-        with urllib.request.urlopen(req, timeout=8) as r:
-            data = json.loads(r.read(200000).decode("utf-8"))
-        tag = str(data.get("tag_name", "")).lstrip("vV")
-        url = str(data.get("html_url", ""))
-        if not _version_tuple(tag) or not MAJ_PAGE or not url.startswith(MAJ_PAGE.rsplit("/releases", 1)[0] + "/"):
-            return None
-        return tag, url
-    except Exception:
-        return None
 
 
 # werkzeuge : externe Programme der Ribbon-Gruppe « Tools » ; je Aufgabe das erste vorhandene (GUI vor Terminal).
@@ -3817,7 +3748,7 @@ def bildschirme():
 
 
 def sammle_ram():
-    gesamt, frei = lire_ram()
+    gesamt, _frei = lire_ram()
     swap = 0
     for ligne in (_lire_texte("/proc/meminfo") or "").splitlines():
         if ligne.startswith("SwapTotal:"):
@@ -4524,7 +4455,6 @@ class Backend(QObject):
     netUpdated = pyqtSignal(list)
     disksUpdated = pyqtSignal(list)
     printersUpdated = pyqtSignal(list)
-    updateAvailable = pyqtSignal(str, str)   # miseAJour : (version, adresse de la page)
     printersChanged = pyqtSignal()
     ioChanged = pyqtSignal()
     clickModeChanged = pyqtSignal()
@@ -4592,7 +4522,6 @@ class Backend(QObject):
         self._scanWake = threading.Event()
         self._schleifen = []   # die Dauer-Threads : beim Beenden kurz abwarten (shutdown)
         self._starten(self._scanLoop)
-        self._maj = charger_maj()
         self._einst = lade_einstellungen()
         self._einfachklick = einfachklick_aktiv(self._einst["click_mode"])
         self._kdeglobalsBeobachten()
@@ -4624,7 +4553,6 @@ class Backend(QObject):
         threading.Thread(target=zaehlen, daemon=True).start()
         if self._einst["desktop_name"] != self._einst["custom_name"] or self._einst["custom_name"]:
             self._desktopAbgleichen()   # nachholen, falls das Beenden den letzten Abgleich abgeschnitten hat ; und nach einer Neuinstallation
-        self._starten(self._verifierMaj)
         self._starten(self._diskLoop)
         self._starten(self._netLoop)
         self._starten(self._printLoop)
@@ -5320,32 +5248,6 @@ class Backend(QObject):
             self._prnWake.wait(3)
             self._prnWake.clear()
 
-    def _verifierMaj(self):
-        try:
-            self._verifierMajWork()
-        except Exception as e:   # kaputte Einstellungsdatei o. Ä. : still weitermachen, kein Traceback im Thread
-            print("[drivedeck] mise à jour :", e)
-
-    def _verifierMajWork(self):
-        # miseAJour : prévient d'une version plus récente (déjà connue, ou lue sur GitHub au plus une fois par semaine)
-        if not MAJ_API:   # Fork ohne eigenes Repository : nichts prüfen
-            return
-        if _ENDE.wait(1.5):   # laisse la fenêtre s'afficher d'abord
-            return
-        if not self._maj["enabled"]:   # case décochée dans « À propos » : ni vérification ni bandeau (essai compris)
-            return
-        test = os.environ.get("DRIVEDECK_MAJ_TEST", "")
-        if test:
-            self.updateAvailable.emit(test, MAJ_PAGE)
-            return
-        if time.time() - self._maj["last"] >= MAJ_INTERVALLE:
-            lu = lire_derniere_version()
-            if lu:
-                self._maj.update({"last": time.time(), "latest": lu[0], "url": lu[1]})
-                enregistrer_maj(dict(self._maj))   # Kopie : der Schreibvorgang iteriert, ein anderer Thread kann ändern
-        if _version_tuple(self._maj["latest"]) > _version_tuple(APP_VERSION):
-            self.updateAvailable.emit(self._maj["latest"], self._maj["url"] or MAJ_PAGE)
-
     @pyqtProperty(bool, notify=clickModeChanged)
     def singleClick(self):
         """Öffnen mit einem Klick (Systemeinstellung des Desktops) ; Doppelklick bleibt sonst die Regel."""
@@ -5685,19 +5587,6 @@ class Backend(QObject):
             self.customNameChanged.emit()
             # Startereintrag im Hintergrund nachziehen : ohne Qt-Aufrufe, darf beim Beenden einfach abbrechen
             self._desktopAbgleichen()
-
-    @pyqtProperty(bool, constant=True)
-    def updateCheck(self):
-        return self._maj["enabled"] and bool(MAJ_API)
-
-    @pyqtProperty(bool, constant=True)
-    def updateSupported(self):
-        return bool(MAJ_API)
-
-    @pyqtSlot(bool)
-    def setUpdateCheck(self, actif):
-        self._maj["enabled"] = bool(actif)
-        enregistrer_maj(dict(self._maj))
 
     def _scanLoop(self):
         # scannersInfo : recherche lente (~10 s), au démarrage puis toutes les 10 minutes ou sur « Actualiser ».
@@ -6457,7 +6346,6 @@ QQC2.ApplicationWindow {
     readonly property bool sysDeko: winDecoInit === true
     flags: sysDeko ? Qt.Window : (Qt.Window | Qt.FramelessWindowHint)
     color: "transparent"
-    readonly property real glassHead: glassFx.active ? 0.95 : 1.0   // Titelbalken und Ribbon
     readonly property real glassBody: glassFx.active ? 0.93 : 1.0   // Inhalt und Fußzeile
     readonly property bool framed: !sysDeko && visibility !== 4 && visibility !== 5   // eigener Rahmen, weder maximiert noch Vollbild : Rand und Griffe
     readonly property real cornerR: framed ? 12 : 0   // Eckenradius (Python liest ihn für die Blur-Region)
@@ -6501,6 +6389,14 @@ QQC2.ApplicationWindow {
         }
     }
     // Sparkline der letzten 60 s : Linie mit weich auslaufender Fläche darunter
+    // Label, das beim Kürzen (…) den vollen Text als Tooltip zeigt : Titel, Namen und Statuszeilen mit variabler Länge
+    component ElideLabel: QQC2.Label {
+        elide: Text.ElideRight
+        HoverHandler { id: elideHover }
+        QQC2.ToolTip.visible: truncated && elideHover.hovered
+        QQC2.ToolTip.delay: 400
+        QQC2.ToolTip.text: text
+    }
     component Spark: Item {
         id: sp
         property var values: []
@@ -6835,7 +6731,6 @@ QQC2.ApplicationWindow {
     LazyMenu {
         id: nameMenuL
         sourceComponent: QQC2.Menu {
-            id: nameMenu
             QQC2.MenuItem {
                 text: win.trad("Rename…")
                 icon.name: "edit-rename"
@@ -6914,7 +6809,7 @@ QQC2.ApplicationWindow {
             Keys.onEscapePressed: { keyHandler.forceActiveFocus(); win.enterMain() }
             Rectangle {   // Hover : zarte Glasfläche
                 anchors.fill: parent
-                radius: 8
+                radius: win.rCard
                 color: win.darkTheme ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.04)
                 opacity: shHover.hovered ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
@@ -7374,9 +7269,6 @@ QQC2.ApplicationWindow {
         height: 0
         readonly property bool dark: Kirigami.Theme.backgroundColor.hslLightness < 0.5
         readonly property color accent: Kirigami.Theme.highlightColor
-        // Ohne Plasma-Farbschema (z. B. andere Umgebung) liefert Kirigami Schwarz : dann feste, gut lesbare Ersatzfarben
-        readonly property color negative: Kirigami.Theme.negativeTextColor.hslLightness < 0.05 ? "#da4453" : Kirigami.Theme.negativeTextColor
-        readonly property color neutral: Kirigami.Theme.neutralTextColor.hslLightness < 0.05 ? "#f67400" : Kirigami.Theme.neutralTextColor
     }
     readonly property bool darkTheme: themeProbe.dark
     // Eine Statuspalette (Apple-Systemtöne) : Füllstand im Akzent (bei rötlichem Akzent Systemblau), Warnung Orange, Alarm Rot
@@ -8176,6 +8068,14 @@ QQC2.ApplicationWindow {
                 return i
         return -1
     }
+    function keyHandlerName() {
+        if (navZone === "sidebar" && sidebarUsable) {
+            let r = sideCurrent()
+            return (r !== null && r.label) ? r.label : trad("Quick access")
+        }
+        var it = navEntry(selectedKey)
+        return (it !== null && it.e && it.e.label) ? it.e.label : win.title
+    }
     function sideCurrent() {
         var i = sideIndexOfKey(sideSelKey)
         return i < 0 ? null : sideNavRows()[i]
@@ -8371,6 +8271,9 @@ QQC2.ApplicationWindow {
         height: 0
         focus: true
         Keys.onPressed: function(event) { win.handleKey(event) }
+        // Screenreader : der gewählte Eintrag (Hauptbereich oder Seitenleiste), sonst der Bereich selbst
+        Accessible.role: Accessible.List
+        Accessible.name: win.keyHandlerName()
     }
     function showPrinter(d) {
         printerDialog.info = d
@@ -9231,11 +9134,21 @@ QQC2.ApplicationWindow {
                 Layout.fillHeight: true
                 spacing: 0
 
-                // Kategorien : ruhige Pillen wie in der Seitenleiste des Hauptfensters ; bei einer Suche die Trefferzahl
+                // Kategorien : ruhige Pillen wie in der Seitenleiste des Hauptfensters ; bei einer Suche die Trefferzahl.
+                // Breite folgt dem längsten Kategorienamen der Sprache (pt_BR, nl, ja …), höchstens 280 px : bei der Startgröße
+                // 1180 px bleiben so mindestens 900 px Inhalt und damit die Kartenpaare ; Rest gekürzt mit Tooltip
                 Rectangle {
-                    Layout.preferredWidth: Math.round(208 * win.fontGrow)
+                    readonly property real titelMax: {
+                        var m = 0
+                        for (let i = 0; i < hwWin.tabs.length; i++)
+                            m = Math.max(m, hwKatFm.advanceWidth(hwWin.tabs[i].title))
+                        return m
+                    }
+                    Layout.preferredWidth: Math.min(Math.round(280 * win.fontGrow),
+                                                    Math.max(Math.round(208 * win.fontGrow), Math.ceil(titelMax) + 46 + Math.round(18 * win.fontGrow)))
                     Layout.fillHeight: true
                     color: win.sideTint
+                    FontMetrics { id: hwKatFm; font.family: win.uiFont; font.pixelSize: win.px13 }
                     ListView {
                         id: hwList
                         objectName: "hwCategories"
@@ -9283,12 +9196,11 @@ QQC2.ApplicationWindow {
                                     Layout.preferredWidth: Math.round(18 * win.fontGrow)
                                     Layout.preferredHeight: Math.round(18 * win.fontGrow)
                                 }
-                                QQC2.Label {
+                                ElideLabel {
                                     Layout.fillWidth: true
                                     text: hwTab.modelData.title
                                     font.family: win.uiFont
                                     font.pixelSize: win.px13
-                                    elide: Text.ElideRight
                                 }
                                 Rectangle {   // Trefferzahl der Suche : kleine Glas-Pille
                                     visible: hwTab.n > 0
@@ -9460,7 +9372,7 @@ QQC2.ApplicationWindow {
                                                         Layout.preferredWidth: 18
                                                         Layout.preferredHeight: 18
                                                     }
-                                                    QQC2.Label {
+                                                    ElideLabel {
                                                         Layout.fillWidth: hwKarte.tabelle
                                                         Layout.maximumWidth: hwKarte.tabelle ? 100000 : Math.max(60, hwKarte.width - 150)   // Plakette direkt dahinter
                                                         text: hwKarte.modelData.title
@@ -9579,7 +9491,7 @@ QQC2.ApplicationWindow {
                                                                 }
                                                                 Item { Layout.fillWidth: true }
                                                             }
-                                                            QQC2.Label {
+                                                            ElideLabel {
                                                                 visible: text !== ""
                                                                 Layout.fillWidth: true
                                                                 text: hwHero.unterzeile
@@ -9600,10 +9512,9 @@ QQC2.ApplicationWindow {
                                                     }
                                                     QQC2.ToolTip.visible: hwHeroHover.hovered && hwHero.heldItem !== null
                                                     QQC2.ToolTip.delay: 900
-                                                    QQC2.ToolTip.text: hwHero.heldItem !== null ? hwHero.heldItem.k + ": " + hwHero.heldItem.v + "\n" + win.trad("Click to copy") : ""
+                                                    QQC2.ToolTip.text: hwHero.heldItem !== null ? hwHero.heldItem.k + ": " + hwHero.heldItem.v + "\\n" + win.trad("Click to copy") : ""
                                                 }
                                                 GridLayout {   // KPI-Kacheln : großer Wert (Tabellenziffern), darunter Name und ggf. eine Unterzeile
-                                                    id: hwKpis
                                                     visible: hwKarte.rollen.kpi.length > 0
                                                     Layout.fillWidth: true
                                                     Layout.leftMargin: 8
@@ -9696,7 +9607,7 @@ QQC2.ApplicationWindow {
                                                             }
                                                             QQC2.ToolTip.visible: hwKachelHover.hovered
                                                             QQC2.ToolTip.delay: 900
-                                                            QQC2.ToolTip.text: hwKachel.it.k + ": " + hwKachel.it.v + "\n" + win.trad("Click to copy")
+                                                            QQC2.ToolTip.text: hwKachel.it.k + ": " + hwKachel.it.v + "\\n" + win.trad("Click to copy")
                                                         }
                                                     }
                                                 }
@@ -9805,7 +9716,7 @@ QQC2.ApplicationWindow {
                                                             }
                                                             QQC2.ToolTip.visible: hwMonHover.hovered
                                                             QQC2.ToolTip.delay: 900
-                                                            QQC2.ToolTip.text: hwMon.it.v + "\n" + win.trad("Click to copy")
+                                                            QQC2.ToolTip.text: hwMon.it.v + "\\n" + win.trad("Click to copy")
                                                         }
                                                     }
                                                 }
@@ -9953,7 +9864,7 @@ QQC2.ApplicationWindow {
                                                         }
                                                         QQC2.ToolTip.visible: hwZeileHover.hovered
                                                         QQC2.ToolTip.delay: 900
-                                                        QQC2.ToolTip.text: (hwZeile.modelData.d ? hwZeile.modelData.v + "\n" : "") + win.trad("Click to copy")
+                                                        QQC2.ToolTip.text: (hwZeile.modelData.d ? hwZeile.modelData.v + "\\n" : "") + win.trad("Click to copy")
                                                     }
                                                 }
                                                 }
@@ -9977,7 +9888,6 @@ QQC2.ApplicationWindow {
                 Layout.rightMargin: 16
                 spacing: 8
                 QQC2.Button {   // Speicherbänke brauchen Root : nur auf Wunsch, mit Rückfrage von Plasma
-                    id: hwRootKnopf
                     visible: (hwWin.aktTab.id === "cpu" || hwWin.aktTab.id === "ram") && hwWin.report.needsRoot === true
                     icon.name: "dialog-password"
                     text: win.trad("Read slot details (administrator)")
@@ -10482,13 +10392,6 @@ QQC2.ApplicationWindow {
                 text: win.trad("Send test notification")
                 icon.name: "preferences-desktop-notification"
                 onClicked: backend.sendTestNotification()
-            }
-            QQC2.CheckBox {   // miseAJour (1.1) : nur, wenn eine eigene Update-Adresse eingetragen ist
-                Layout.fillWidth: true
-                visible: (backend && backend.updateSupported)
-                text: win.trad("Check for a new version once a week")
-                checked: (backend && backend.updateCheck)
-                onToggled: backend.setUpdateCheck(checked)
             }
         }
     }
@@ -11342,34 +11245,6 @@ QQC2.ApplicationWindow {
         }
         // Keine harte Trennlinie unter dem Ribbon : der Übergang entsteht allein durch den Farbton (Header-Farbsatz)
 
-        // miseAJour (1.1) : bandeau « nouvelle version disponible » (rien ne s'installe tout seul)
-        Kirigami.InlineMessage {
-            id: majBandeau
-            property string version: ""
-            property string adresse: ""
-            Layout.fillWidth: true
-            Layout.margins: 8
-            type: Kirigami.MessageType.Information
-            showCloseButton: true
-            visible: false
-            text: win.trad("Version {version} of DriveDeck is available. To update, download it and run ./install.sh again.").replace("{version}", version)
-            actions: [
-                Kirigami.Action {
-                    text: win.trad("View")
-                    icon.name: "internet-web-browser"
-                    onTriggered: Qt.openUrlExternally(majBandeau.adresse)
-                }
-            ]
-            Connections {
-                target: backend
-                function onUpdateAvailable(version, adresse) {
-                    majBandeau.version = version
-                    majBandeau.adresse = adresse
-                    majBandeau.visible = true
-                }
-            }
-        }
-
         // Zone de contenu (couleurs "contenu" de Plasma) ; reicht bis zum Fensterrand, die unteren Ecken sind gerundet
         Rectangle {
             Layout.fillWidth: true
@@ -11508,7 +11383,6 @@ QQC2.ApplicationWindow {
                                 LazyMenu {
                                     id: folderMenuL
                                     sourceComponent: QQC2.Menu {
-                                        id: folderMenu
                                         QQC2.MenuItem {
                                             text: win.openLabel(modelData.path)
                                             icon.name: win.openIcon(modelData.path)
@@ -11640,7 +11514,7 @@ QQC2.ApplicationWindow {
                                             Layout.fillWidth: true
                                             Layout.bottomMargin: 2
                                             spacing: Kirigami.Units.largeSpacing
-                                            QQC2.Label { text: modelData.label; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+                                            ElideLabel { text: modelData.label; font.weight: Font.DemiBold; Layout.fillWidth: true }   // gekürzt : voller Name im Tooltip
                                             // festplattenTemperatur : Chip, nur wenn ein Sensor einen Wert liefert (NVMe, SATA mit drivetemp, SMART über udisks)
                                             Rectangle {
                                                 id: tempChip
@@ -11916,7 +11790,6 @@ QQC2.ApplicationWindow {
                                 LazyMenu {
                                     id: diskMenuL
                                     sourceComponent: QQC2.Menu {
-                                        id: diskMenu
                                         QQC2.MenuItem {
                                             text: win.openLabel(modelData.mountpoint)
                                             icon.name: win.openIcon(modelData.mountpoint)
@@ -12088,7 +11961,7 @@ QQC2.ApplicationWindow {
                                         Layout.alignment: Qt.AlignVCenter
                                         spacing: Kirigami.Units.smallSpacing
 
-                                        QQC2.Label {
+                                        ElideLabel {
                                             text: modelData.label
                                             font.weight: Font.DemiBold
                                             Layout.bottomMargin: 2
@@ -12219,7 +12092,6 @@ QQC2.ApplicationWindow {
                                 LazyMenu {
                                     id: netMenuL
                                     sourceComponent: QQC2.Menu {
-                                        id: netMenu
                                         QQC2.MenuItem {
                                             text: win.openLabel(modelData.mountpoint)
                                             icon.name: win.openIcon(modelData.mountpoint)
@@ -12344,13 +12216,13 @@ QQC2.ApplicationWindow {
                                         Layout.alignment: Qt.AlignVCenter
                                         spacing: Kirigami.Units.smallSpacing
 
-                                        QQC2.Label {
+                                        ElideLabel {
                                             text: modelData.label
                                             font.weight: Font.DemiBold
                                             Layout.fillWidth: true
                                             elide: Text.ElideRight
                                         }
-                                        QQC2.Label {
+                                        ElideLabel {
                                             text: modelData.statusText
                                             font: win.infoFont
                                             opacity: 0.75
@@ -12375,7 +12247,9 @@ QQC2.ApplicationWindow {
                                                 delegate: Item {
                                                     width: 8
                                                     height: 40
-                                                    readonly property bool dark: Qt.colorEqual(modelData.color, "#000000")
+                                                    // Schwarz und sehr dunkle Töne (#000000 vom Drucker, #222222 aus dem Farbnamen) : auf dunklem Grund unsichtbar
+                                                    readonly property color farbe: modelData.color
+                                                    readonly property bool dark: farbe.hslLightness < 0.2
                                                     // Niedrigstand (Schwelle des Druckers, sonst 10 % : modelData.low) : rote Kontur, sie pulsiert sanft (nur bei sichtbarem Fenster)
                                                     readonly property bool low: modelData.low === true
                                                     property real pulse: 0
@@ -12387,7 +12261,7 @@ QQC2.ApplicationWindow {
                                                     }
                                                     Rectangle {   // Slot : 100-%-Skala, die Füllung zeigt den Stand relativ zur vollen Höhe
                                                         anchors.fill: parent
-                                                        radius: 4
+                                                        radius: win.rSmall
                                                         color: win.darkTheme ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(0, 0, 0, 0.12)   // Glas-Track, kein Kasten
                                                         border.width: parent.low ? 1 : 0
                                                         border.color: Qt.rgba(win.gaugeRed.r, win.gaugeRed.g, win.gaugeRed.b, 0.55 + 0.45 * parent.pulse)
@@ -12399,11 +12273,11 @@ QQC2.ApplicationWindow {
                                                         anchors.bottom: parent.bottom
                                                         width: parent.width
                                                         height: Math.max(parent.width, parent.height * shown / 100)
-                                                        radius: 4
+                                                        radius: win.rSmall
                                                         visible: modelData.level > 0
                                                         // schwarze Tinte würde auf dunklem Thema verschwinden : dann Textfarbe des Themas
                                                         color: parent.dark ? Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.85)
-                                                                           : modelData.color
+                                                                           : parent.farbe
                                                         // im Hellen eine Haarlinie innen : Gelb hebt sich sonst nicht vom Grund ab
                                                         border.width: win.darkTheme ? 0 : 1
                                                         border.color: Qt.rgba(0, 0, 0, 0.14)
@@ -12421,7 +12295,6 @@ QQC2.ApplicationWindow {
                                     }
                                     // Meldet ein Drucker keine Einzelwerte (marker-names / marker-levels), bleibt ein Strich mit Hinweis
                                     Item {
-                                        id: inkNone
                                         visible: inkBox.inks.length === 0 && modelData.indicator !== true && modelData.offline !== true
                                         Layout.preferredWidth: Kirigami.Units.iconSizes.small
                                         Layout.preferredHeight: 40
@@ -12908,7 +12781,6 @@ QQC2.ApplicationWindow {
                         color: win.textSecondary
                     }
                     Kirigami.Icon {
-                        id: ejectIcon
                         visible: r.removable === true && row.istLaufwerk && rowHover.hovered
                         source: "media-eject"
                         Layout.preferredWidth: 16
@@ -13055,7 +12927,7 @@ QQC2.ApplicationWindow {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    QQC2.Label {
+                    ElideLabel {
                         Layout.fillWidth: true
                         text: inspKopf.si.host || ""
                         font.family: win.uiFont
@@ -13063,7 +12935,7 @@ QQC2.ApplicationWindow {
                         font.pixelSize: win.px15
                         elide: Text.ElideRight
                     }
-                    QQC2.Label {
+                    ElideLabel {
                         Layout.fillWidth: true
                         text: (inspKopf.si.os || "") + (inspKopf.si.osVersion ? " " + inspKopf.si.osVersion : "")
                         font: win.kvLabelFont
@@ -13082,7 +12954,6 @@ QQC2.ApplicationWindow {
                 }
             }
             RowLayout {   // Modus B : Symbol 40 px, Titel 15 px, Untertitel 12 px
-                id: detHead
                 anchors.fill: parent
                 visible: win.inspectorItem !== null
                 spacing: 12
@@ -13108,7 +12979,7 @@ QQC2.ApplicationWindow {
                         QQC2.ToolTip.delay: 400
                         QQC2.ToolTip.text: text
                     }
-                    QQC2.Label {
+                    ElideLabel {
                         Layout.fillWidth: true
                         visible: text !== ""
                         text: win.inspStatus(win.inspectorItem)
@@ -13148,7 +13019,6 @@ QQC2.ApplicationWindow {
 
                 // ---- Modus A : Systemübersicht (nichts gewählt)
                 ColumnLayout {
-                    id: heroCol
                     visible: parent.it === null
                     Layout.fillWidth: true
                     spacing: 12
@@ -13202,7 +13072,6 @@ QQC2.ApplicationWindow {
                         spacing: 8
                         Hairline {}
                         RowLayout {   // Kopf : Pfeil, Titel, Zustand ; Klick oder Screenreader-Aktion klappt
-                            id: smartHead
                             Layout.fillWidth: true
                             spacing: 8
                             Accessible.role: Accessible.Button
@@ -13399,7 +13268,7 @@ QQC2.ApplicationWindow {
 """
 
 
-APP_VERSION = '2.5.0'
+APP_VERSION = '2.5.1'
 APP_AUTEUR = """Original Copyright (C) 2026 naykkalak
 Modified and maintained by Christian (2026), with help from his son Leon"""
 APP_LICENCE = 'GPL-3.0-or-later'

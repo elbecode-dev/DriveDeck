@@ -2,7 +2,7 @@
 # DriveDeck : removal for the current user.
 # SPDX-License-Identifier: GPL-3.0-or-later
 #   ./uninstall.sh          remove the program, its icons, languages, menu entry and desktop shortcut
-#   ./uninstall.sh --purge  also remove its settings and caches (window size, pinned folders, network list, printers, scanners, update check)
+#   ./uninstall.sh --purge  also remove its settings and caches (window size, pinned folders, network list, printers, scanners, data-usage counter)
 set -euo pipefail
 
 PURGE=0
@@ -25,7 +25,8 @@ rm -f "$DESK/drivedeck.desktop"
 rmdir "$DATA" 2>/dev/null || true          # only if no other component uses them
 
 if [ "$PURGE" = 1 ]; then
-    rm -rf "$HOME/.config/drivedeck" "$HOME/.cache/drivedeck" "$HOME/.local/share/icons/drivedeck_cache"
+    # $DATA keeps the data-usage counter (net_usage.json) and, from versions before 2.4.0, fan_bios.json
+    rm -rf "$HOME/.config/drivedeck" "$HOME/.cache/drivedeck" "$HOME/.local/share/icons/drivedeck_cache" "$DATA"
     echo "Settings and caches removed."
 fi
 # let the menu forget the entry

@@ -12,7 +12,7 @@ locations, printers and devices in one clean window, and it follows your Plasma 
 
 <p align="center"><img src="preview.png" alt="DriveDeck main window"></p>
 
-**Version 2.5.0** – feedback and bug reports are very welcome.
+**Version 2.5.1** – feedback and bug reports are very welcome.
 
 ---
 
@@ -174,9 +174,9 @@ small **live graph** of their read and write speed, and warn you when they are a
 
 ### Good to know
 
-- The built-in update check is **switched off** in this fork, because it would point to the original project and
-  suggest replacing this version. (You can switch it back on with your own repository, see the code comment at
-  `MAJ_API`.)
+- DriveDeck **does not contact the internet on its own.** The update check inherited from Fenestra was never active
+  in this fork and was removed in 2.5.1; new versions are announced on the
+  [releases page](https://github.com/elbecode-dev/DriveDeck/releases).
 - **All 13 languages are complete again:** the texts added by this fork are translated into German, Spanish, French,
   Italian, Japanese, Dutch, Polish, Brazilian Portuguese, Russian, Turkish and Simplified and Traditional Chinese.
   Apart from German they were translated with AI help and not yet reviewed by native speakers – corrections to the
@@ -192,9 +192,17 @@ small **live graph** of their read and write speed, and warn you when they are a
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
 
+### 2.5.1 – 2026-11-28
+
+The current release: window buttons as traffic lights or in Plasma style (in KWin's order) and an optional system window
+frame (thanks to Sadi58, [#5](https://github.com/elbecode-dev/DriveDeck/issues/5)), plus the fixes of an end-to-end
+audit with a 105-minute stress run – full names in tooltips wherever a name is shortened, a category list that fits long
+translations, black ink visible on dark themes, and `uninstall.sh --purge` also removes the data-usage counter. The
+inactive update check from Fenestra was removed.
+
 ### 2.5.0 – 2026-11-28
 
-The current release – see [What's new in 2.5.0](#whats-new-in-250): the glanceable system information, more settings
+The feature release – see [What's new in 2.5.0](#whats-new-in-250): the glanceable system information, more settings
 (thanks to Sadi58, [#4](https://github.com/elbecode-dev/DriveDeck/issues/4)) and a full pre-release audit. It also
 contains two versions that were not published on their own:
 

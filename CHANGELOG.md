@@ -10,7 +10,7 @@ hidden and everything else works).
 
 ---
 
-## Unreleased
+## 2.5.1 – 2026-11-28
 
 ### Added
 - **Window buttons and window frame are a choice** (issue #5, idea by Sadi58). *Settings → Appearance → Window*:
@@ -19,6 +19,32 @@ hidden and everything else works).
   - **Use the system window frame (KWin):** title bar, border, shadow and window buttons then come from your window decoration theme (Breeze, Aurorae themes such as *Sweet* …). DriveDeck leaves out its own buttons, window title, resize grips and rounded corners and narrows its title band to the settings gear and the inspector toggle (32 px instead of 40); the header lines of all three columns stay on one line. Changing the frame needs a new start – under Wayland the window cannot switch its frame while it is open – so the settings show *Takes effect after a restart* with a **Restart now** button.
 
   Thanks to **Sadi58** for the idea ([#5](https://github.com/elbecode-dev/DriveDeck/issues/5)).
+
+### Fixed (end-to-end audit, see [audits.md](audits.md))
+- **Black ink on dark themes.** A black cartridge that the printer reports only by name (drawn as `#222222`) was not
+  recognised as black and almost disappeared on a dark card; dark inks are now recognised by their lightness and drawn
+  in the text colour, like `#000000` before.
+- **Shortened names always have a tooltip.** Drive, network and printer names and status lines on the cards, card titles
+  and the subline of the main cards in the system information, and the computer name, system and status in the inspector
+  showed "…" without a way to read the full text; they now show it as a tooltip (a new `ElideLabel` building block).
+- **Category list in long languages.** The categories of the system information had a fixed width and were cut in
+  Portuguese, Dutch, Japanese, Polish, French and Spanish ("Armazenamento e barramentos"). The list now grows with the
+  longest category name, up to 280 px, so the cards still stand in pairs at the start size of 1180 px.
+- **Screen readers:** the keyboard focus of the main area and the sidebar now announces the selected entry (before, the
+  element had no name).
+- **`uninstall.sh --purge`** also removes `~/.local/share/drivedeck` – the data-usage counter (`net_usage.json`) and the
+  `fan_bios.json` left over from versions before 2.4.0.
+- Four tooltips of the system information used a real line break inside a QML string (deprecated in Qt 6); now `\n`.
+
+### Removed
+- **The inactive update check inherited from Fenestra** (`MAJ_API`, its weekly GitHub query, the hidden setting, the
+  banner and three translations). In the fork the address was always empty, so the code never ran; DriveDeck does not
+  contact the internet on its own.
+- Unused QML properties (`glassHead`, two theme fallback colours) and eleven element ids nothing referred to.
+
+### Internal
+- Radii from the scale only (two literal values replaced by `rCard` / `rSmall`); translation headers complete, so
+  `msgfmt --check` reports nothing; `pyright` stays at 0 errors and 0 warnings also with the "unused" checks switched on.
 
 ## 2.5.0 – 2026-11-28
 

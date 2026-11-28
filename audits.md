@@ -965,16 +965,103 @@ offscreen has no window manager; the restart itself (`os.execv`) on the desktop.
 
 ---
 
+## 5ac. End-to-end master audit for 2.5.1 (2026-11-28)
+
+**Scope:** `drivedeck.py`, `install.sh`, `uninstall.sh` and `locale/`, from the Fenestra fork up to commit `ca184d1`, in six
+phases: dead code, visual audit, functions, dependencies/installer/translations, a long run, wrap-up. Every finding was
+fixed at once and checked again. The version is now **2.5.1**; the *Unreleased* entry of the CHANGELOG became 2.5.1.
+
+**Dead code removed:**
+- The update check inherited from Fenestra, which was never active in this fork: `MAJ_CONFIG`, `MAJ_API`, `MAJ_PAGE`,
+  `MAJ_INTERVALLE`, `_version_tuple`, `charger_maj`, `enregistrer_maj`, `lire_derniere_version`, the signal
+  `updateAvailable`, `_verifierMaj`/`_verifierMajWork`, the properties `updateCheck`/`updateSupported`/`setUpdateCheck`,
+  the settings checkbox *Check for a new version once a week* and the `majBandeau` banner. DriveDeck now makes no network
+  request of its own (README says so).
+- QML: the unused `glassHead`, `themeProbe.negative`/`neutral` and 11 ids nobody referenced.
+- Three translations that no longer had a source text (the two update texts and *View*); 513 per language now.
+- Kept on purpose: `--dump-qml`, `DRIVEDECK_QML`, `DRIVEDECK_MULTI` and all fallbacks.
+- `pyright` with `reportUnusedImport/Variable/Function/Class` switched on: 0 errors, 0 warnings (three module globals
+  got explicit `str | None` types, an unused return value is now `_frei`).
+
+**Fixed:**
+- *Black ink invisible:* only the exact colour `#000000` was replaced by the theme's text colour; a black cartridge that
+  reports `#222222` (colour derived from its name) stayed almost invisible on a dark card. The delegate now reads
+  `farbe.hslLightness`, and every ink below 0.2 is drawn in the text colour.
+- *Truncated text without tooltip:* new inline component `ElideLabel` (elide right, tooltip with the full text after
+  400 ms, only when truncated). Used for the hardware card titles, the hero subline, network and printer names and
+  status lines, inspector host/OS/status, the drive card name and the hardware categories. Found at window 1180 with
+  *MPG X570 GAMING PRO CARBON WIFI*.
+- *Category list in long languages:* the hardware window's category column had a fixed width and cut longer translated
+  labels; it is now measured with `FontMetrics.advanceWidth` (208–280 px × text scale).
+- *Screen readers:* the main key handler had no role or name; now `Accessible.List` with a name that says which view
+  and how many items are shown (`keyHandlerName()`).
+- *`uninstall.sh --purge`* left `~/.local/share/drivedeck` (data-usage counter `net_usage.json`, old `fan_bios.json`);
+  it is now removed too.
+- *Tooltips:* four tooltips showed a literal `\n`; the Python string now carries `\\n`.
+- *Radii:* two hard-coded radii now use the tokens `win.rCard` and `win.rSmall` (0 with the system frame).
+- `.po` headers completed (project, version, language, plural forms); all `.mo` rebuilt with `msgfmt --check`.
+
+**Checks (all offscreen, in Breeze Dark, Breeze Light and VividViolet unless noted):**
+- `qmllint` over the whole `--dump-qml` output: 6961 lines, only *unqualified* (1339); a probe at line 6961 of 6962 is
+  reported, so the file is analysed to the end.
+- Main window at 2560/1920/1440/1180/900/820 px, with the own and the system frame: 258/258 (header lines 0 px apart,
+  ribbon, 48 px compact bar × text scale, inspector wrap).
+- Hardware window, 8 tabs at 1500/1180/900/820 px: 444/444. Card pairs flush, one column below a content width of 900 px
+  (about 1130 px window, as designed in 5aa), no footer overflow, no truncated title without tooltip.
+- Contrast computed per WCAG 2.1 from the `.colors` files, including badges, KPI tiles and ink bars: no pair below 4.5:1.
+- Tabular figures: 191 of 239 labels with digits use `tnum`; the other 48 are names and model strings.
+- Functions 29/29: Btrfs home, mount/unmount/safe remove (stubbed), no flicker on updates, USB change, pinning by drag
+  and drop, single/double click, SMART via udisks2, USB bridge fallbacks with a single `pkexec`, hwmon and `nvidia-smi`
+  min/max, fans read-only, kscreen fallback, vnstat logic, atomic `net_usage.json` with `boot_id`, settings persistence,
+  issue #4/#5 including `kwinrc` order and restart, SMB/KWallet, CUPS test page, inks, scanner de-duplication, input
+  device → KCM.
+- Restart (`os.execv`) verified end to end offscreen: the new process starts with the same arguments and the new frame
+  setting.
+- Keyboard 16/16 with both frames: no Tab trap, Ctrl+F, Ctrl+C, F5, Esc; `Accessible.name` on every focusable item.
+- Without `numpy`, `vnstat`, `sensors`, `smartctl`, `glxinfo`, `vulkaninfo`, `kscreen-doctor`, `notify-send` (each alone
+  and all together): 39/39, no exception, the affected cards show a hint instead of values.
+- Installer 25/25: `bash -n` and `shellcheck` clean, file modes, PyQt6 hint, extras, `--purge`.
+- Translations, 13 languages: every source text translated, placeholders identical, no orphans, no truncated label
+  without tooltip. The three ja/zh hits (*空き 109.9 GB*, *可用 109.9 GB*) are false alarms of the script: the short free
+  label has a tooltip with the full sentence.
+- Unchanged suites: unit 23, audit_unit 17, audit_netz 20, fan unit 9; per scheme issue #5, header lines, window, issue
+  #4, hardware, glance (German 37/37), sensors.
+
+**Long run:** two runs of 105 minutes each, about 9 000 random actions per run (tabs, hardware window, search, settings,
+properties, toggles, view switch, minimise, resize, button style, idle). Run A on the code before the last fixes, run B on
+the final code. RSS in MB every 5 minutes:
+
+| min | 0 | 5 | 10 | 15 | 20 | 25 | 30 | 35 | 40 | 45 | 50 | 55 | 60 | 65 | 70 | 75 | 80 | 85 | 90 | 95 | 100 | 105 |
+|-----|---|---|----|----|----|----|----|----|----|----|----|----|----|----|----|----|----|----|----|----|-----|-----|
+| A | 196 | 216 | 226 | 218 | 217 | 215 | 219 | 211 | 220 | 208 | 217 | 232 | 220 | 221 | 214 | 220 | 215 | 212 | 220 | 218 | 220 | 222 |
+| B | 196 | 216 | 224 | 221 | 211 | 216 | 216 | 221 | 218 | 208 | 217 | 212 | 219 | 213 | 216 | 219 | 212 | 219 | 215 | 213 | 214 | 218 |
+
+After the warm-up both stay flat (B: 216 → 218 MB, maximum 224). Threads 11–13, at most two short-lived child processes.
+Both runs: 0 QML runtime warnings (the only message is the missing *Colorful-Dark-Icons* theme of the test HOME), no
+thread and no child process left after exit, no blocked command.
+
+**Problems in the test setup:**
+- A first version of the long run wrapped the harness in `dbus-run-session` to switch colour schemes at runtime. The
+  private bus auto-started portals, KWallet and the activity manager against the real Wayland session and closed other
+  applications on the desktop twice. Abandoned; the three schemes are covered by separate runs. Switching the scheme
+  while DriveDeck runs is therefore not tested.
+- `QTest.keyClicks` on a `QQuickWindow` ended the first long run with a fatal error; keys are now sent one by one.
+
+---
+
 ## 6. Not verified
 
 These need a real desktop session and were **not** covered by the offscreen tests:
-- Contrast ratios were judged on real screenshots (dark scheme and Breeze Light), not measured with a contrast tool.
+- Contrast was computed from the colour schemes (5ac), not measured on the real screen with a contrast tool.
 - Real pointer behaviour: drag, resize at the window edge, hover and hit-testing, double click on the title bar buttons.
 - Screen readers (Orca). Roles and names are checked in code and the Tab order with a scripted harness, but no screen
   reader read them aloud.
 - Actually starting a terminal or file manager (the function test checks the command lines only).
 - GPU overdraw and GPU load.
-- Memory behaviour over many hours.
+- Memory behaviour beyond 105 minutes (two long runs, see 5ac).
+- Switching the colour scheme while DriveDeck runs (offscreen needs a private D-Bus for that, see 5ac).
+- The system window frame with real KWin (Breeze, Aurorae), on Wayland and X11, and the restart on the desktop
+  (the restart itself is verified offscreen).
 - The context menus of the drive, network and printer cards were only exercised by right-click scans (no warnings), not inspected visually. The export menu could not be opened because its dialog was closed.
 
 ---
