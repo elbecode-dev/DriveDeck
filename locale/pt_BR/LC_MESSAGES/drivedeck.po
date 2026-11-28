@@ -793,6 +793,9 @@ msgstr "Fixar uma pasta…"
 msgid "Pin to Quick access"
 msgstr "Fixar no Acesso rápido"
 
+msgid "Plasma style"
+msgstr "Estilo Plasma"
+
 msgid "Power cycles"
 msgstr "Ciclos de energia"
 
@@ -930,6 +933,9 @@ msgstr "Redefinir"
 
 msgid "Reset name"
 msgstr "Redefinir nome"
+
+msgid "Restart now"
+msgstr "Reiniciar agora"
 
 msgid "Restore"
 msgstr "Restaurar"
@@ -1129,6 +1135,9 @@ msgstr "Especificações do sistema"
 msgid "TB"
 msgstr "TB"
 
+msgid "Takes effect after a restart."
+msgstr "Entra em vigor após reiniciar."
+
 msgid "Temperature"
 msgstr "Temperatura"
 
@@ -1225,6 +1234,9 @@ msgstr "Este software não é afiliado à Microsoft Corporation nem aprovado por
 msgid "This week"
 msgstr "Esta semana"
 
+msgid "Title bar, border, shadow and window buttons then come from your window decoration theme."
+msgstr "A barra de título, a borda, a sombra e os botões virão do seu tema de decoração de janelas."
+
 msgid "Today"
 msgstr "Hoje"
 
@@ -1236,6 +1248,9 @@ msgstr "Total"
 
 msgid "Touchpad"
 msgstr "Touchpad"
+
+msgid "Traffic lights"
+msgstr "Semáforo"
 
 msgid "Trash"
 msgstr "Lixeira"
@@ -1288,6 +1303,9 @@ msgstr "Upload"
 msgid "Uptime"
 msgstr "Tempo de atividade"
 
+msgid "Use the system window frame (KWin)"
+msgstr "Usar a moldura de janela do sistema (KWin)"
+
 msgid "Used"
 msgstr "Usado"
 
@@ -1338,6 +1356,12 @@ msgstr "Desgaste"
 
 msgid "When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session."
 msgstr "Quando uma unidade fica abaixo do limite de aviso ou relata um aviso SMART – no máximo uma vez por unidade e sessão."
+
+msgid "Window"
+msgstr "Janela"
+
+msgid "Window buttons:"
+msgstr "Botões da janela:"
 
 msgid "Write"
 msgstr "Gravação"

@@ -793,6 +793,9 @@ msgstr "Een map vastpinnen…"
 msgid "Pin to Quick access"
 msgstr "Vastpinnen aan Snelle toegang"
 
+msgid "Plasma style"
+msgstr "Plasma-stijl"
+
 msgid "Power cycles"
 msgstr "Inschakelingen"
 
@@ -930,6 +933,9 @@ msgstr "Herstellen"
 
 msgid "Reset name"
 msgstr "Naam herstellen"
+
+msgid "Restart now"
+msgstr "Nu herstarten"
 
 msgid "Restore"
 msgstr "Vorig formaat"
@@ -1129,6 +1135,9 @@ msgstr "Systeemspecificaties"
 msgid "TB"
 msgstr "TB"
 
+msgid "Takes effect after a restart."
+msgstr "Werkt na een herstart."
+
 msgid "Temperature"
 msgstr "Temperatuur"
 
@@ -1225,6 +1234,9 @@ msgstr "Deze software is niet verbonden aan Microsoft Corporation en wordt niet 
 msgid "This week"
 msgstr "Deze week"
 
+msgid "Title bar, border, shadow and window buttons then come from your window decoration theme."
+msgstr "Titelbalk, rand, schaduw en vensterknoppen komen dan uit je vensterdecoratiethema."
+
 msgid "Today"
 msgstr "Vandaag"
 
@@ -1236,6 +1248,9 @@ msgstr "Totaal"
 
 msgid "Touchpad"
 msgstr "Touchpad"
+
+msgid "Traffic lights"
+msgstr "Stoplicht"
 
 msgid "Trash"
 msgstr "Prullenbak"
@@ -1288,6 +1303,9 @@ msgstr "Upload"
 msgid "Uptime"
 msgstr "Actieve tijd"
 
+msgid "Use the system window frame (KWin)"
+msgstr "Systeemvensterrand gebruiken (KWin)"
+
 msgid "Used"
 msgstr "Gebruikt"
 
@@ -1338,6 +1356,12 @@ msgstr "Slijtage"
 
 msgid "When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session."
 msgstr "Wanneer een station onder de waarschuwingsdrempel komt of een SMART-waarschuwing meldt – hoogstens één keer per station en sessie."
+
+msgid "Window"
+msgstr "Venster"
+
+msgid "Window buttons:"
+msgstr "Vensterknoppen:"
 
 msgid "Write"
 msgstr "Schrijven"

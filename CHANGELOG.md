@@ -10,6 +10,16 @@ hidden and everything else works).
 
 ---
 
+## Unreleased
+
+### Added
+- **Window buttons and window frame are a choice** (issue #5, idea by Sadi58). *Settings → Appearance → Window*:
+  - **Window buttons:** *Traffic lights* (the coloured dots, as before) or *Plasma style* – like Breeze: the symbols (chevron down, chevron up, diamond, cross) in the text colour, a round surface only on hover, *Close* red with a white cross. The change applies at once.
+  - **Button order from KWin:** DriveDeck reads the order of minimize, maximize and close from your window decoration settings (`kwinrc`, `ButtonsOnLeft`/`ButtonsOnRight`) for both styles; its own buttons stay on the right.
+  - **Use the system window frame (KWin):** title bar, border, shadow and window buttons then come from your window decoration theme (Breeze, Aurorae themes such as *Sweet* …). DriveDeck leaves out its own buttons, window title, resize grips and rounded corners and narrows its title band to the settings gear and the inspector toggle (32 px instead of 40); the header lines of all three columns stay on one line. Changing the frame needs a new start – under Wayland the window cannot switch its frame while it is open – so the settings show *Takes effect after a restart* with a **Restart now** button.
+
+  Thanks to **Sadi58** for the idea ([#5](https://github.com/elbecode-dev/DriveDeck/issues/5)).
+
 ## 2.5.0 – 2026-11-28
 
 2.3.1 and 2.4.0 were not published on their own; 2.5.0 is the first release that contains their changes (see the two

@@ -793,6 +793,9 @@ msgstr "フォルダーをピン留め…"
 msgid "Pin to Quick access"
 msgstr "クイック アクセスにピン留め"
 
+msgid "Plasma style"
+msgstr "Plasma スタイル"
+
 msgid "Power cycles"
 msgstr "電源投入回数"
 
@@ -930,6 +933,9 @@ msgstr "リセット"
 
 msgid "Reset name"
 msgstr "名前をリセット"
+
+msgid "Restart now"
+msgstr "今すぐ再起動"
 
 msgid "Restore"
 msgstr "元のサイズに戻す"
@@ -1129,6 +1135,9 @@ msgstr "システム仕様"
 msgid "TB"
 msgstr "TB"
 
+msgid "Takes effect after a restart."
+msgstr "再起動後に有効になります。"
+
 msgid "Temperature"
 msgstr "温度"
 
@@ -1225,6 +1234,9 @@ msgstr "このソフトウェアは Microsoft Corporation とは関係がなく�
 msgid "This week"
 msgstr "今週"
 
+msgid "Title bar, border, shadow and window buttons then come from your window decoration theme."
+msgstr "タイトルバー、枠、影、ウィンドウボタンはウィンドウ装飾テーマのものになります。"
+
 msgid "Today"
 msgstr "今日"
 
@@ -1236,6 +1248,9 @@ msgstr "合計"
 
 msgid "Touchpad"
 msgstr "タッチパッド"
+
+msgid "Traffic lights"
+msgstr "信号機"
 
 msgid "Trash"
 msgstr "ごみ箱"
@@ -1288,6 +1303,9 @@ msgstr "アップロード"
 msgid "Uptime"
 msgstr "稼働時間"
 
+msgid "Use the system window frame (KWin)"
+msgstr "システムのウィンドウ枠を使う (KWin)"
+
 msgid "Used"
 msgstr "使用済み"
 
@@ -1338,6 +1356,12 @@ msgstr "消耗度"
 
 msgid "When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session."
 msgstr "ドライブの空き容量が警告しきい値を下回ったとき、または SMART の警告を報告したとき (ドライブごと、セッションごとに最大 1 回)。"
+
+msgid "Window"
+msgstr "ウィンドウ"
+
+msgid "Window buttons:"
+msgstr "ウィンドウボタン:"
 
 msgid "Write"
 msgstr "書き込み"

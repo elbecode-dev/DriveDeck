@@ -793,6 +793,9 @@ msgstr "Bir klasör sabitle…"
 msgid "Pin to Quick access"
 msgstr "Hızlı erişime sabitle"
 
+msgid "Plasma style"
+msgstr "Plasma stili"
+
 msgid "Power cycles"
 msgstr "Güç döngüleri"
 
@@ -930,6 +933,9 @@ msgstr "Sıfırla"
 
 msgid "Reset name"
 msgstr "Adı sıfırla"
+
+msgid "Restart now"
+msgstr "Şimdi yeniden başlat"
 
 msgid "Restore"
 msgstr "Önceki boyut"
@@ -1129,6 +1135,9 @@ msgstr "Sistem özellikleri"
 msgid "TB"
 msgstr "TB"
 
+msgid "Takes effect after a restart."
+msgstr "Yeniden başlatmadan sonra etkin olur."
+
 msgid "Temperature"
 msgstr "Sıcaklık"
 
@@ -1225,6 +1234,9 @@ msgstr "Bu yazılım Microsoft Corporation ile bağlantılı değildir ve onun t
 msgid "This week"
 msgstr "Bu hafta"
 
+msgid "Title bar, border, shadow and window buttons then come from your window decoration theme."
+msgstr "Başlık çubuğu, kenarlık, gölge ve pencere düğmeleri pencere dekorasyonu temanızdan gelir."
+
 msgid "Today"
 msgstr "Bugün"
 
@@ -1236,6 +1248,9 @@ msgstr "Toplam"
 
 msgid "Touchpad"
 msgstr "Dokunmatik yüzey"
+
+msgid "Traffic lights"
+msgstr "Trafik ışıkları"
 
 msgid "Trash"
 msgstr "Çöp kutusu"
@@ -1288,6 +1303,9 @@ msgstr "Yükleme"
 msgid "Uptime"
 msgstr "Çalışma süresi"
 
+msgid "Use the system window frame (KWin)"
+msgstr "Sistem pencere çerçevesini kullan (KWin)"
+
 msgid "Used"
 msgstr "Kullanılan"
 
@@ -1338,6 +1356,12 @@ msgstr "Yıpranma"
 
 msgid "When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session."
 msgstr "Bir sürücü uyarı eşiğinin altına düştüğünde veya SMART uyarısı bildirdiğinde – sürücü ve oturum başına en fazla bir kez."
+
+msgid "Window"
+msgstr "Pencere"
+
+msgid "Window buttons:"
+msgstr "Pencere düğmeleri:"
 
 msgid "Write"
 msgstr "Yazma"

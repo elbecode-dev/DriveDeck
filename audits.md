@@ -917,6 +917,52 @@ real configuration.
 The real desktop with blur (the previews are opaque offscreen renders); X11 sessions; AMD and Intel GPUs; several
 monitors; memory tiles after `dmidecode`; vnstat with a database that is weeks old on this machine (simulated only).
 
+## 5ab. Window button styles and the system window frame (issue #5, after 2.5.0)
+
+**Request (GitHub issue #5 by Sadi58):** a choice between DriveDeck's own window decoration and the system decoration of
+KWin, or as a first step at least Breeze-style window buttons next to the traffic lights. Done in two steps.
+
+**Step 1 – button style and order.** `settings.json` gets `window_buttons` (`traffic` | `plasma`), the backend
+`windowButtons`/`setWindowButtons`. `WinBtn` learned `plasma`: 24 px, transparent at rest, the Breeze symbols (chevron
+down, chevron up, diamond, cross) stroked in the text colour, a round 13 % surface on hover or keyboard focus (22 %
+pressed), *Close* `#da4453` with a white cross. `kwin_knopf_reihenfolge()` reads `ButtonsOnLeft` + `ButtonsOnRight` from
+`kwinrc` (I, A, X) and returns the order; missing buttons go last, an unreadable file gives min/max/close. The three
+buttons are now a `Repeater` over that order; their Tab neighbours come from the repeater, and the window's Tab chain
+uses `focusWinButtons()` instead of fixed ids.
+
+**Step 2 – system frame.** `system_decoration` in `settings.json`; the value at start is `winDecoInit` and decides
+`win.sysDeko` for the session: `flags` without `FramelessWindowHint`, `framed` false (no resize grips, no outline,
+`cornerR` 0, so the blur region is the whole window), no own window buttons, no own window title or rename pencil, and a
+32 px title band instead of 40 (`titleBarH`, with `topBarH` = compact band + title band, so every header line still ends
+on `topBarH`). The setting is applied at the next start; *Restart now* sets `_NEUSTART`, saves the settings at once and
+closes the window, and after the normal clean-up `__main__` replaces the process with the same command line
+(`os.execv`; the single-instance server is already gone). Without own buttons the Tab chain goes from the inspector
+toggle straight back to the main area, and Shift+Tab from the main area to the end of the ribbon.
+
+**Problems found while testing:**
+- `EditPencil` hides itself through `visible: opacity > 0`; a first version set `visible` on the instance and would have
+  left an invisible, clickable pencil in the title band. It now only sets `shown`.
+- A test screenshot showed a folder icon floating over the settings dialog. The item at that spot was the *Videos* card
+  icon under the dialog (z 0, below the overlay at 1 000 001; the overlay held only the dim layer and the dialog). The
+  same sequence (70 × Tab, then `Ctrl+,`) with a real icon theme shows nothing: it is the placeholder icon of the
+  theme-less test environment, not a fault of DriveDeck.
+
+**Checks:** new test 16/16 with the own frame (frameless window, title band unchanged, buttons in KWin order, traffic
+lights 16 px by default, the combo box switches to Plasma style, 24 px and transparent at rest, *Close* turns `#da4453` on
+hover, Tab reaches the three buttons in order, the frame switch shows the restart hint and the button, the window keeps
+its frame until the restart, `settings.json` is written, *Restart now* sets the restart flag) and 12/12 with the system
+frame (window not frameless, no own buttons, no own title, 32 px title band, `topBarH` = 48 + 32, `cornerR` 0, no grips,
+button style disabled, no restart hint, the Tab chain cycles without getting stuck, Shift+Tab from the main area), both
+in Breeze Dark, Breeze Light and VividViolet; a reversed KWin order (`ButtonsOnLeft=XM`, `ButtonsOnRight=AI`) gives
+close/max/min and is followed by Tab; missing, broken and partial `kwinrc` files give a full order. Header lines on one
+line with both frames (9/9 each). Unchanged: settings 20/20, issue #4 options 20/20, window test 21/21, hardware window
+37/37, sensors 12/12, combined stress run (421 actions, RSS 208–232 MB, no QML errors, no thread left). `pyright` 0
+errors, `qmllint` 0 warnings outside *unqualified* (1344; a probe at line 6984 of 6987 is reported, so the whole file is
+analysed); 516 translations per language (8 new texts).
+
+**Not verified:** the system frame on the real desktop with KWin (Breeze, Aurorae/*Sweet*), on Wayland and on X11 –
+offscreen has no window manager; the restart itself (`os.execv`) on the desktop.
+
 ---
 
 ## 6. Not verified

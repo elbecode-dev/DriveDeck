@@ -793,6 +793,9 @@ msgstr "Épingler un dossier…"
 msgid "Pin to Quick access"
 msgstr "Épingler à l'accès rapide"
 
+msgid "Plasma style"
+msgstr "Style Plasma"
+
 msgid "Power cycles"
 msgstr "Cycles d'alimentation"
 
@@ -930,6 +933,9 @@ msgstr "Réinitialiser"
 
 msgid "Reset name"
 msgstr "Réinitialiser le nom"
+
+msgid "Restart now"
+msgstr "Redémarrer maintenant"
 
 msgid "Restore"
 msgstr "Restaurer"
@@ -1129,6 +1135,9 @@ msgstr "Caractéristiques du système"
 msgid "TB"
 msgstr "To"
 
+msgid "Takes effect after a restart."
+msgstr "Prend effet après un redémarrage."
+
 msgid "Temperature"
 msgstr "Température"
 
@@ -1225,6 +1234,9 @@ msgstr "Ce logiciel n'est ni affilié à Microsoft Corporation, ni approuvé par
 msgid "This week"
 msgstr "Cette semaine"
 
+msgid "Title bar, border, shadow and window buttons then come from your window decoration theme."
+msgstr "La barre de titre, la bordure, l'ombre et les boutons viennent alors de votre thème de décoration de fenêtre."
+
 msgid "Today"
 msgstr "Aujourd'hui"
 
@@ -1236,6 +1248,9 @@ msgstr "Total"
 
 msgid "Touchpad"
 msgstr "Pavé tactile"
+
+msgid "Traffic lights"
+msgstr "Feux tricolores"
 
 msgid "Trash"
 msgstr "Corbeille"
@@ -1288,6 +1303,9 @@ msgstr "Envoi"
 msgid "Uptime"
 msgstr "Temps de fonctionnement"
 
+msgid "Use the system window frame (KWin)"
+msgstr "Utiliser le cadre de fenêtre du système (KWin)"
+
 msgid "Used"
 msgstr "Utilisé"
 
@@ -1338,6 +1356,12 @@ msgstr "Usure"
 
 msgid "When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session."
 msgstr "Quand un lecteur passe sous le seuil d'alerte ou signale un avertissement SMART – au plus une fois par lecteur et par session."
+
+msgid "Window"
+msgstr "Fenêtre"
+
+msgid "Window buttons:"
+msgstr "Boutons de fenêtre :"
 
 msgid "Write"
 msgstr "Écriture"

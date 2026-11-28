@@ -104,10 +104,12 @@ small **live graph** of their read and write speed, and warn you when they are a
   badges change at once and the value is remembered. *(Idea by Sadi58.)*
 - **Settings in one place.** The gear next to the inspector toggle, `Ctrl+,` or a right-click on the toolbar open one
   small dialog with everything that used to be spread over the ribbon, the "…" menu and the *About* window: the
-  application name, "Always use the compact toolbar", monochrome (symbolic) toolbar icons, which sections are shown,
-  the live displays (CPU, RAM and network in the title bar, drive temperature and drive activity on the cards – each can
-  be switched off), the warning threshold and desktop notifications. `Esc` closes it; every control is reachable with
-  Tab and has a screen-reader name.
+  application name, "Always use the compact toolbar", monochrome (symbolic) toolbar icons, the **window buttons**
+  (traffic lights or Plasma style, in the order set in KWin) and the **system window frame** (title bar, border and
+  buttons from your KWin window decoration; takes effect after *Restart now*), which sections are shown, the live displays
+  (CPU, RAM and network in the title bar, drive temperature and drive activity on the cards – each can be switched off),
+  the warning threshold and desktop notifications. `Esc` closes it; every control is reachable with Tab and has a
+  screen-reader name.
 - **Desktop notifications (optional).** When switched on in the settings, DriveDeck notifies you once per drive and
   session when a drive or mounted share falls below the warning threshold, or when a drive reports a SMART warning or
   failure (`notify-send`, or the desktop notification service over D-Bus). *Send test notification* checks that they
@@ -421,7 +423,7 @@ Quality audits (stress, performance, code and UI) and what they found are summar
   program unless the original project bundles them.
 - DriveDeck (fork changes, new features, name and icon): Christian, 2026
 - Thanks to **3Shadow3S** for the PyQt6 file-name diagnosis behind the installer hint ([#3](https://github.com/elbecode-dev/DriveDeck/issues/3)).
-- Thanks to **Sadi58** for the settings ideas in 2.5.0 – monochrome toolbar icons and switchable live displays ([#4](https://github.com/elbecode-dev/DriveDeck/issues/4)) – and earlier for the click mode and the warning threshold.
+- Thanks to **Sadi58** for the settings ideas in 2.5.0 – monochrome toolbar icons and switchable live displays ([#4](https://github.com/elbecode-dev/DriveDeck/issues/4)) –, the window button styles and system window frame ([#5](https://github.com/elbecode-dev/DriveDeck/issues/5)), and earlier for the click mode and the warning threshold.
 
 ## AI assistance
 

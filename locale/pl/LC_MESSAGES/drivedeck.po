@@ -793,6 +793,9 @@ msgstr "Przypnij folder…"
 msgid "Pin to Quick access"
 msgstr "Przypnij do Szybkiego dostępu"
 
+msgid "Plasma style"
+msgstr "Styl Plasmy"
+
 msgid "Power cycles"
 msgstr "Cykle zasilania"
 
@@ -930,6 +933,9 @@ msgstr "Resetuj"
 
 msgid "Reset name"
 msgstr "Resetuj nazwę"
+
+msgid "Restart now"
+msgstr "Uruchom ponownie teraz"
 
 msgid "Restore"
 msgstr "Przywróć"
@@ -1129,6 +1135,9 @@ msgstr "Specyfikacja systemu"
 msgid "TB"
 msgstr "TB"
 
+msgid "Takes effect after a restart."
+msgstr "Zadziała po ponownym uruchomieniu."
+
 msgid "Temperature"
 msgstr "Temperatura"
 
@@ -1225,6 +1234,9 @@ msgstr "To oprogramowanie nie jest powiązane z firmą Microsoft Corporation ani
 msgid "This week"
 msgstr "Ten tydzień"
 
+msgid "Title bar, border, shadow and window buttons then come from your window decoration theme."
+msgstr "Pasek tytułu, obramowanie, cień i przyciski okna będą pochodzić z motywu dekoracji okien."
+
 msgid "Today"
 msgstr "Dziś"
 
@@ -1236,6 +1248,9 @@ msgstr "Razem"
 
 msgid "Touchpad"
 msgstr "Panel dotykowy"
+
+msgid "Traffic lights"
+msgstr "Sygnalizacja świetlna"
 
 msgid "Trash"
 msgstr "Kosz"
@@ -1288,6 +1303,9 @@ msgstr "Wysyłanie"
 msgid "Uptime"
 msgstr "Czas działania"
 
+msgid "Use the system window frame (KWin)"
+msgstr "Użyj systemowej ramki okna (KWin)"
+
 msgid "Used"
 msgstr "Zajęte"
 
@@ -1338,6 +1356,12 @@ msgstr "Zużycie"
 
 msgid "When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session."
 msgstr "Gdy dysk spadnie poniżej progu ostrzeżenia lub zgłosi ostrzeżenie SMART – najwyżej raz na dysk i sesję."
+
+msgid "Window"
+msgstr "Okno"
+
+msgid "Window buttons:"
+msgstr "Przyciski okna:"
 
 msgid "Write"
 msgstr "Zapis"

@@ -793,6 +793,9 @@ msgstr "Ordner anheften…"
 msgid "Pin to Quick access"
 msgstr "An Schnellzugriff anheften"
 
+msgid "Plasma style"
+msgstr "Plasma-Stil"
+
 msgid "Power cycles"
 msgstr "Einschaltvorgänge"
 
@@ -930,6 +933,9 @@ msgstr "Zurücksetzen"
 
 msgid "Reset name"
 msgstr "Namen zurücksetzen"
+
+msgid "Restart now"
+msgstr "Jetzt neu starten"
 
 msgid "Restore"
 msgstr "Wiederherstellen"
@@ -1129,6 +1135,9 @@ msgstr "Systemdaten"
 msgid "TB"
 msgstr "TB"
 
+msgid "Takes effect after a restart."
+msgstr "Wird nach einem Neustart wirksam."
+
 msgid "Temperature"
 msgstr "Temperatur"
 
@@ -1225,6 +1234,9 @@ msgstr "Diese Software steht in keiner Verbindung zu Microsoft Corporation und w
 msgid "This week"
 msgstr "Diese Woche"
 
+msgid "Title bar, border, shadow and window buttons then come from your window decoration theme."
+msgstr "Titelleiste, Rahmen, Schatten und Fensterknöpfe kommen dann aus deinem Fensterdekorations-Design."
+
 msgid "Today"
 msgstr "Heute"
 
@@ -1236,6 +1248,9 @@ msgstr "Gesamt"
 
 msgid "Touchpad"
 msgstr "Touchpad"
+
+msgid "Traffic lights"
+msgstr "Ampel"
 
 msgid "Trash"
 msgstr "Papierkorb"
@@ -1288,6 +1303,9 @@ msgstr "Upload"
 msgid "Uptime"
 msgstr "Laufzeit"
 
+msgid "Use the system window frame (KWin)"
+msgstr "Fensterrahmen des Systems verwenden (KWin)"
+
 msgid "Used"
 msgstr "Belegt"
 
@@ -1338,6 +1356,12 @@ msgstr "Verschleiß"
 
 msgid "When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session."
 msgstr "Wenn ein Laufwerk unter die Warnschwelle fällt oder eine SMART-Warnung meldet – höchstens einmal pro Laufwerk und Sitzung."
+
+msgid "Window"
+msgstr "Fenster"
+
+msgid "Window buttons:"
+msgstr "Fensterknöpfe:"
 
 msgid "Write"
 msgstr "Schreiben"

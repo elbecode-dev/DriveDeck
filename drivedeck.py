@@ -1264,8 +1264,38 @@ def lade_einstellungen():
             "drive_temp": data.get("drive_temp") is not False,         # Temperatur-Chip auf den Laufwerkskarten
             "drive_io": data.get("drive_io") is not False,             # Lese-/Schreibverlauf auf den Laufwerkskarten
             "mono_toolbar_icons": data.get("mono_toolbar_icons") is True,   # einfarbige Symbole in Ribbon und kompakter Leiste
+            # Fensterdekoration (Issue #5) : Stil der eigenen Fensterknöpfe ; Systemrahmen von KWin (gilt ab dem nächsten Start)
+            "window_buttons": data.get("window_buttons") if data.get("window_buttons") in ("traffic", "plasma") else "traffic",
+            "system_decoration": data.get("system_decoration") is True,
             "desktop_name": name_begrenzen(data.get("desktop_name", "")),   # zuletzt in die Starter geschriebener Name
             "hw_window": _hw_fenster(data.get("hw_window"))}   # Größe des Systemdaten-Fensters
+
+
+def kwin_knopf_reihenfolge():
+    """Reihenfolge der Fensterknöpfe wie in KWin eingestellt (kwinrc [org.kde.kdecoration2] ButtonsOnLeft/ButtonsOnRight :
+    I = Minimieren, A = Maximieren, X = Schließen) als ["min", "max", "close"] ; fehlt ein Knopf dort, kommt er ans Ende.
+    DriveDecks eigene Knöpfe stehen immer rechts, übernommen wird nur die Reihenfolge."""
+    folge = ""
+    try:
+        cfg = configparser.ConfigParser(strict=False, interpolation=None)
+        cfg.read(os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "kwinrc"), encoding="utf-8")
+        abschnitt = cfg["org.kde.kdecoration2"] if cfg.has_section("org.kde.kdecoration2") else {}
+        folge = abschnitt.get("ButtonsOnLeft", "M") + abschnitt.get("ButtonsOnRight", "IAX")
+    except (configparser.Error, OSError, UnicodeDecodeError):
+        folge = "IAX"
+    namen = {"I": "min", "A": "max", "X": "close"}
+    res = []
+    for z in folge:
+        if z in namen and namen[z] not in res:
+            res.append(namen[z])
+    for n in ("min", "max", "close"):
+        if n not in res:
+            res.append(n)
+    return res
+
+
+_NEUSTART = [False]   # « Jetzt neu starten » (Systemrahmen) : nach dem Aufräumen startet sich DriveDeck selbst neu
+_START_ARGV = [os.path.abspath(sys.argv[0])] + sys.argv[1:]
 
 
 def speichere_einstellungen(einst):
@@ -5375,6 +5405,33 @@ class Backend(QObject):
     def setMonoToolbarIcons(self, ja):
         self._anzeige("mono_toolbar_icons", ja)
 
+    @pyqtProperty(str, notify=displayPrefsChanged)
+    def windowButtons(self):
+        """Stil der eigenen Fensterknöpfe : « traffic » (farbige Punkte) oder « plasma » (Breeze-Stil, Symbole in Textfarbe)."""
+        return self._einst["window_buttons"]
+
+    @pyqtSlot(str)
+    def setWindowButtons(self, stil):
+        if stil in ("traffic", "plasma") and stil != self._einst["window_buttons"]:
+            self._einst["window_buttons"] = stil
+            self._verzoegert("einst", lambda: speichere_einstellungen(dict(self._einst)))
+            self.displayPrefsChanged.emit()
+
+    @pyqtProperty(bool, notify=displayPrefsChanged)
+    def systemDecoration(self):
+        """Gewünscht : Fensterrahmen von KWin. Wirksam ist, was beim Start galt (winDecoInit) ; die Oberfläche zeigt den Unterschied."""
+        return self._einst["system_decoration"]
+
+    @pyqtSlot(bool)
+    def setSystemDecoration(self, ja):
+        self._anzeige("system_decoration", ja)
+
+    @pyqtSlot()
+    def requestRestart(self):
+        """Neustart nach dem Schließen des Fensters (Einstellungen werden vorher sofort gespeichert)."""
+        _NEUSTART[0] = True
+        speichere_einstellungen(dict(self._einst))
+
     @pyqtProperty(bool, notify=notificationsChanged)
     def notifications(self):
         """Desktop-Benachrichtigungen bei Unterschreiten der Warnschwelle oder SMART-Warnung (je Gerät einmal pro Sitzung)."""
@@ -6395,11 +6452,14 @@ QQC2.ApplicationWindow {
     }
     // Eigener Titelbalken : kein KWin-Rahmen. Das Fenster ist transparent, die Flächen darin scheinen nur durch, wenn der
     // Compositor Blur anbietet (glassFx) ; sonst bleiben sie deckend.
-    flags: Qt.Window | Qt.FramelessWindowHint
+    // Systemrahmen (Issue #5, Einstellung, gilt ab dem Start) : KWin zeichnet Titelleiste, Rahmen, Schatten und Knöpfe ;
+    // DriveDeck lässt dann eigene Knöpfe, Griffe, Titel und runde Ecken weg
+    readonly property bool sysDeko: winDecoInit === true
+    flags: sysDeko ? Qt.Window : (Qt.Window | Qt.FramelessWindowHint)
     color: "transparent"
     readonly property real glassHead: glassFx.active ? 0.95 : 1.0   // Titelbalken und Ribbon
     readonly property real glassBody: glassFx.active ? 0.93 : 1.0   // Inhalt und Fußzeile
-    readonly property bool framed: visibility !== 4 && visibility !== 5   // weder maximiert noch Vollbild : Rand und Griffe
+    readonly property bool framed: !sysDeko && visibility !== 4 && visibility !== 5   // eigener Rahmen, weder maximiert noch Vollbild : Rand und Griffe
     readonly property real cornerR: framed ? 12 : 0   // Eckenradius (Python liest ihn für die Blur-Region)
     function toggleMax() {
         if (win.visibility === 4)
@@ -6680,13 +6740,20 @@ QQC2.ApplicationWindow {
         id: wbtn
         property string glyph: "close"   // min | max | restore | close
         property color tone: "#ff5f57"
+        // plasma (Issue #5) : wie Breeze – Symbol in Textfarbe, runde Fläche erst beim Überfahren, Schließen rot mit weißem Symbol
+        property bool plasma: false
+        readonly property bool aktiv: wbMouse.containsMouse || wbtn.activeFocus
         signal clicked()
-        implicitWidth: 16
-        implicitHeight: 16
+        implicitWidth: plasma ? Math.round(24 * win.fontGrow) : 16
+        implicitHeight: implicitWidth
         radius: width / 2
-        color: tone
-        opacity: wbMouse.pressed ? 0.75 : 1.0
-        border.width: 1
+        color: !plasma ? tone
+               : (glyph === "close" && (aktiv || wbMouse.pressed)) ? (wbMouse.pressed ? Qt.darker("#da4453", 1.15) : "#da4453")
+               : wbMouse.pressed ? Qt.alpha(Kirigami.Theme.textColor, 0.22)
+               : aktiv ? Qt.alpha(Kirigami.Theme.textColor, 0.13) : "transparent"
+        Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
+        opacity: !plasma && wbMouse.pressed ? 0.75 : 1.0
+        border.width: plasma ? 0 : 1
         border.color: Qt.rgba(0, 0, 0, 0.18)
         FocusRing { shown: wbtn.activeFocus; innerRadius: wbtn.radius }
         // Per Tastatur erreichbar (Tab, Enter, Leertaste) und für Screenreader als Knopf benannt
@@ -6709,26 +6776,33 @@ QQC2.ApplicationWindow {
             anchors.centerIn: parent
             width: 16
             height: 16
-            visible: wbMouse.containsMouse
+            visible: wbtn.plasma || wbMouse.containsMouse
             preferredRendererType: Shape.CurveRenderer
             ShapePath {
-                strokeColor: Qt.rgba(0, 0, 0, 0.55)
-                strokeWidth: 1.4
+                strokeColor: !wbtn.plasma ? Qt.rgba(0, 0, 0, 0.55)
+                             : (wbtn.glyph === "close" && (wbtn.aktiv || wbMouse.pressed)) ? "#ffffff" : Kirigami.Theme.textColor
+                strokeWidth: wbtn.plasma ? 1.5 : 1.4
                 fillColor: "transparent"
                 capStyle: ShapePath.RoundCap
                 joinStyle: ShapePath.RoundJoin
+                // Ampel : Strich, Quadrat, Plus, Kreuz ; Plasma wie Breeze : Pfeil nach unten, nach oben, Raute, Kreuz
                 PathSvg {
-                    path: wbtn.glyph === "min" ? "M5,8 H11"
-                        : wbtn.glyph === "max" ? "M5.5,5.5 H10.5 V10.5 H5.5 Z"
-                        : wbtn.glyph === "restore" ? "M5,8 H11 M8,5 V11"
-                        : "M5.5,5.5 L10.5,10.5 M10.5,5.5 L5.5,10.5"
+                    path: wbtn.plasma
+                          ? (wbtn.glyph === "min" ? "M4.5,6.5 L8,10 L11.5,6.5"
+                             : wbtn.glyph === "max" ? "M4.5,10 L8,6.5 L11.5,10"
+                             : wbtn.glyph === "restore" ? "M8,4.5 L11.5,8 L8,11.5 L4.5,8 Z"
+                             : "M4.75,4.75 L11.25,11.25 M11.25,4.75 L4.75,11.25")
+                          : (wbtn.glyph === "min" ? "M5,8 H11"
+                             : wbtn.glyph === "max" ? "M5.5,5.5 H10.5 V10.5 H5.5 Z"
+                             : wbtn.glyph === "restore" ? "M5,8 H11 M8,5 V11"
+                             : "M5.5,5.5 L10.5,10.5 M10.5,5.5 L5.5,10.5")
                 }
             }
         }
         MouseArea {
             id: wbMouse
             anchors.fill: parent
-            anchors.margins: -4   // Trefferfläche 24 × 24 px, der sichtbare Punkt bleibt 16 px
+            anchors.margins: wbtn.plasma ? 0 : -4   // Trefferfläche 24 × 24 px ; bei der Ampel bleibt der sichtbare Punkt 16 px
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: wbtn.clicked()
@@ -7057,8 +7131,9 @@ QQC2.ApplicationWindow {
     readonly property real compactBarH: Math.round(48 * fontGrow)
     // Gemeinsame Kopfhöhe der drei Spalten : oben das Titelband (Fenstertitel, Fensterknöpfe), darunter ein Band so hoch wie die
     // kompakte Leiste (Kopf der Seitenleiste, kompakte Leiste, Kopf des Inspectors). Die Haarlinien liegen alle auf topBarH - 1.
-    readonly property real topBarH: Math.round(88 * fontGrow)
-    readonly property real titleBarH: topBarH - compactBarH
+    // Mit dem Systemrahmen trägt KWin den Fenstertitel : das eigene Titelband schrumpft auf Zahnrad und Inspector-Knopf (32 px)
+    readonly property real titleBarH: sysDeko ? Math.round(32 * fontGrow) : Math.round(88 * fontGrow) - compactBarH
+    readonly property real topBarH: compactBarH + titleBarH
     function sizeShort(b) {   // Dezimalzeichen wie überall (trDecimal, Sprache der Oberfläche), nicht Qt.locale() : sonst « 2,9 MB » neben « 173.1 GB »
         if (b < 1048576)
             return Math.max(1, Math.round(b / 1024)) + " KB"
@@ -7979,6 +8054,21 @@ QQC2.ApplicationWindow {
         sideSetSel(sideIndexOfKey(sideSelKey) >= 0 ? sideSelKey : sideNavRows()[0].selKey)
     }
     // Fokus von den Fensterknöpfen zurück : vorwärts in den Hauptbereich, rückwärts in die Seitenleiste (wenn vorhanden)
+    // in die Fensterknöpfe : vorwärts der erste, rückwärts der letzte ; ohne eigene Knöpfe (Systemrahmen) weiter zum nächsten Ziel
+    function focusWinButtons(vorwaerts) {
+        const n = winBtnRep.count
+        const b = (!sysDeko && n > 0) ? winBtnRep.itemAt(vorwaerts ? 0 : n - 1) : null
+        if (b) {
+            b.forceActiveFocus(Qt.TabFocusReason)
+            return
+        }
+        if (vorwaerts) {
+            keyHandler.forceActiveFocus()
+            enterMain()
+        } else {
+            enterRibbon(false)
+        }
+    }
     function leaveWinButtons(vorwaerts) {
         if (!vorwaerts && ribbonStops().length > 0) {   // Rücktab vom ersten Fensterknopf : zurück ins Ribbon
             enterRibbon(false)
@@ -8034,7 +8124,7 @@ QQC2.ApplicationWindow {
     function enterRibbon(vorwaerts) {
         const s = ribbonStops()
         if (s.length === 0)
-            winMinBtn.forceActiveFocus(Qt.TabFocusReason)
+            focusWinButtons(true)
         else
             focusRibbonStop(vorwaerts ? s[0] : s[s.length - 1])
     }
@@ -8042,7 +8132,7 @@ QQC2.ApplicationWindow {
         const s = ribbonStops()
         const i = s.indexOf(von) + richtung
         if (i >= s.length) {
-            winMinBtn.forceActiveFocus(Qt.TabFocusReason)
+            focusWinButtons(true)
         } else if (i < 0) {
             keyHandler.forceActiveFocus()
             if (sidebarUsable)
@@ -8203,7 +8293,7 @@ QQC2.ApplicationWindow {
             if (seite)
                 enterSections(false)
             else
-                winCloseBtn.forceActiveFocus()
+                focusWinButtons(false)
         } else if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) {
             if (seite)
                 sideActivate(false)
@@ -10153,6 +10243,68 @@ QQC2.ApplicationWindow {
                 checked: backend.monoToolbarIcons
                 onToggled: { backend.setMonoToolbarIcons(checked); checked = Qt.binding(function() { return backend.monoToolbarIcons }) }
             }
+            QQC2.Label {   // Issue #5 : Fensterknöpfe und Fensterrahmen
+                Layout.topMargin: 4
+                text: win.trad("Window")
+                color: win.textSecondary
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                QQC2.Label {
+                    text: win.trad("Window buttons:")
+                    opacity: setWinButtons.enabled ? 1 : 0.5
+                }
+                QQC2.ComboBox {
+                    id: setWinButtons
+                    objectName: "setWinButtons"
+                    Layout.fillWidth: true
+                    enabled: !win.sysDeko   // mit dem Systemrahmen zeichnet KWin die Knöpfe
+                    model: [win.trad("Traffic lights"), win.trad("Plasma style")]
+                    currentIndex: backend.windowButtons === "plasma" ? 1 : 0
+                    onActivated: {
+                        backend.setWindowButtons(currentIndex === 1 ? "plasma" : "traffic")
+                        currentIndex = Qt.binding(function() { return backend.windowButtons === "plasma" ? 1 : 0 })
+                    }
+                    Accessible.name: win.trad("Window buttons:")
+                }
+            }
+            QQC2.Switch {
+                id: setSystemFrame
+                objectName: "setSystemFrame"
+                Layout.fillWidth: true
+                text: win.trad("Use the system window frame (KWin)")
+                checked: backend.systemDecoration
+                onToggled: { backend.setSystemDecoration(checked); checked = Qt.binding(function() { return backend.systemDecoration }) }
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                font: win.kvLabelFont
+                color: win.textSecondary
+                text: win.trad("Title bar, border, shadow and window buttons then come from your window decoration theme.")
+            }
+            RowLayout {   // Rahmen gewechselt, aber noch nicht wirksam : Hinweis und Neustart
+                Layout.fillWidth: true
+                visible: backend.systemDecoration !== win.sysDeko
+                spacing: 8
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: win.trad("Takes effect after a restart.")
+                    color: win.textSecondary
+                }
+                QQC2.Button {
+                    objectName: "setRestart"
+                    text: win.trad("Restart now")
+                    icon.name: "view-refresh"
+                    onClicked: {
+                        backend.requestRestart()
+                        settingsDialog.close()
+                        win.close()
+                    }
+                }
+            }
             QQC2.Label {
                 Layout.topMargin: 4
                 text: win.trad("Live displays")
@@ -10410,8 +10562,9 @@ QQC2.ApplicationWindow {
                 onTapped: nameMenuL.openMenu()
             }
             HoverHandler { id: titleHover }
-            QQC2.Label {   // Name mittig im Fenster, unabhängig von Symbol und Knöpfen
+            QQC2.Label {   // Name mittig im Fenster, unabhängig von Symbol und Knöpfen (mit Systemrahmen steht er in KWins Titelleiste)
                 id: titleLabel
+                visible: !win.sysDeko
                 anchors.centerIn: parent
                 text: win.title
                 font.family: win.uiFont
@@ -10427,7 +10580,7 @@ QQC2.ApplicationWindow {
                 anchors.left: titleLabel.right
                 anchors.leftMargin: Kirigami.Units.largeSpacing
                 anchors.verticalCenter: titleLabel.verticalCenter
-                shown: titleHover.hovered
+                shown: titleHover.hovered && !win.sysDeko   // visible folgt im Baustein der Deckkraft : keine unsichtbare Klickfläche
                 withTip: false
                 onClicked: renameDialog.open()
             }
@@ -10448,7 +10601,7 @@ QQC2.ApplicationWindow {
                     readonly property var st: (backend && backend.sysStats) ? backend.sysStats : ({})
                     readonly property var si: (backend && backend.sysInfo) ? backend.sysInfo : ({})
                     visible: backend.titleMonitor && !win.inspectorShown && !win.showPanel && st.cpu !== undefined
-                    Layout.maximumWidth: Math.max(0, parent.width / 2 - titleLabel.implicitWidth / 2 - 60)
+                    Layout.maximumWidth: Math.max(0, parent.width / 2 - (win.sysDeko ? 0 : titleLabel.implicitWidth / 2) - 60)
                     elide: Text.ElideRight
                     font: win.monoBadgeFont
                     opacity: 0.75
@@ -13184,33 +13337,36 @@ QQC2.ApplicationWindow {
     }
 
     // Fensterknöpfe : sitzen oben rechts im Inspector, ohne Inspector rechts in der Titelleiste der Mittelspalte
+    // Reihenfolge wie in KWin eingestellt (winButtonOrder) ; mit dem Systemrahmen zeichnet KWin die Knöpfe, dann gibt es diese nicht
     RowLayout {
         id: winBtnRow
+        objectName: "winBtnRow"
+        visible: !win.sysDeko
         parent: win.inspectorShown ? inspWinSlot : titleWinSlot
         anchors.right: parent ? parent.right : undefined
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-        spacing: Kirigami.Units.largeSpacing
-        WinBtn {
-            id: winMinBtn
-            nextBtn: winMaxBtn
-            tone: "#febc2e"
-            glyph: "min"
-            onClicked: win.showMinimized()
-        }
-        WinBtn {
-            id: winMaxBtn
-            prevBtn: winMinBtn
-            nextBtn: winCloseBtn
-            tone: "#28c840"
-            glyph: win.visibility === 4 ? "restore" : "max"
-            onClicked: win.toggleMax()
-        }
-        WinBtn {
-            id: winCloseBtn
-            prevBtn: winMaxBtn
-            tone: "#ff5f57"
-            glyph: "close"
-            onClicked: win.close()
+        spacing: backend.windowButtons === "plasma" ? Kirigami.Units.smallSpacing : Kirigami.Units.largeSpacing
+        Repeater {
+            id: winBtnRep
+            model: winButtonOrder
+            delegate: WinBtn {
+                required property string modelData
+                required property int index
+                objectName: "winBtn_" + modelData
+                plasma: backend.windowButtons === "plasma"
+                tone: modelData === "min" ? "#febc2e" : (modelData === "max" ? "#28c840" : "#ff5f57")
+                glyph: modelData === "max" ? (win.visibility === 4 ? "restore" : "max") : modelData
+                nextBtn: winBtnRep.count > index + 1 ? winBtnRep.itemAt(index + 1) : null
+                prevBtn: index > 0 && winBtnRep.count > index - 1 ? winBtnRep.itemAt(index - 1) : null
+                onClicked: {
+                    if (modelData === "min")
+                        win.showMinimized()
+                    else if (modelData === "max")
+                        win.toggleMax()
+                    else
+                        win.close()
+                }
+            }
         }
     }
 
@@ -13514,6 +13670,8 @@ def main():
     ctx.setContextProperty("aboutInfo", about_info())
     ctx.setContextProperty("sectInit", load_sections())
     ctx.setContextProperty("winInit", load_window_state())
+    ctx.setContextProperty("winDecoInit", lade_einstellungen()["system_decoration"])   # Fensterrahmen : gilt für diese Sitzung
+    ctx.setContextProperty("winButtonOrder", kwin_knopf_reihenfolge())
     ctx.setContextProperty("badgeOffline", badge_offline())
     ctx.setContextProperty("badgeHealth", badge_health())
     ctx.setContextProperty("liveIcons", live_icons())
@@ -13592,4 +13750,9 @@ if __name__ == "__main__":
         sys.stderr.flush()
     except (OSError, ValueError):
         pass
+    if _NEUSTART[0]:   # « Jetzt neu starten » : derselbe Aufruf, ersetzt diesen Prozess (der Einzelinstanz-Server ist schon weg)
+        try:
+            os.execv(sys.executable, [sys.executable] + _START_ARGV)
+        except OSError as e:
+            print("[drivedeck] Neustart :", e)
     os._exit(code or 0)

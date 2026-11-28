@@ -793,6 +793,9 @@ msgstr "Закрепить папку…"
 msgid "Pin to Quick access"
 msgstr "Закрепить в быстром доступе"
 
+msgid "Plasma style"
+msgstr "Стиль Plasma"
+
 msgid "Power cycles"
 msgstr "Циклы включения"
 
@@ -930,6 +933,9 @@ msgstr "Сбросить"
 
 msgid "Reset name"
 msgstr "Сбросить название"
+
+msgid "Restart now"
+msgstr "Перезапустить сейчас"
 
 msgid "Restore"
 msgstr "Восстановить"
@@ -1129,6 +1135,9 @@ msgstr "Характеристики системы"
 msgid "TB"
 msgstr "ТБ"
 
+msgid "Takes effect after a restart."
+msgstr "Вступит в силу после перезапуска."
+
 msgid "Temperature"
 msgstr "Температура"
 
@@ -1225,6 +1234,9 @@ msgstr "Это программное обеспечение не связано
 msgid "This week"
 msgstr "Эта неделя"
 
+msgid "Title bar, border, shadow and window buttons then come from your window decoration theme."
+msgstr "Заголовок, рамка, тень и кнопки окна будут браться из вашей темы оформления окон."
+
 msgid "Today"
 msgstr "Сегодня"
 
@@ -1236,6 +1248,9 @@ msgstr "Всего"
 
 msgid "Touchpad"
 msgstr "Сенсорная панель"
+
+msgid "Traffic lights"
+msgstr "Светофор"
 
 msgid "Trash"
 msgstr "Корзина"
@@ -1288,6 +1303,9 @@ msgstr "Отдача"
 msgid "Uptime"
 msgstr "Время работы"
 
+msgid "Use the system window frame (KWin)"
+msgstr "Использовать системную рамку окна (KWin)"
+
 msgid "Used"
 msgstr "Занято"
 
@@ -1338,6 +1356,12 @@ msgstr "Износ"
 
 msgid "When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session."
 msgstr "Когда свободное место на диске опускается ниже порога или диск сообщает о предупреждении SMART – не чаще раза на диск за сеанс."
+
+msgid "Window"
+msgstr "Окно"
+
+msgid "Window buttons:"
+msgstr "Кнопки окна:"
 
 msgid "Write"
 msgstr "Запись"

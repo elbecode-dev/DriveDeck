@@ -793,6 +793,9 @@ msgstr "固定文件夹…"
 msgid "Pin to Quick access"
 msgstr "固定到快速访问"
 
+msgid "Plasma style"
+msgstr "Plasma 样式"
+
 msgid "Power cycles"
 msgstr "通电次数"
 
@@ -930,6 +933,9 @@ msgstr "重置"
 
 msgid "Reset name"
 msgstr "重置名称"
+
+msgid "Restart now"
+msgstr "立即重启"
 
 msgid "Restore"
 msgstr "还原"
@@ -1129,6 +1135,9 @@ msgstr "系统规格"
 msgid "TB"
 msgstr "TB"
 
+msgid "Takes effect after a restart."
+msgstr "重启后生效。"
+
 msgid "Temperature"
 msgstr "温度"
 
@@ -1225,6 +1234,9 @@ msgstr "本软件与 Microsoft Corporation 无关联,也未获其认可。Window
 msgid "This week"
 msgstr "本周"
 
+msgid "Title bar, border, shadow and window buttons then come from your window decoration theme."
+msgstr "标题栏、边框、阴影和窗口按钮将来自您的窗口装饰主题。"
+
 msgid "Today"
 msgstr "今天"
 
@@ -1236,6 +1248,9 @@ msgstr "总计"
 
 msgid "Touchpad"
 msgstr "触摸板"
+
+msgid "Traffic lights"
+msgstr "红绿灯"
 
 msgid "Trash"
 msgstr "回收站"
@@ -1288,6 +1303,9 @@ msgstr "上传"
 msgid "Uptime"
 msgstr "运行时间"
 
+msgid "Use the system window frame (KWin)"
+msgstr "使用系统窗口边框 (KWin)"
+
 msgid "Used"
 msgstr "已用"
 
@@ -1338,6 +1356,12 @@ msgstr "磨损"
 
 msgid "When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session."
 msgstr "当驱动器低于警告阈值或报告 SMART 警告时通知 – 每个驱动器每次会话最多一次。"
+
+msgid "Window"
+msgstr "窗口"
+
+msgid "Window buttons:"
+msgstr "窗口按钮:"
 
 msgid "Write"
 msgstr "写入"
