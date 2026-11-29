@@ -13,7 +13,7 @@ Folders, drives, network shares, printers and a full hardware inspector – in o
 [![13 languages](https://img.shields.io/badge/languages-13-10b981?style=flat-square)](#-good-to-know)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square)](COPYING)
 
-[**Install**](#-install) · [Features](#-highlights) · [Screenshots](#-a-quick-tour) · [What's new](#-new-in-260) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/elbecode-dev/DriveDeck/issues)
+[**Install**](#-install) · [Features](#-highlights) · [Screenshots](#-a-quick-tour) · [What's new](#-whats-new) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/elbecode-dev/DriveDeck/issues)
 
 <br>
 
@@ -67,7 +67,14 @@ Folders, drives, network shares, printers and a full hardware inspector – in o
 
 ---
 
-## 🆕 New in 2.6.0
+## 🆕 What's new
+
+**2.7.0**
+
+- ↔️ **Resizable sidebar and inspector:** drag the line next to a side column to make it wider or narrower – a long
+  drive name or PC model fits in full. Double-click the line for the standard width; DriveDeck remembers yours.
+
+**2.6.0**
 
 - 🏷️ **Your PC's brand and model** in the sidebar header – e.g. *Lenovo ThinkPad X1 Carbon Gen 9*, or the mainboard on
   self-built PCs. Prefer the item count? One switch in the settings. *(Idea by Sadi58, [#6](https://github.com/elbecode-dev/DriveDeck/issues/6))*
@@ -141,7 +148,8 @@ A separate, resizable hardware inspector. Every card leads with the key figures,
 
 On narrow windows the ribbon turns into a **compact toolbar** with the same commands, and the live CPU, RAM and network
 values move into the title bar. Prefer it always? One switch in the settings. On wide windows the **inspector** column
-appears on the right (`Ctrl+I`).
+appears on the right (`Ctrl+I`). **Drag the line** next to the sidebar or the inspector to make it wider or narrower;
+a double click restores the standard width.
 
 <p align="center">
   <img src="docs/screenshots/compact.png" alt="Narrow window with the compact 48 px toolbar and the live CPU, RAM and network values in the title bar" width="72%">
@@ -223,6 +231,9 @@ The window remembers its size, supports 13 languages and uses your own system co
   item count as before. The item count moved to the tooltip. With the sidebar hidden, the model appears in the system
   card of the toolbar and in the inspector header. Prefer the item count? Turn off *Show the PC model instead of the
   item count* in the settings. *(Idea by Sadi58, [#6](https://github.com/elbecode-dev/DriveDeck/issues/6).)*
+- **Resizable side columns.** Drag the line between the sidebar or the inspector and the middle to make the column
+  wider or narrower – handy for long drive names or a long PC model. A double click restores the standard width, and
+  DriveDeck remembers your widths. The middle column always keeps enough room.
 - **Settings in one place.** **Configure DriveDeck** in the toolbar (between *System Settings* and *About*), `Ctrl+,` or
   a right-click on the toolbar open one small dialog with everything that used to be spread over the ribbon, the "…" menu and the *About* window: the
   application name, "Always use the compact toolbar", monochrome (symbolic) toolbar icons, the **window buttons**
@@ -321,9 +332,15 @@ The window remembers its size, supports 13 languages and uses your own system co
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
 
+### 2.7.0 – 2026-11-29
+
+The current release: the sidebar and the inspector can be made wider or narrower by dragging the line next to them
+(double click for the standard width; the widths are remembered, the middle always keeps enough room), and sidebar rows
+with a shortened name show the full name in their tooltip.
+
 ### 2.6.0 – 2026-11-29
 
-The current release: your PC's brand and model in the sidebar header (with a setting to show the item count instead),
+Your PC's brand and model in the sidebar header (with a setting to show the item count instead),
 **Configure DriveDeck** in the toolbar, and with the system window frame no extra band below KWin's title bar – the
 inspector toggle moves to the end of the toolbar (thanks to Sadi58, [#5](https://github.com/elbecode-dev/DriveDeck/issues/5),
 [#6](https://github.com/elbecode-dev/DriveDeck/issues/6)). DriveDeck also starts noticeably faster: the interface is

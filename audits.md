@@ -1304,6 +1304,47 @@ qmllint 1572 → 1577, all `unqualified` (disabled state and hint of the title-m
 Real DMI strings of other vendors beyond the cases above, and how long Chinese or Japanese model names look in the
 sidebar.
 
+## 5ah. Resizable sidebar and inspector (2026-11-29)
+
+Request by the maintainer (a long PC model was cut off in the sidebar header); regression audit of the new feature right
+after building it, including the maintainer's two extra points (hit target, writes only on release).
+
+### Design
+
+- `sideWidth` and `inspectorW` were already the only places that set the column widths; middle column, ribbon/compact
+  switch, card columns and the inspector grid all derive from them. They now come from a saved width (0 = standard) or
+  the width while dragging, clamped to sidebar 200–440 and inspector 260–480 (× fontGrow).
+- The middle keeps `middleMin` (560 × fontGrow): the sidebar is limited by the *wanted* inspector width, the inspector by
+  the *real* sidebar width (no binding loop). A narrow window only shrinks a saved oversize and never goes below the
+  standard width, so without own widths the layout is unchanged at every window size.
+- `PaneSplitter`: an 8 × fontGrow px MouseArea with `z: 50`, over the hairline and reaching into the middle (sidebar) or
+  into the inspector – the sides without a scroll bar. It computes in window coordinates (it moves while dragging),
+  shows the accent colour on hover, saves on release (within 4 px of the standard: saved as "standard"), double click
+  resets. The component gets its values as properties and reports through signals, so qmllint can resolve everything
+  (+5 `unqualified`, all `backend` accesses).
+- Saving: while dragging only a QML property changes; `settings.json` is written once after release (300 ms delayed
+  like every setting).
+
+### Found and fixed during the audit
+
+- Dragging past the left window edge made the drag value negative, which the code read as "not dragging": the column
+  jumped back to the saved width. The drag value is now never below 0.
+- With a narrow sidebar, drive names were cut without a way to read them (the row tooltip only showed the path). The
+  tooltip now starts with the full name when the name is shortened.
+
+### Test `split` (80 checks, three colour schemes × both frames, plus German)
+
+Defaults unchanged (248/300 × fontGrow); splitters on the hairlines; cursor; hit target ≥ 8 px and above the columns;
+in a 300 px high window all three scroll bars present and none under a hit target; 8 px inside the sidebar and 4 px left
+of the inspector reach the lists, not the splitter; hover accent; dragging the sidebar +110 px (the MSI model then fits
+completely), saved value, middle and splitter follow, header lines unchanged; clamping at both ends (also far outside
+the window); double click; snapping to the standard; inspector drag, right edge, clamping; `settings.json`; window
+widths 2560 to 800 px with oversized saved widths (middle keeps its minimum, never below the standard, the inspector
+splitter only with the inspector, 800 px exactly as before); 300 fast moves with large swings (about 3 ms per move,
+no QML warnings, no write while dragging, exactly one after release, drag state cleared); texts cut without tooltip or
+outside the window at 2560, 1500 and 1280 px with minimum and maximum widths compared with the standard widths (none
+new); hidden columns have no splitter; loading valid and invalid widths.
+
 ## 6. Not verified
 
 These need a real desktop session and were **not** covered by the offscreen tests:

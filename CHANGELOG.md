@@ -10,6 +10,20 @@ hidden and everything else works).
 
 ---
 
+## 2.7.0 – 2026-11-29
+
+### Added
+- **Resizable sidebar and inspector.** Drag the line between a side column and the middle to make it wider or narrower;
+  a double click restores the standard width. The widths are remembered (`sidebar_width` / `inspector_width` in
+  `settings.json`, written once when you let go). Limits: sidebar 200–440 px, inspector 260–480 px (both grow with the
+  system font), and the middle always keeps at least 560 px – a narrow window only shrinks a wider saved column, never
+  below the standard width, so without your own widths everything looks exactly as before. The grab area is 8 px wide,
+  lies over the hairline and next to (never over) the scroll bars, and the line lights up in the accent colour on hover.
+  Idea: a long PC model such as "MSI MPG X570 GAMING PRO CARBON WIFI" fits once the sidebar is a little wider.
+
+### Fixed
+- Sidebar rows whose name is shortened now show the full name in their tooltip (before: only the path).
+
 ## 2.6.0 – 2026-11-29
 
 ### Performance

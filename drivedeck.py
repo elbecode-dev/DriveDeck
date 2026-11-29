@@ -1328,6 +1328,12 @@ def _hw_fenster(w):
     return {"w": 1180, "h": 780, "max": False}
 
 
+def _spaltenbreite(w):
+    """Gespeicherte Breite von Seitenleiste oder Inspector in Pixeln ; 0 = Standardbreite. Die Oberfläche begrenzt sie
+    zusätzlich je nach Schriftgröße und Fensterbreite."""
+    return w if isinstance(w, int) and not isinstance(w, bool) and 120 <= w <= 1200 else 0
+
+
 def lade_einstellungen():
     """Persönliche Einstellungen aus settings.json : {"warn_threshold_percent", "click_mode", "custom_name"} – ungültig = Standard."""
     try:
@@ -1358,7 +1364,10 @@ def lade_einstellungen():
             "window_buttons": data.get("window_buttons") if data.get("window_buttons") in ("traffic", "plasma") else "traffic",
             "system_decoration": data.get("system_decoration") is True,
             "desktop_name": name_begrenzen(data.get("desktop_name", "")),   # zuletzt in die Starter geschriebener Name
-            "hw_window": _hw_fenster(data.get("hw_window"))}   # Größe des Systemdaten-Fensters
+            "hw_window": _hw_fenster(data.get("hw_window")),   # Größe des Systemdaten-Fensters
+            # verstellbare Seitenspalten (an der Trennlinie ziehen ; Doppelklick = Standard)
+            "sidebar_width": _spaltenbreite(data.get("sidebar_width")),
+            "inspector_width": _spaltenbreite(data.get("inspector_width"))}   # Größe des Systemdaten-Fensters
 
 
 def kwin_knopf_reihenfolge():
@@ -4598,6 +4607,7 @@ class Backend(QObject):
     compactToolbarChanged = pyqtSignal()
     notificationsChanged = pyqtSignal()
     displayPrefsChanged = pyqtSignal()   # Live-Anzeigen und Symbolstil
+    paneWidthsChanged = pyqtSignal()     # Breite von Seitenleiste und Inspector
     sensorsUpdated = pyqtSignal(list)   # Hintergrund-Thread -> GUI-Thread
     sensorsChanged = pyqtSignal()
     netLiveUpdated = pyqtSignal(list)
@@ -5492,6 +5502,31 @@ class Backend(QObject):
     @pyqtSlot(bool)
     def setShowPcModel(self, ja):
         self._anzeige("show_pc_model", ja)
+
+    @pyqtProperty(int, notify=paneWidthsChanged)
+    def sidebarWidth(self):
+        """Gespeicherte Breite der Seitenleiste in Pixeln ; 0 = Standard."""
+        return self._einst["sidebar_width"]
+
+    @pyqtProperty(int, notify=paneWidthsChanged)
+    def inspectorWidth(self):
+        """Gespeicherte Breite des Inspectors in Pixeln ; 0 = Standard."""
+        return self._einst["inspector_width"]
+
+    def _spalte(self, schluessel, breite):
+        b = _spaltenbreite(int(breite)) if isinstance(breite, (int, float)) else 0
+        if b != self._einst[schluessel]:
+            self._einst[schluessel] = b
+            self._verzoegert("einst", lambda: speichere_einstellungen(dict(self._einst)))
+            self.paneWidthsChanged.emit()
+
+    @pyqtSlot(int)
+    def setSidebarWidth(self, breite):
+        self._spalte("sidebar_width", breite)
+
+    @pyqtSlot(int)
+    def setInspectorWidth(self, breite):
+        self._spalte("inspector_width", breite)
 
     @pyqtProperty(str, notify=displayPrefsChanged)
     def windowButtons(self):
@@ -6913,6 +6948,50 @@ QQC2.ApplicationWindow {
         acceptedButtons: Qt.LeftButton
         onPressed: win.startSystemResize(edges)
     }
+    // Trennlinie zum Ziehen : Seitenleiste bzw. Inspector breiter oder schmaler ; Doppelklick = Standardbreite.
+    // Der Griff liegt auf der Haarlinie und ragt in die Mitte (Seitenleiste) bzw. in den Inspector : dort liegt keine
+    // Bildlaufleiste darunter. Gerechnet wird in Fensterkoordinaten, weil der Griff beim Ziehen mitwandert.
+    component PaneSplitter: MouseArea {
+        id: ps
+        property bool links: true      // true : rechte Kante der Seitenleiste ; false : linke Kante des Inspectors
+        property real breite: 0        // aktuelle Breite der Spalte
+        property real grip: 8
+        property real linie: 2
+        property color akzent: "transparent"
+        property int dauer: 150
+        signal ziehen(real neu)        // gewünschte Breite während des Ziehens
+        signal fertig()                // losgelassen : speichern
+        signal zuruecksetzen()         // Doppelklick : Standardbreite
+        property real startX: 0
+        property real startW: 0
+        width: grip
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        z: 50
+        hoverEnabled: true
+        preventStealing: true
+        acceptedButtons: Qt.LeftButton
+        cursorShape: Qt.SplitHCursor
+        Accessible.role: Accessible.Splitter
+        onPressed: (m) => {
+            startX = mapToItem(null, m.x, 0).x
+            startW = breite
+        }
+        onPositionChanged: (m) => {
+            if (pressed)
+                ziehen(startW + (links ? 1 : -1) * (mapToItem(null, m.x, 0).x - startX))
+        }
+        onReleased: fertig()
+        onCanceled: fertig()
+        onDoubleClicked: zuruecksetzen()
+        Rectangle {   // Rückmeldung : die Haarlinie im Akzent, solange der Zeiger darauf ist oder gezogen wird
+            width: ps.linie
+            height: parent.height
+            color: ps.akzent
+            opacity: ps.pressed ? 0.9 : (ps.containsMouse ? 0.55 : 0)
+            Behavior on opacity { NumberAnimation { duration: ps.dauer; easing.type: Easing.OutCubic } }
+        }
+    }
 
     LazyMenu {
         id: nameMenuL
@@ -7141,7 +7220,38 @@ QQC2.ApplicationWindow {
     readonly property var fDisks: (backend && backend.disks) ? backend.disks : []
     readonly property var fNets: (backend && backend.networks) ? backend.networks : []
     readonly property var fPrinters: (backend && backend.printers) ? backend.printers : []
-    readonly property real inspectorW: Math.round(300 * fontGrow)
+    // Verstellbare Seitenspalten : an der Trennlinie ziehen, Doppelklick = Standardbreite (gespeichert in settings.json).
+    // Standard und Grenzen wachsen mit der Schrift ; die Mitte behält immer middleMin. Ein schmales Fenster verkleinert nur
+    // eine gespeicherte Übergröße, nie unter die Standardbreite (so verhält sich ohne eigene Breite alles wie bisher).
+    readonly property real sideDefault: Math.round(248 * fontGrow)   // 248 : « Lokaler Datenträger » und die Größe passen auch mit 13-px-Schrift und 18-px-Symbol
+    readonly property real sideMin: Math.round(200 * fontGrow)
+    readonly property real sideMax: Math.round(440 * fontGrow)
+    readonly property real inspDefault: Math.round(300 * fontGrow)
+    readonly property real inspMin: Math.round(260 * fontGrow)
+    readonly property real inspMax: Math.round(480 * fontGrow)
+    readonly property real middleMin: Math.round(560 * fontGrow)
+    property real sideDragW: -1   // während des Ziehens die gewünschte Breite ; -1 = gespeicherter Wert
+    property real inspDragW: -1
+    readonly property var paneSaved: backend ? [backend.sidebarWidth, backend.inspectorWidth] : [0, 0]   // gespeichert, 0 = Standard
+    readonly property real sidePref: sideDragW >= 0 ? sideDragW : (paneSaved[0] > 0 ? paneSaved[0] : sideDefault)
+    readonly property real inspPref: inspDragW >= 0 ? inspDragW : (paneSaved[1] > 0 ? paneSaved[1] : inspDefault)
+    // Ziehen beendet : die wirkliche (begrenzte) Breite speichern ; nah am Standard wieder « Standard » (wächst mit der Schrift)
+    function paneSave(links, zuruecksetzen) {
+        const w = links ? sideWidth : inspectorW
+        const wert = zuruecksetzen || Math.abs(w - (links ? sideDefault : inspDefault)) <= 4 ? 0 : Math.round(w)
+        if (links)
+            backend.setSidebarWidth(wert)
+        else
+            backend.setInspectorWidth(wert)
+        sideDragW = -1
+        inspDragW = -1
+    }
+    function clampW(v, lo, hi) { return Math.round(Math.max(lo, Math.min(hi, v))) }
+    // die Seitenleiste rechnet mit dem gewünschten Inspector, der Inspector mit der wirklichen Seitenleiste : keine Bindungsschleife
+    readonly property real sideWidth: clampW(sidePref, sideMin, Math.min(sideMax, Math.max(sideDefault,
+                                             width - middleMin - (inspectorShown ? clampW(inspPref, inspMin, inspMax) : 0))))
+    readonly property real inspectorW: clampW(inspPref, inspMin, Math.min(inspMax, Math.max(inspDefault,
+                                              width - middleMin - (quickShown ? sideWidth : 0))))
     // Seitenspalten (Finder-Stil) : eine Luminanzstufe, 1-px-Haarlinien, feste Schriftgrößen in Pixeln
     readonly property color sideTint: darkTheme ? Qt.rgba(1, 1, 1, 0.045) : Qt.rgba(0, 0, 0, 0.03)
     // Trennlinien : halbtransparente, leicht kühle Glas-Tönung statt eines neutralen Strichs
@@ -7549,8 +7659,7 @@ QQC2.ApplicationWindow {
     // auch bei anderer Sprache oder Schriftgröße (die Gruppe « Standort » wird dann breiter oder schmaler)
     property var firstGrp: null
     property var firstSep: null
-    // Breite der Seitenleiste : feste Spalte (sie läuft jetzt über die ganze Fensterhöhe, das Ribbon beginnt rechts davon)
-    readonly property real sideWidth: Math.round(248 * fontGrow)   // 248 : « Lokaler Datenträger » und die Größe passen auch mit 13-px-Schrift und 18-px-Symbol
+    // Breite der Seitenleiste : sideWidth (oben, verstellbar) ; die Spalte läuft über die ganze Fensterhöhe, das Ribbon beginnt rechts davon
     readonly property real leftColW: quickShown ? sideWidth : 0
     readonly property real rightColW: inspectorShown ? inspectorW : 0
     property string sideSelKey: ""   // zuletzt angeklickte Zeile der Seitenleiste (bleibt, bis eine andere angeklickt wird)
@@ -13046,6 +13155,7 @@ QQC2.ApplicationWindow {
                         Layout.alignment: Qt.AlignVCenter
                         spacing: 4
                         QQC2.Label {
+                            id: rowName
                             Layout.fillWidth: true
                             text: r.label || ""
                             font.family: win.uiFont
@@ -13159,10 +13269,12 @@ QQC2.ApplicationWindow {
                             backend.openFolder(r.path)   // Doppelklick öffnet in Dolphin
                     }
                 }
-                QQC2.ToolTip.visible: rowHover.hovered && (!!r.path || (isHead && r.key === "pc"))
+                // gekürzter Name (schmale Seitenleiste) : der volle Name vor dem Pfad
+                QQC2.ToolTip.visible: rowHover.hovered && (!!r.path || rowName.truncated || (isHead && r.key === "pc"))
                 QQC2.ToolTip.delay: 700
                 QQC2.ToolTip.text: (isHead && r.key === "pc") ? win.trad("Customize the application name (e.g. This PC, CyberDeck)")
-                                 : ((isPinRow && r.exists === false) ? win.trad("Folder not found") : (r.path || ""))
+                                 : (rowName.truncated ? (r.label || "") + (r.path ? "\\n" : "") : "")
+                                   + ((isPinRow && r.exists === false) ? win.trad("Folder not found") : (r.path || ""))
             }
         }
     }
@@ -13501,6 +13613,36 @@ QQC2.ApplicationWindow {
             }
         }
     }
+    PaneSplitter {   // rechte Kante der Seitenleiste
+        objectName: "sideSplitter"
+        links: true
+        visible: sidebar.visible
+        x: sidebar.width - win.dividerW
+        breite: win.sideWidth
+        grip: Math.round(8 * win.fontGrow)
+        linie: win.dividerW
+        akzent: Kirigami.Theme.highlightColor
+        dauer: win.animMs
+        Accessible.name: win.trad("Resize the sidebar")
+        onZiehen: (neu) => { win.sideDragW = Math.max(0, neu) }   // nie negativ : -1 heißt « ziehe nicht »
+        onFertig: win.paneSave(true, false)
+        onZuruecksetzen: win.paneSave(true, true)
+    }
+    PaneSplitter {   // linke Kante des Inspectors
+        objectName: "inspSplitter"
+        links: false
+        visible: inspector.visible
+        x: inspector.x
+        breite: win.inspectorW
+        grip: Math.round(8 * win.fontGrow)
+        linie: win.dividerW
+        akzent: Kirigami.Theme.highlightColor
+        dauer: win.animMs
+        Accessible.name: win.trad("Resize the inspector")
+        onZiehen: (neu) => { win.inspDragW = Math.max(0, neu) }
+        onFertig: win.paneSave(false, false)
+        onZuruecksetzen: win.paneSave(false, true)
+    }
 
     // Fensterknöpfe : sitzen oben rechts im Inspector, ohne Inspector rechts in der Titelleiste der Mittelspalte
     // Reihenfolge wie in KWin eingestellt (winButtonOrder) ; mit dem Systemrahmen zeichnet KWin die Knöpfe, dann gibt es diese nicht
@@ -13565,7 +13707,7 @@ QQC2.ApplicationWindow {
 """
 
 
-APP_VERSION = '2.6.0'
+APP_VERSION = '2.7.0'
 APP_AUTEUR = """Original Copyright (C) 2026 naykkalak
 Modified and maintained by Christian (2026), with help from his son Leon"""
 APP_LICENCE = 'GPL-3.0-or-later'

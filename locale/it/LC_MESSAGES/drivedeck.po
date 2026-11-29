@@ -1,7 +1,7 @@
 # DriveDeck : traduction "it"
 msgid ""
 msgstr ""
-"Project-Id-Version: DriveDeck 2.6.0\n"
+"Project-Id-Version: DriveDeck 2.7.0\n"
 "PO-Revision-Date: 2026-11-28 00:00+0000\n"
 "Last-Translator: DriveDeck contributors\n"
 "Language-Team: DriveDeck contributors\n"
@@ -942,6 +942,12 @@ msgstr "Reimposta"
 
 msgid "Reset name"
 msgstr "Reimposta nome"
+
+msgid "Resize the inspector"
+msgstr "Ridimensiona l'inspector"
+
+msgid "Resize the sidebar"
+msgstr "Ridimensiona la barra laterale"
 
 msgid "Restart now"
 msgstr "Riavvia ora"
