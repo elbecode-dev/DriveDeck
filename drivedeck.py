@@ -1353,6 +1353,7 @@ def lade_einstellungen():
             "drive_temp": data.get("drive_temp") is not False,         # Temperatur-Chip auf den Laufwerkskarten
             "drive_io": data.get("drive_io") is not False,             # Lese-/Schreibverlauf auf den Laufwerkskarten
             "mono_toolbar_icons": data.get("mono_toolbar_icons") is True,   # einfarbige Symbole in Ribbon und kompakter Leiste
+            "show_pc_model": data.get("show_pc_model") is not False,   # Issue #6 : Marke und Modell statt « This PC · 12 items »
             # Fensterdekoration (Issue #5) : Stil der eigenen Fensterknöpfe ; Systemrahmen von KWin (gilt ab dem nächsten Start)
             "window_buttons": data.get("window_buttons") if data.get("window_buttons") in ("traffic", "plasma") else "traffic",
             "system_decoration": data.get("system_decoration") is True,
@@ -3126,13 +3127,14 @@ _DMI_PLATZHALTER = {"", "system manufacturer", "system product name", "system ve
                     "to be filled by oem", "default string", "not specified", "not applicable", "none", "n/a", "na",
                     "o.e.m.", "oem", "unknown", "x.x", "0", "1.0", "123456789"}
 # Kurzname der Marke ; sonst gilt das erste Wort des Herstellers (« CASPER BILGISAYAR … » -> CASPER)
+# (Clevo-Barebones melden als Hersteller nur « Notebook »)
 _MARKEN = (("micro-star", "MSI"), ("msi", "MSI"), ("asustek", "ASUS"), ("asus", "ASUS"), ("gigabyte", "Gigabyte"),
            ("hewlett-packard", "HP"), ("hp", "HP"), ("dell", "Dell"), ("lenovo", "Lenovo"), ("acer", "Acer"),
            ("asrock", "ASRock"), ("apple", "Apple"), ("samsung", "Samsung"), ("toshiba", "Toshiba"),
            ("dynabook", "Dynabook"), ("fujitsu", "Fujitsu"), ("medion", "Medion"), ("microsoft", "Microsoft"),
            ("huawei", "Huawei"), ("xiaomi", "Xiaomi"), ("razer", "Razer"), ("framework", "Framework"),
            ("system76", "System76"), ("tuxedo", "TUXEDO"), ("biostar", "Biostar"), ("supermicro", "Supermicro"),
-           ("innotek", "VirtualBox"), ("qemu", "QEMU"), ("vmware", "VMware"))
+           ("innotek", "VirtualBox"), ("notebook", "Clevo"), ("qemu", "QEMU"), ("vmware", "VMware"))
 
 
 def _dmi_platzhalter(t):
@@ -3159,7 +3161,7 @@ def pc_modell(lesen=None):
     hersteller, produkt = lesen("sys_vendor"), lesen("product_name")
     if _marke(hersteller) == "Lenovo":   # Lenovo : product_name ist eine Typnummer (« 20XW004GGE »), der Name steht in product_version
         v = lesen("product_version")
-        if not _dmi_platzhalter(v) and re.search(r"[A-Za-z]{3}", v or ""):
+        if not _dmi_platzhalter(v) and re.search(r"[A-Za-z]{3}", v or "") and v.strip().lower() not in ("lenovo", (hersteller or "").strip().lower()):
             produkt = v
     board_h, board = lesen("board_vendor"), lesen("board_name")
     # Selbstbau : Hersteller oder Produkt ist ein Platzhalter, oder das Produkt ist nur der Code des Mainboards
@@ -5481,6 +5483,15 @@ class Backend(QObject):
     @pyqtSlot(bool)
     def setMonoToolbarIcons(self, ja):
         self._anzeige("mono_toolbar_icons", ja)
+
+    @pyqtProperty(bool, notify=displayPrefsChanged)
+    def showPcModel(self):
+        """Marke und Modell des Rechners im Kopf der Seitenleiste (ohne Seitenleiste : Info-Karte, Inspector-Kopf) statt der Anzahl der Elemente."""
+        return self._einst["show_pc_model"]
+
+    @pyqtSlot(bool)
+    def setShowPcModel(self, ja):
+        self._anzeige("show_pc_model", ja)
 
     @pyqtProperty(str, notify=displayPrefsChanged)
     def windowButtons(self):
@@ -7898,7 +7909,8 @@ QQC2.ApplicationWindow {
     readonly property int itemCount: (win.foldersCollapsed || !win.foldersShown ? 0 : fFolders.length) + (win.disksCollapsed || !win.disksShown ? 0 : fDisks.length) + (win.netCollapsed || !win.netShown ? 0 : fNets.length) + (win.printersCollapsed || !win.printersShown ? 0 : fPrinters.length)
     readonly property string itemCountText: itemCount === 1 ? trad("1 item") : trad("{n} items").replace("{n}", itemCount)
     // Issue #6 : Marke und Modell des Rechners (DMI, pc_modell) ; leer, wenn nichts Brauchbares gemeldet wird
-    readonly property string pcModel: sysInfoNow.model || ""
+    readonly property bool showPcModel: backend ? backend.showPcModel : true   // Einstellung (Issue #6)
+    readonly property string pcModel: showPcModel ? (sysInfoNow.model || "") : ""
     // Eine flache Liste aller sichtbaren Zeilen (Kopf, Pin, Hinweis, Baumknoten) ; hängt an allem, was sie liest
     readonly property var sidebarRows: {
         var rows = []
@@ -10290,7 +10302,7 @@ QQC2.ApplicationWindow {
         }
     }
 
-    // ---- Einstellungen (Strg+, · Zahnrad in der Titelleiste · « … » der kompakten Leiste) : alle App-Einstellungen an einem Ort
+    // ---- Einstellungen (Strg+, · « Configure DriveDeck » in Ribbon und kompakter Leiste · Rechtsklick auf die Leiste) : alle App-Einstellungen an einem Ort
     function openSettings(abschnitt) {
         const dlg = lazy(settingsDialogLoader)
         dlg.fokus = abschnitt || ""
@@ -10390,6 +10402,13 @@ QQC2.ApplicationWindow {
                     checked: backend.monoToolbarIcons
                     onToggled: { backend.setMonoToolbarIcons(checked); checked = Qt.binding(function() { return backend.monoToolbarIcons }) }
                 }
+                QQC2.Switch {   // Issue #6 : Modell des Rechners oder wie früher « This PC · 12 items » im Kopf der Seitenleiste
+                    objectName: "setPcModel"
+                    Layout.fillWidth: true
+                    text: win.trad("Show the PC model instead of the item count")
+                    checked: win.showPcModel
+                    onToggled: { backend.setShowPcModel(checked); checked = Qt.binding(function() { return win.showPcModel }) }
+                }
                 QQC2.Label {   // Issue #5 : Fensterknöpfe und Fensterrahmen
                     Layout.topMargin: 4
                     text: win.trad("Window")
@@ -10462,12 +10481,23 @@ QQC2.ApplicationWindow {
                     spacing: 0
                     QQC2.CheckBox {
                         objectName: "setTitleMonitor"
+                        enabled: !win.sysDeko   // mit dem Systemrahmen gibt es kein eigenes Titelband (Issue #5)
                         text: win.trad("CPU, RAM and network in the title bar")
                         checked: backend.titleMonitor
                         onToggled: { backend.setTitleMonitor(checked); checked = Qt.binding(function() { return backend.titleMonitor }) }
                         QQC2.ToolTip.visible: hovered
                         QQC2.ToolTip.delay: 600
                         QQC2.ToolTip.text: win.trad("Shown while neither the inspector nor the toolbar panel shows the live values.")
+                    }
+                    QQC2.Label {   // Hinweis statt Tooltip : ein abgeschaltetes Kästchen bekommt kein Hover
+                        objectName: "setTitleMonitorHint"
+                        visible: win.sysDeko
+                        Layout.fillWidth: true
+                        Layout.leftMargin: Kirigami.Units.gridUnit + Kirigami.Units.smallSpacing
+                        wrapMode: Text.Wrap
+                        font: win.kvLabelFont
+                        color: win.textSecondary
+                        text: win.trad("Not available with the system window frame.")
                     }
                     QQC2.CheckBox {
                         objectName: "setDriveTemp"
@@ -12774,17 +12804,17 @@ QQC2.ApplicationWindow {
                         }
                         QQC2.Label {
                             objectName: "heroModel"
-                            // Issue #6 : Marke und Modell des Rechners statt « This PC · 12 items » ; ohne DMI-Daten « This PC »
-                            // (steht das schon im Titel : die Anzahl der Elemente). Voller Name und Anzahl im Tooltip
-                            text: win.pcModel !== "" ? win.pcModel : (win.title === win.trad("This PC") ? win.itemCountText : win.trad("This PC"))
+                            // Issue #6 : Marke und Modell des Rechners statt « This PC · 12 items » ; abgeschaltet oder ohne
+                            // DMI-Daten wie früher. Voller Name und Anzahl im Tooltip
+                            text: win.pcModel !== "" ? win.pcModel : (win.title === win.trad("This PC") ? "" : win.trad("This PC") + " · ") + win.itemCountText
                             font: win.kvFont
                             color: win.textSecondary
                             Layout.fillWidth: true
                             elide: Text.ElideRight
                             HoverHandler { id: heroSubHover }
-                            QQC2.ToolTip.visible: heroSubHover.hovered
+                            QQC2.ToolTip.visible: heroSubHover.hovered && (win.pcModel !== "" || truncated)
                             QQC2.ToolTip.delay: 600
-                            QQC2.ToolTip.text: (win.pcModel !== "" ? win.pcModel + "\\n" : "") + win.itemCountText
+                            QQC2.ToolTip.text: win.pcModel !== "" ? win.pcModel + "\\n" + win.itemCountText : text
                         }
                     }
                 }
@@ -13535,7 +13565,7 @@ QQC2.ApplicationWindow {
 """
 
 
-APP_VERSION = '2.5.1'
+APP_VERSION = '2.6.0'
 APP_AUTEUR = """Original Copyright (C) 2026 naykkalak
 Modified and maintained by Christian (2026), with help from his son Leon"""
 APP_LICENCE = 'GPL-3.0-or-later'

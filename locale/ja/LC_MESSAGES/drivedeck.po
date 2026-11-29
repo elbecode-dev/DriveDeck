@@ -1,7 +1,7 @@
 # DriveDeck : traduction "ja"
 msgid ""
 msgstr ""
-"Project-Id-Version: DriveDeck 2.5.1\n"
+"Project-Id-Version: DriveDeck 2.6.0\n"
 "PO-Revision-Date: 2026-11-28 00:00+0000\n"
 "Last-Translator: DriveDeck contributors\n"
 "Language-Team: DriveDeck contributors\n"
@@ -715,6 +715,9 @@ msgstr "温度センサーやファンのセンサーが見つかりませんで
 msgid "No terminal program found"
 msgstr "ターミナルプログラムが見つかりません"
 
+msgid "Not available with the system window frame."
+msgstr "システムのウィンドウ枠では使用できません。"
+
 msgid "Not connected"
 msgstr "未接続"
 
@@ -1050,6 +1053,9 @@ msgstr "シートフィーダー"
 
 msgid "Show"
 msgstr "表示"
+
+msgid "Show the PC model instead of the item count"
+msgstr "項目数の代わりに PC のモデルを表示する"
 
 msgid "Shown while neither the inspector nor the toolbar panel shows the live values."
 msgstr "インスペクターとツールバーのパネルのどちらもライブ値を表示していない間に表示されます。"

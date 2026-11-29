@@ -1,7 +1,7 @@
 # DriveDeck : traduction "nl"
 msgid ""
 msgstr ""
-"Project-Id-Version: DriveDeck 2.5.1\n"
+"Project-Id-Version: DriveDeck 2.6.0\n"
 "PO-Revision-Date: 2026-11-28 00:00+0000\n"
 "Last-Translator: DriveDeck contributors\n"
 "Language-Team: DriveDeck contributors\n"
@@ -715,6 +715,9 @@ msgstr "Er zijn geen temperatuur- of ventilatorsensoren gevonden. Mogelijk moete
 msgid "No terminal program found"
 msgstr "Geen terminalprogramma gevonden"
 
+msgid "Not available with the system window frame."
+msgstr "Niet beschikbaar met de systeemvensterrand."
+
 msgid "Not connected"
 msgstr "Niet verbonden"
 
@@ -1050,6 +1053,9 @@ msgstr "Velleninvoer"
 
 msgid "Show"
 msgstr "Weergeven"
+
+msgid "Show the PC model instead of the item count"
+msgstr "PC-model tonen in plaats van het aantal items"
 
 msgid "Shown while neither the inspector nor the toolbar panel shows the live values."
 msgstr "Zichtbaar zolang noch de inspector noch het werkbalkpaneel de live-waarden toont."

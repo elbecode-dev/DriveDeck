@@ -10,7 +10,7 @@ hidden and everything else works).
 
 ---
 
-## Unreleased
+## 2.6.0 – 2026-11-29
 
 ### Performance
 - **The window appears about twice as fast** (first frame in about 0.5 s instead of 1.1–1.2 s in the test runs; see
@@ -46,9 +46,14 @@ hidden and everything else works).
   - the brand is not repeated when the model already starts with it ("HP EliteBook …");
   - placeholders ("To Be Filled By O.E.M.", "System Product Name", "Default string", "Not Specified", "N/A", …) and
     product names that are only the mainboard code (MSI "MS-7B93") fall back to the mainboard;
-  - without any usable value (containers, some virtual machines) it says "This PC" as before.
+  - without any usable value (containers, some virtual machines) it shows "This PC · 12 items" as before.
 - With the sidebar hidden, the model leads the computer line of the system card in the toolbar and the subtitle of the
   inspector header.
+- With the system window frame, **CPU, RAM and network in the title bar** is greyed out with a short note (there is no
+  own title bar in that mode).
+- New setting **Show the PC model instead of the item count** (Settings → Appearance, on by default). Turned off, the
+  sidebar header shows "This PC · 12 items" as before and the model disappears from the system card and the inspector
+  header as well.
 
 ---
 

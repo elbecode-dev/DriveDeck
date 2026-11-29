@@ -1,7 +1,7 @@
 # DriveDeck : traduction "zh_TW"
 msgid ""
 msgstr ""
-"Project-Id-Version: DriveDeck 2.5.1\n"
+"Project-Id-Version: DriveDeck 2.6.0\n"
 "PO-Revision-Date: 2026-11-28 00:00+0000\n"
 "Last-Translator: DriveDeck contributors\n"
 "Language-Team: DriveDeck contributors\n"
@@ -715,6 +715,9 @@ msgstr "找不到溫度或風扇感測器。可能需要載入主機板的感測
 msgid "No terminal program found"
 msgstr "找不到終端機程式"
 
+msgid "Not available with the system window frame."
+msgstr "使用系統視窗邊框時無法使用。"
+
 msgid "Not connected"
 msgstr "未連線"
 
@@ -1050,6 +1053,9 @@ msgstr "送紙器"
 
 msgid "Show"
 msgstr "顯示"
+
+msgid "Show the PC model instead of the item count"
+msgstr "顯示電腦型號而非項目數量"
 
 msgid "Shown while neither the inspector nor the toolbar panel shows the live values."
 msgstr "當檢查器與工具列面板都未顯示即時數值時顯示。"

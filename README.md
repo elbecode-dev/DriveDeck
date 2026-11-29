@@ -12,7 +12,7 @@ locations, printers and devices in one clean window, and it follows your Plasma 
 
 <p align="center"><img src="preview.png" alt="DriveDeck main window"></p>
 
-**Version 2.5.1** – feedback and bug reports are very welcome.
+**Version 2.6.0** – feedback and bug reports are very welcome.
 
 ---
 
@@ -104,9 +104,10 @@ small **live graph** of their read and write speed, and warn you when they are a
   badges change at once and the value is remembered. *(Idea by Sadi58.)*
 - **Your PC's brand and model** under the name in the sidebar header, for example "CASPER NevoPRO NB" or
   "Lenovo ThinkPad X1 Carbon Gen 9", read from `/sys/class/dmi/id` without root. Self-built PCs that only report
-  placeholders such as "To Be Filled By O.E.M." show the mainboard instead; without any usable value it says "This PC".
-  The item count moved to the tooltip. With the sidebar hidden, the model appears in the system card of the toolbar and
-  in the inspector header. *(Idea by Sadi58, [#6](https://github.com/elbecode-dev/DriveDeck/issues/6).)*
+  placeholders such as "To Be Filled By O.E.M." show the mainboard instead; without any usable value the header shows the
+  item count as before. The item count moved to the tooltip. With the sidebar hidden, the model appears in the system
+  card of the toolbar and in the inspector header. Prefer the item count? Turn off *Show the PC model instead of the
+  item count* in the settings. *(Idea by Sadi58, [#6](https://github.com/elbecode-dev/DriveDeck/issues/6).)*
 - **Settings in one place.** **Configure DriveDeck** in the toolbar (between *System Settings* and *About*), `Ctrl+,` or
   a right-click on the toolbar open one small dialog with everything that used to be spread over the ribbon, the "…" menu and the *About* window: the
   application name, "Always use the compact toolbar", monochrome (symbolic) toolbar icons, the **window buttons**
@@ -198,9 +199,18 @@ small **live graph** of their read and write speed, and warn you when they are a
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
 
+### 2.6.0 – 2026-11-29
+
+The current release: your PC's brand and model in the sidebar header (with a setting to show the item count instead),
+**Configure DriveDeck** in the toolbar, and with the system window frame no extra band below KWin's title bar – the
+inspector toggle moves to the end of the toolbar (thanks to Sadi58, [#5](https://github.com/elbecode-dev/DriveDeck/issues/5),
+[#6](https://github.com/elbecode-dev/DriveDeck/issues/6)). DriveDeck also starts noticeably faster: the interface is
+cached as bytecode, the drive and device scans start after the first frame and rarely used dialogs are created on first
+use.
+
 ### 2.5.1 – 2026-11-28
 
-The current release: window buttons as traffic lights or in Plasma style (in KWin's order) and an optional system window
+Window buttons as traffic lights or in Plasma style (in KWin's order) and an optional system window
 frame (thanks to Sadi58, [#5](https://github.com/elbecode-dev/DriveDeck/issues/5)), plus the fixes of an end-to-end
 audit with a 105-minute stress run – full names in tooltips wherever a name is shortened, a category list that fits long
 translations, black ink visible on dark themes, and `uninstall.sh --purge` also removes the data-usage counter. The

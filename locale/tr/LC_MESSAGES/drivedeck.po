@@ -1,7 +1,7 @@
 # DriveDeck : traduction "tr"
 msgid ""
 msgstr ""
-"Project-Id-Version: DriveDeck 2.5.1\n"
+"Project-Id-Version: DriveDeck 2.6.0\n"
 "PO-Revision-Date: 2026-11-28 00:00+0000\n"
 "Last-Translator: DriveDeck contributors\n"
 "Language-Team: DriveDeck contributors\n"
@@ -715,6 +715,9 @@ msgstr "Sıcaklık veya fan sensörü bulunamadı. Anakartın sensör sürücül
 msgid "No terminal program found"
 msgstr "Terminal programı bulunamadı"
 
+msgid "Not available with the system window frame."
+msgstr "Sistem pencere çerçevesiyle kullanılamaz."
+
 msgid "Not connected"
 msgstr "Bağlı değil"
 
@@ -1050,6 +1053,9 @@ msgstr "Yaprak besleyici"
 
 msgid "Show"
 msgstr "Göster"
+
+msgid "Show the PC model instead of the item count"
+msgstr "Öğe sayısı yerine bilgisayar modelini göster"
 
 msgid "Shown while neither the inspector nor the toolbar panel shows the live values."
 msgstr "Ne denetçi ne de araç çubuğu paneli canlı değerleri gösterdiği sürece görünür."

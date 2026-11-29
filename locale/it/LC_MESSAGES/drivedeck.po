@@ -1,7 +1,7 @@
 # DriveDeck : traduction "it"
 msgid ""
 msgstr ""
-"Project-Id-Version: DriveDeck 2.5.1\n"
+"Project-Id-Version: DriveDeck 2.6.0\n"
 "PO-Revision-Date: 2026-11-28 00:00+0000\n"
 "Last-Translator: DriveDeck contributors\n"
 "Language-Team: DriveDeck contributors\n"
@@ -715,6 +715,9 @@ msgstr "Non sono stati trovati sensori di temperatura o delle ventole. Potrebbe 
 msgid "No terminal program found"
 msgstr "Nessun programma terminale trovato"
 
+msgid "Not available with the system window frame."
+msgstr "Non disponibile con la cornice di finestra del sistema."
+
 msgid "Not connected"
 msgstr "Non connesso"
 
@@ -1050,6 +1053,9 @@ msgstr "Alimentatore di fogli"
 
 msgid "Show"
 msgstr "Mostra"
+
+msgid "Show the PC model instead of the item count"
+msgstr "Mostra il modello del PC invece del numero di elementi"
 
 msgid "Shown while neither the inspector nor the toolbar panel shows the live values."
 msgstr "Visibile finché né l'ispettore né il pannello della barra degli strumenti mostrano i valori in tempo reale."

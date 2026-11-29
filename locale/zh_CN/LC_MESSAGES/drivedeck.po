@@ -1,7 +1,7 @@
 # DriveDeck : traduction "zh_CN"
 msgid ""
 msgstr ""
-"Project-Id-Version: DriveDeck 2.5.1\n"
+"Project-Id-Version: DriveDeck 2.6.0\n"
 "PO-Revision-Date: 2026-11-28 00:00+0000\n"
 "Last-Translator: DriveDeck contributors\n"
 "Language-Team: DriveDeck contributors\n"
@@ -715,6 +715,9 @@ msgstr "未找到温度或风扇传感器。可能需要加载主板的传感器
 msgid "No terminal program found"
 msgstr "未找到终端程序"
 
+msgid "Not available with the system window frame."
+msgstr "使用系统窗口边框时不可用。"
+
 msgid "Not connected"
 msgstr "未连接"
 
@@ -1050,6 +1053,9 @@ msgstr "进纸器"
 
 msgid "Show"
 msgstr "显示"
+
+msgid "Show the PC model instead of the item count"
+msgstr "显示电脑型号而非项目数量"
 
 msgid "Shown while neither the inspector nor the toolbar panel shows the live values."
 msgstr "当检查器和工具栏面板都未显示实时数值时显示。"

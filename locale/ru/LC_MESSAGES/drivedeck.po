@@ -1,7 +1,7 @@
 # DriveDeck : traduction "ru"
 msgid ""
 msgstr ""
-"Project-Id-Version: DriveDeck 2.5.1\n"
+"Project-Id-Version: DriveDeck 2.6.0\n"
 "PO-Revision-Date: 2026-11-28 00:00+0000\n"
 "Last-Translator: DriveDeck contributors\n"
 "Language-Team: DriveDeck contributors\n"
@@ -715,6 +715,9 @@ msgstr "Датчики температуры и вентиляторов не �
 msgid "No terminal program found"
 msgstr "Программа терминала не найдена"
 
+msgid "Not available with the system window frame."
+msgstr "Недоступно с системной рамкой окна."
+
 msgid "Not connected"
 msgstr "Не подключено"
 
@@ -1050,6 +1053,9 @@ msgstr "Податчик листов"
 
 msgid "Show"
 msgstr "Показать"
+
+msgid "Show the PC model instead of the item count"
+msgstr "Показывать модель ПК вместо количества элементов"
 
 msgid "Shown while neither the inspector nor the toolbar panel shows the live values."
 msgstr "Показывается, пока ни инспектор, ни панель инструментов не показывают живые значения."

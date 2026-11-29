@@ -1259,6 +1259,46 @@ The MSI row is the maintainer's own machine: MSI desktop boards report the board
   266 px and the sidebar line has 193 px. That is the agreed behaviour (elided, full name in the tooltip), so `lines4`
   now skips this one tooltip-backed line; `issue6` checks it instead. Layout check in de, ja, tr and ru: no new findings.
 
+### Follow-up: setting (maintainer's request)
+
+- Settings → Appearance: switch "Show the PC model instead of the item count" (`show_pc_model`, on by default; only an
+  explicit `false` in `settings.json` turns it off). Off means `pcModel` is empty everywhere: sidebar header, system card
+  and inspector header all behave as without DMI data.
+- The fallback without a model is now exactly the old line, "This PC · 12 items" (or only the item count when the window
+  title already is "This PC"), instead of a bare "This PC". The tooltip on that line only appears when it adds
+  something (model shown or text elided).
+- Translated in all 12 catalogues.
+- `issue6` now 31 checks: loading the setting (missing, `false`, invalid), the switch in the dialog (present, on, a click
+  turns it off and saves it), old line and screen-reader name without model, system card and inspector header without
+  model, switching back.
+- qmllint 1566 → 1572, all `unqualified`: the switch reads and writes the `backend` context property like its neighbours
+  (4) and the root property `showPcModel` reads it once (2). No other kinds of warnings.
+
+## 5ag. Regression audit before 2.6.0 (2026-11-29)
+
+Scope: everything since v2.5.1 (startup work f967bdb, issue 5 cb14c82, issue 6 536b6a6, the model setting). Code review
+of the whole diff (whitespace-insensitive, ~1070 lines: line by line, removed behaviour, callers of changed functions),
+then the full suite, all 13 languages in both frame modes and the hardware window at 1500 and 900 px.
+
+Checked without findings: deferred background threads (queued before the first frame, started once, never joined when
+never started, dropped on an early quit), lazy dialogs and the specs window (no id is used outside its Loader; the specs
+window loads its data when shown), the moved `onMessageRequested` handler, NumPy loaded on first use (only the I/O loop
+and its smoothing helpers use it), `user-dirs.dirs` parsing, the QML file cache (old UI files and their bytecode are
+removed), `QT_HASH_SEED` removed again after Qt start, the system-frame toolbar and its tab chain.
+
+Fixed:
+
+- **Title-bar live values with the system frame** (regression from issue 5): the switch stayed active although the title
+  band is gone in that mode. It is now disabled with a hint "Not available with the system window frame." (a disabled
+  check box gets no hover, so a label instead of a tooltip). Translated in all 12 catalogues.
+- Sidebar header without model: when "This PC · 12 items" is elided, the tooltip now shows the whole line (before: only
+  the item count).
+- Model detection: Lenovo machines whose `product_version` is only "LENOVO" keep the type number ("Lenovo 20XW004GGE");
+  Clevo barebones (vendor "Notebook") show "Clevo …". Both added to `issue6` (now 35 checks).
+- Stale comment on how the settings open (gear and "…" are gone).
+
+qmllint 1572 → 1577, all `unqualified` (disabled state and hint of the title-monitor switch). pyright 0.
+
 ### Not verified
 
 Real DMI strings of other vendors beyond the cases above, and how long Chinese or Japanese model names look in the
