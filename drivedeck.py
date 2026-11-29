@@ -2083,7 +2083,7 @@ def system_info():
             "osVersion": felder.get("VERSION_ID") or felder.get("BUILD_ID", ""),
             "kernel": u.release.split("-")[0], "arch": u.machine,
             "logoName": logo or ("distributor-logo-" + kennung), "logoFile": _logo_datei(namen),
-            "plasma": "", "installed": 0}
+            "plasma": "", "installed": 0, "model": pc_modell()}
 
 
 def system_info_spaeter():
@@ -3119,6 +3119,67 @@ def _hersteller(v):
     if k:
         return k.group(1)
     return re.sub(r"[ ,]+(Inc\.?|Corporation|Corp\.?|Co\.?,? Ltd\.?|Ltd\.?|GmbH)$", "", v.strip(), flags=re.I)
+
+
+# Issue #6 : Marke und Modell des Rechners für den Kopf der Seitenleiste (statt « This PC »)
+_DMI_PLATZHALTER = {"", "system manufacturer", "system product name", "system version", "to be filled by o.e.m.",
+                    "to be filled by oem", "default string", "not specified", "not applicable", "none", "n/a", "na",
+                    "o.e.m.", "oem", "unknown", "x.x", "0", "1.0", "123456789"}
+# Kurzname der Marke ; sonst gilt das erste Wort des Herstellers (« CASPER BILGISAYAR … » -> CASPER)
+_MARKEN = (("micro-star", "MSI"), ("msi", "MSI"), ("asustek", "ASUS"), ("asus", "ASUS"), ("gigabyte", "Gigabyte"),
+           ("hewlett-packard", "HP"), ("hp", "HP"), ("dell", "Dell"), ("lenovo", "Lenovo"), ("acer", "Acer"),
+           ("asrock", "ASRock"), ("apple", "Apple"), ("samsung", "Samsung"), ("toshiba", "Toshiba"),
+           ("dynabook", "Dynabook"), ("fujitsu", "Fujitsu"), ("medion", "Medion"), ("microsoft", "Microsoft"),
+           ("huawei", "Huawei"), ("xiaomi", "Xiaomi"), ("razer", "Razer"), ("framework", "Framework"),
+           ("system76", "System76"), ("tuxedo", "TUXEDO"), ("biostar", "Biostar"), ("supermicro", "Supermicro"),
+           ("innotek", "VirtualBox"), ("qemu", "QEMU"), ("vmware", "VMware"))
+
+
+def _dmi_platzhalter(t):
+    return (t or "").strip().lower() in _DMI_PLATZHALTER
+
+
+def _marke(hersteller):
+    """« Micro-Star International Co., Ltd. » -> MSI ; « LENOVO » -> Lenovo ; unbekannt : erstes Wort."""
+    h = (hersteller or "").strip()
+    if _dmi_platzhalter(h):
+        return ""
+    k = h.lower()
+    for anfang, name in _MARKEN:
+        if k == anfang or k.startswith(anfang + " ") or k.startswith(anfang + ","):
+            return name
+    return _hersteller(h).split()[0] if _hersteller(h).split() else ""
+
+
+def pc_modell(lesen=None):
+    """Marke und Modell aus /sys/class/dmi/id (ohne Root) : « CASPER NevoPRO NB », « Lenovo ThinkPad X1 Carbon Gen 9 ».
+    Selbstbau-PCs (Platzhalter oder nur der Code des Mainboards als Produkt) : Mainboard statt Produkt. Nichts Brauchbares
+    (Container, manche VMs) : leer, die Oberfläche zeigt dann « This PC »."""
+    lesen = lesen or _dmi
+    hersteller, produkt = lesen("sys_vendor"), lesen("product_name")
+    if _marke(hersteller) == "Lenovo":   # Lenovo : product_name ist eine Typnummer (« 20XW004GGE »), der Name steht in product_version
+        v = lesen("product_version")
+        if not _dmi_platzhalter(v) and re.search(r"[A-Za-z]{3}", v or ""):
+            produkt = v
+    board_h, board = lesen("board_vendor"), lesen("board_name")
+    # Selbstbau : Hersteller oder Produkt ist ein Platzhalter, oder das Produkt ist nur der Code des Mainboards
+    # (MSI : product_name « MS-7B93 », board_name « MPG X570 GAMING PRO CARBON WIFI (MS-7B93) »)
+    if _dmi_platzhalter(hersteller) or _dmi_platzhalter(produkt) or (produkt and produkt in (board or "") and produkt != board):
+        if not _dmi_platzhalter(board):
+            hersteller = board_h if not _dmi_platzhalter(board_h) else hersteller
+            produkt = board
+        elif _dmi_platzhalter(produkt):
+            produkt = ""
+    produkt = re.sub(r"\s*\([A-Z0-9][A-Z0-9-]*\)\s*$", "", (produkt or "").strip())   # « … (MS-7B93) » : Code des Boards weg
+    if _dmi_platzhalter(produkt):
+        produkt = ""
+    marke = _marke(hersteller)
+    if marke and produkt.lower().startswith(marke.lower()):   # « HP » + « HP EliteBook 840 G8 » : Marke nicht doppelt
+        marke = ""
+    erstes = (hersteller or "").split()[0].lower() if (hersteller or "").split() else ""
+    if marke and erstes and produkt.lower().startswith(erstes):   # « LENOVO » + « Lenovo Legion … » : ebenso
+        marke = ""
+    return " ".join(x for x in (marke, produkt) if x).strip()
 
 
 _PCI_HERSTELLER = {"0x10de": "NVIDIA", "0x1002": "AMD", "0x1022": "AMD", "0x8086": "Intel", "0x1414": "Microsoft",
@@ -7595,9 +7656,10 @@ QQC2.ApplicationWindow {
         return m * 1.15
     }
     function liveTone(i) { return i === 0 ? gaugeBlue : (i === 1 ? sysPurple : (i === 2 ? rateReadColor : sysTeal)) }
+    readonly property var sysInfoNow: (backend && backend.sysInfo) ? backend.sysInfo : ({})   // Systemdaten (system_info)
     // Systemzeilen der Kopfkarte im Inspector
     readonly property var sysRows: {
-        var si = (backend && backend.sysInfo) ? backend.sysInfo : ({})
+        var si = sysInfoNow
         var st = (backend && backend.sysStats) ? backend.sysStats : ({})
         var r = []
         if (si.cpuName || st.cpuTemp != null)
@@ -7835,6 +7897,8 @@ QQC2.ApplicationWindow {
     // Anzahl der sichtbaren Elemente im Hauptbereich (steht in der Kopfkarte der Seitenleiste)
     readonly property int itemCount: (win.foldersCollapsed || !win.foldersShown ? 0 : fFolders.length) + (win.disksCollapsed || !win.disksShown ? 0 : fDisks.length) + (win.netCollapsed || !win.netShown ? 0 : fNets.length) + (win.printersCollapsed || !win.printersShown ? 0 : fPrinters.length)
     readonly property string itemCountText: itemCount === 1 ? trad("1 item") : trad("{n} items").replace("{n}", itemCount)
+    // Issue #6 : Marke und Modell des Rechners (DMI, pc_modell) ; leer, wenn nichts Brauchbares gemeldet wird
+    readonly property string pcModel: sysInfoNow.model || ""
     // Eine flache Liste aller sichtbaren Zeilen (Kopf, Pin, Hinweis, Baumknoten) ; hängt an allem, was sie liest
     readonly property var sidebarRows: {
         var rows = []
@@ -11101,7 +11165,8 @@ QQC2.ApplicationWindow {
                                                 ? (win.trad("Installed") + ": " + new Date(parent.si.installed * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat)
                                                    + " · " + Math.floor((Date.now() / 1000 - parent.si.installed) / 86400) + " "
                                                    + (Math.floor((Date.now() / 1000 - parent.si.installed) / 86400) === 1 ? win.trad("day") : win.trad("days"))) : "" },
-                                            { i: "computer", t: parent.si.host ? (parent.si.host + " · " + parent.si.os + (parent.si.osVersion ? " " + parent.si.osVersion : "")) : "" },
+                                            // ohne Seitenleiste vorn Marke und Modell (Issue #6) ; gekürzt : alles im Tooltip
+                                            { i: "computer", t: parent.si.host ? ((!win.quickShown && win.pcModel !== "" ? win.pcModel + " · " : "") + parent.si.host + " · " + parent.si.os + (parent.si.osVersion ? " " + parent.si.osVersion : "")) : "" },
                                             { i: "applications-system", m: true, t: parent.si.kernel ? ("Kernel " + parent.si.kernel + (parent.si.plasma ? " · Plasma " + parent.si.plasma : "")) : "" }
                                         ]
                                         delegate: RowLayout {
@@ -12644,7 +12709,7 @@ QQC2.ApplicationWindow {
             anchors.rightMargin: 16
             height: win.compactBarH - win.dividerW
             Accessible.role: Accessible.StaticText
-            Accessible.name: win.title + " " + aboutInfo.version + ", " + win.itemCountText
+            Accessible.name: win.title + " " + aboutInfo.version + ", " + (win.pcModel !== "" ? win.pcModel + ", " : "") + win.itemCountText
             DragHandler {
                 target: null
                 acceptedButtons: Qt.LeftButton
@@ -12708,12 +12773,18 @@ QQC2.ApplicationWindow {
                             color: win.sysGreen
                         }
                         QQC2.Label {
-                            // steht « Dieser PC » schon im Titel (eigener Name), nicht doppelt zeigen
-                            text: (win.title === win.trad("This PC") ? "" : win.trad("This PC") + " · ") + win.itemCountText
+                            objectName: "heroModel"
+                            // Issue #6 : Marke und Modell des Rechners statt « This PC · 12 items » ; ohne DMI-Daten « This PC »
+                            // (steht das schon im Titel : die Anzahl der Elemente). Voller Name und Anzahl im Tooltip
+                            text: win.pcModel !== "" ? win.pcModel : (win.title === win.trad("This PC") ? win.itemCountText : win.trad("This PC"))
                             font: win.kvFont
                             color: win.textSecondary
                             Layout.fillWidth: true
                             elide: Text.ElideRight
+                            HoverHandler { id: heroSubHover }
+                            QQC2.ToolTip.visible: heroSubHover.hovered
+                            QQC2.ToolTip.delay: 600
+                            QQC2.ToolTip.text: (win.pcModel !== "" ? win.pcModel + "\\n" : "") + win.itemCountText
                         }
                     }
                 }
@@ -13132,7 +13203,8 @@ QQC2.ApplicationWindow {
                     }
                     ElideLabel {
                         Layout.fillWidth: true
-                        text: (inspKopf.si.os || "") + (inspKopf.si.osVersion ? " " + inspKopf.si.osVersion : "")
+                        // ohne Seitenleiste vorn Marke und Modell (Issue #6) ; gekürzt : alles im Tooltip (ElideLabel)
+                        text: (!win.quickShown && win.pcModel !== "" ? win.pcModel + " · " : "") + (inspKopf.si.os || "") + (inspKopf.si.osVersion ? " " + inspKopf.si.osVersion : "")
                         font: win.kvLabelFont
                         color: win.textSecondary
                         elide: Text.ElideRight

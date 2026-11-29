@@ -1211,6 +1211,59 @@ The tooltip and screen-reader description of the new button name `Ctrl+,`. The t
 Darkly, Klassy and Aurorae decorations on a real desktop (offscreen has no KWin title bar). How the colour
 `run-build-configure` icon looks in other icon themes.
 
+## 5af. PC brand and model in the sidebar header (issue #6, 2026-11-29)
+
+Sadi58 suggested showing the PC's brand and model instead of "This PC · 12 items" (his shell line: first word of
+`sys_vendor` plus `product_name`). The plan he and the maintainer agreed on was implemented, with three additions:
+Lenovo's `product_version`, the brand table, and keeping the item count in tooltip and screen-reader name.
+
+### Detection (`pc_modell`, Python, read once at start with the other system information)
+
+| DMI values (examples) | Shown |
+|---|---|
+| CASPER BILGISAYAR SISTEMLERI / NevoPRO NB | CASPER NevoPRO NB |
+| LENOVO / 20XW004GGE / version "ThinkPad X1 Carbon Gen 9" | Lenovo ThinkPad X1 Carbon Gen 9 |
+| LENOVO / 82JQ / version "Lenovo Legion 5 Pro 16ACH6H" | Lenovo Legion 5 Pro 16ACH6H (brand not doubled) |
+| HP / HP EliteBook 840 G8 Notebook PC | HP EliteBook 840 G8 Notebook PC (brand not doubled) |
+| Dell Inc. / XPS 13 9310 | Dell XPS 13 9310 |
+| Micro-Star International Co., Ltd. / MS-7B93, board "MPG X570 GAMING PRO CARBON WIFI (MS-7B93)" | MSI MPG X570 GAMING PRO CARBON WIFI |
+| System manufacturer / System Product Name, board ASUSTeK / ROG STRIX B550-F GAMING | ASUS ROG STRIX B550-F GAMING |
+| To Be Filled By O.E.M. (both), board ASRock / B450M Pro4 | ASRock B450M Pro4 |
+| N/A, Not Specified, None, Default string | "This PC" |
+| no `/sys/class/dmi/id` (container) | "This PC" |
+
+A first-word rule alone would show "Micro-Star" for MSI; the existing `_hersteller()` only strips "Co., Ltd." and the
+like, so a small brand table maps the common vendors (unknown vendors still use the first word, as in Sadi58's line).
+The MSI row is the maintainer's own machine: MSI desktop boards report the board code as product name.
+
+### Display
+
+- Sidebar header, second line: the model, elided, with a tooltip holding the full name and the item count; the header's
+  screen-reader name keeps the item count. Without a model: "This PC" (or the item count when the window title is
+  already "This PC").
+- Sidebar hidden: the model leads the computer line of the system card in the ribbon ("model · host · OS") and the
+  subtitle of the inspector header ("model · OS"); both elide and show the full text in a tooltip.
+- Remaining gap, accepted: compact toolbar, no inspector and no sidebar shows the model nowhere (everything was reduced
+  on purpose in that setup).
+
+### Checks
+
+- New test `issue6`: 10 detection cases plus 10 UI checks (sidebar line, no item count in it, screen-reader name, long
+  name elided with tooltip, "This PC" fallback, info card and inspector header with and without sidebar).
+- pyright: 0 errors. qmllint: 1566 → 1566, all `unqualified`, probe at the end detected (the model is read through a
+  shared `sysInfoNow` property that the inspector rows now also use, so no new access to the `backend` context
+  property was added).
+- No new translatable strings.
+- Full suite in three colour schemes and both frame modes: green except the known English `glance` decimal check.
+  `lines4` flagged the model line as cut off: on the maintainer's machine "MSI MPG X570 GAMING PRO CARBON WIFI" needs
+  266 px and the sidebar line has 193 px. That is the agreed behaviour (elided, full name in the tooltip), so `lines4`
+  now skips this one tooltip-backed line; `issue6` checks it instead. Layout check in de, ja, tr and ru: no new findings.
+
+### Not verified
+
+Real DMI strings of other vendors beyond the cases above, and how long Chinese or Japanese model names look in the
+sidebar.
+
 ## 6. Not verified
 
 These need a real desktop session and were **not** covered by the offscreen tests:

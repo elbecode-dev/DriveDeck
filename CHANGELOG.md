@@ -37,6 +37,19 @@ hidden and everything else works).
 - In narrow windows (down to the 800 px minimum) the compact toolbar buttons get narrower (down to 28 px) instead of
   running past the window edge; the icons keep their size.
 
+### Changed (issue #6, suggested by Sadi58)
+- The sidebar header shows the **PC's brand and model** (for example "CASPER NevoPRO NB") instead of
+  "This PC · 12 items"; the item count is in the tooltip and stays available to screen readers. The name comes from
+  `/sys/class/dmi/id` (no root, no extra process):
+  - brand names are shortened ("Micro-Star International Co., Ltd." → MSI, "ASUSTeK COMPUTER INC." → ASUS);
+  - Lenovo's readable model name is taken from `product_version` (its `product_name` is a type number);
+  - the brand is not repeated when the model already starts with it ("HP EliteBook …");
+  - placeholders ("To Be Filled By O.E.M.", "System Product Name", "Default string", "Not Specified", "N/A", …) and
+    product names that are only the mainboard code (MSI "MS-7B93") fall back to the mainboard;
+  - without any usable value (containers, some virtual machines) it says "This PC" as before.
+- With the sidebar hidden, the model leads the computer line of the system card in the toolbar and the subtitle of the
+  inspector header.
+
 ---
 
 ## 2.5.1 – 2026-11-28
