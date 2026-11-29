@@ -26,6 +26,17 @@ hidden and everything else works).
 ### Added
 - `DRIVEDECK_PROFILE=1` prints a startup time breakdown after the first frame (`DRIVEDECK_PROFILE=exit` then quits).
 
+### Changed (issue #5, suggested by Sadi58)
+- **Configure DriveDeck** is now a toolbar button between *System Settings* and *About*, in the ribbon and in the compact
+  toolbar (icon `run-build-configure`, falling back to `configure`; tooltip with `Ctrl+,`). The gear in the title bar
+  is gone.
+- **System window frame:** DriveDeck no longer draws its own 32 px band under the KWin title bar; the toolbar starts
+  right below it, and the header lines of sidebar, toolbar and inspector stay on one line. The inspector toggle moves to
+  the right end of the ribbon or compact toolbar (windows from 1280 px). The CPU/RAM/network line of the own title bar
+  is not shown in this mode.
+- In narrow windows (down to the 800 px minimum) the compact toolbar buttons get narrower (down to 28 px) instead of
+  running past the window edge; the icons keep their size.
+
 ---
 
 ## 2.5.1 – 2026-11-28

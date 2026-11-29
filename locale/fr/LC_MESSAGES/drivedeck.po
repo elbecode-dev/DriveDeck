@@ -223,6 +223,9 @@ msgstr "Compilateur"
 msgid "Compositor"
 msgstr "Compositeur"
 
+msgid "Configure DriveDeck"
+msgstr "Configurer DriveDeck"
+
 msgid "Connected"
 msgstr "Connecté"
 

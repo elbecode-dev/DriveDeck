@@ -1160,6 +1160,57 @@ Run `DRIVEDECK_PROFILE=1 drivedeck` in a terminal to see the breakdown there.
 
 ---
 
+## 5ae. Configure DriveDeck in the toolbar, no extra band with the system frame (issue #5 follow-up, 2026-11-29)
+
+Sadi58 tested 2.5.1 with Breeze, Darkly and Klassy: everything fine except that the system window frame left a 32 px band
+under the KWin title bar holding only the settings gear. Of his two options, the second was implemented: the settings
+button moves into the toolbar in both frame modes.
+
+### Changes
+
+| Area | Before | After |
+|---|---|---|
+| Title band, system frame | 32 px (gear, inspector toggle) | 0 px; toolbar directly under KWin's title bar |
+| Title band, own frame | title, telemetry, gear, inspector toggle, buttons | the same without the gear |
+| Settings button | gear in the title band | **Configure DriveDeck** between *System Settings* and *About*, ribbon and compact toolbar |
+| Icon | `configure` | `run-build-configure` (colour), `run-build-configure-symbolic` → `run-build-configure` → `configure` (monochrome) |
+| Inspector toggle, system frame | title band | right end of ribbon / compact toolbar, from 1280 px; not scrolled with the ribbon |
+| Title telemetry, system frame | in the band | hidden (no own title band) |
+| Compact toolbar at 820 px | 7 px past the edge (2.5.1), 50 px with the extra button | buttons narrow to at most 28 px; 8 px margin |
+
+The tooltip and screen-reader description of the new button name `Ctrl+,`. The tab chain runs …, *Configure DriveDeck*,
+*About*, inspector toggle, window buttons. The new string is translated in all 12 catalogues.
+
+### Measurements (offscreen, font factor 1.1)
+
+- Header lines of sidebar, toolbar and inspector: same top and bottom (0 px difference) at 2560, 1900, 1280 and 900 px,
+  in both frame modes. With the system frame `titleBarH` is 0 and `topBarH` equals the compact bar.
+- Full ribbon: the inspector toggle is centred on the ribbon icons (±1 px), 8 px from the bar edge, and the ribbon ends
+  8 px before it.
+- Compact toolbar: centred at normal widths; at 820 px (window minimum 800) 533 px wide in a 549 px bar. With the system
+  frame and the inspector at 1280 px the row ends 8 px before the toggle.
+- Width cost: one more ribbon button means the full ribbon needs about 100 px more before it switches to the compact
+  toolbar (1519 → 1623 px of middle column at this font factor).
+
+### Checks
+
+- pyright: 0 errors. qmllint: 1565 → 1565 warnings, all `unqualified`, probe at the end of the file detected. (A first
+  version with an inline `InspToggle` component added 10 `unqualified` warnings, because ids outside a component are not
+  visible to qmllint; the two toggles are now written out in the tree.)
+- Updated tests: `issue5` (27 checks own frame / 33 system frame), `lines4` (15 / 20, now also at 1280 and 900 px),
+  `ui` (21); `keys` unchanged (16 / 16).
+- Full suite in Breeze Dark, Breeze Light and a third-party scheme, both frame modes: all green except the known
+  `glance` decimal-separator check in English (German: 37 / 37). Unit tests 23 / 17 / 20 / 9, without optional tools
+  39 / 39, `audit_hw` 33 (1500 px) and 41 (900 px).
+- Behaviour kept: Backtab from the window content lands where it did in 2.5.1 (Qt's own focus chain).
+- Layout check in all 12 languages, both frame modes: no new findings (the three known `CUT-NO-TIP` free-space
+  labels in ja, zh_CN and zh_TW are unchanged from 2.5.1).
+
+### Not verified
+
+Darkly, Klassy and Aurorae decorations on a real desktop (offscreen has no KWin title bar). How the colour
+`run-build-configure` icon looks in other icon themes.
+
 ## 6. Not verified
 
 These need a real desktop session and were **not** covered by the offscreen tests:

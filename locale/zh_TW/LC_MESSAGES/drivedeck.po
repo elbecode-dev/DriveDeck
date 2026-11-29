@@ -223,6 +223,9 @@ msgstr "編譯器"
 msgid "Compositor"
 msgstr "合成器"
 
+msgid "Configure DriveDeck"
+msgstr "設定 DriveDeck"
+
 msgid "Connected"
 msgstr "已連線"
 

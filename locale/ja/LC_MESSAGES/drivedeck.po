@@ -223,6 +223,9 @@ msgstr "コンパイラー"
 msgid "Compositor"
 msgstr "コンポジター"
 
+msgid "Configure DriveDeck"
+msgstr "DriveDeck を設定"
+
 msgid "Connected"
 msgstr "接続済み"
 

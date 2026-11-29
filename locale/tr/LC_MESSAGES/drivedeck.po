@@ -223,6 +223,9 @@ msgstr "Derleyici"
 msgid "Compositor"
 msgstr "Bileşik yönetici"
 
+msgid "Configure DriveDeck"
+msgstr "DriveDeck'i yapılandır"
+
 msgid "Connected"
 msgstr "Bağlı"
 

@@ -7135,13 +7135,17 @@ QQC2.ApplicationWindow {
         if (!ribbonCompact && ribbonFlick.width > 0 && sysGrp.x > 0 && Math.abs(ribbonNeedW - ribbonNeedNow) > 0.5)
             ribbonNeedW = ribbonNeedNow
     }
-    readonly property real ribbonAvailW: barRoot.width - 2 * Kirigami.Units.largeSpacing
+    // Inspector-Schalter am rechten Ende der Leiste (nur mit Systemrahmen) : Schalter und sein Abstand zum Inhalt davor ;
+    // so viel Breite fehlt Ribbon und kompakter Leiste
+    readonly property real barToggleW: barInspToggle.visible ? barInspToggle.width + Kirigami.Units.largeSpacing : 0
+    readonly property real ribbonAvailW: barRoot.width - 2 * Kirigami.Units.largeSpacing - barToggleW
     readonly property bool ribbonCompact: (backend && backend.compactToolbar === true) || (ribbonNeedW > 0 && ribbonNeedW > ribbonAvailW + 0.5)
     readonly property real compactBarH: Math.round(48 * fontGrow)
     // Gemeinsame Kopfhöhe der drei Spalten : oben das Titelband (Fenstertitel, Fensterknöpfe), darunter ein Band so hoch wie die
     // kompakte Leiste (Kopf der Seitenleiste, kompakte Leiste, Kopf des Inspectors). Die Haarlinien liegen alle auf topBarH - 1.
-    // Mit dem Systemrahmen trägt KWin den Fenstertitel : das eigene Titelband schrumpft auf Zahnrad und Inspector-Knopf (32 px)
-    readonly property real titleBarH: sysDeko ? Math.round(32 * fontGrow) : Math.round(88 * fontGrow) - compactBarH
+    // Mit dem Systemrahmen (Issue #5) trägt KWin Titel und Knöpfe : das eigene Titelband entfällt ganz, das Ribbon schließt direkt
+    // an KWins Titelleiste an ; der Inspector-Schalter steht dann am rechten Ende von Ribbon bzw. kompakter Leiste
+    readonly property real titleBarH: sysDeko ? 0 : Math.round(88 * fontGrow) - compactBarH
     readonly property real topBarH: compactBarH + titleBarH
     function sizeShort(b) {   // Dezimalzeichen wie überall (trDecimal, Sprache der Oberfläche), nicht Qt.locale() : sonst « 2,9 MB » neben « 173.1 GB »
         if (b < 1048576)
@@ -7164,9 +7168,11 @@ QQC2.ApplicationWindow {
         property string iconName: ""
         property bool usable: true
         property int minW: 72
+        property string kuerzel: ""   // Tastenkürzel : erscheint im Tooltip und für den Screenreader
         signal activated()
         Accessible.role: Accessible.Button
         Accessible.name: qb.title + (qb.sub !== "" ? ", " + qb.sub : "")
+        Accessible.description: qb.kuerzel
         Accessible.onPressAction: if (qb.usable) qb.activated()
         // Tastatur : Halt in der Tab-Kette des Ribbons (win.ribbonStops) ; Eingabe/Leertaste lösen aus
         readonly property bool ribbonStop: true
@@ -7270,6 +7276,10 @@ QQC2.ApplicationWindow {
             hoverEnabled: true
             onClicked: qb.activated()
         }
+        // Titel steht schon auf dem Knopf : ein Tooltip nur, wenn es ein Tastenkürzel zu nennen gibt
+        QQC2.ToolTip.visible: qb.kuerzel !== "" && (qbMouse.containsMouse || qb.activeFocus)
+        QQC2.ToolTip.delay: 400
+        QQC2.ToolTip.text: qb.title + " (" + qb.kuerzel + ")"
     }
     // Knopf der kompakten Symbolleiste (48 px) : nur Symbol, Name im Tooltip und für den Screenreader ; Halt der Tab-Kette
     component CompactBtn: Item {
@@ -7278,10 +7288,12 @@ QQC2.ApplicationWindow {
         property string sub: ""
         property string iconName: ""
         property bool usable: true
+        property string kuerzel: ""   // Tastenkürzel : erscheint im Tooltip und für den Screenreader
         signal activated()
         readonly property bool ribbonStop: true
         Accessible.role: Accessible.Button
         Accessible.name: cb.title + (cb.sub !== "" ? ", " + cb.sub : "")
+        Accessible.description: cb.kuerzel
         Accessible.onPressAction: if (cb.usable) cb.activated()
         Keys.onTabPressed: win.ribbonMove(cb, 1)
         Keys.onBacktabPressed: win.ribbonMove(cb, -1)
@@ -7291,6 +7303,10 @@ QQC2.ApplicationWindow {
         Keys.onEscapePressed: win.leaveWinButtons(true)
         implicitWidth: Math.round(36 * win.fontGrow)
         implicitHeight: implicitWidth
+        // schmales Fenster (Mindestbreite 800 px) : die Knöpfe geben nach, bis 28 px ; das Symbol bleibt 22 px groß
+        Layout.fillWidth: true
+        Layout.minimumWidth: Math.round(28 * win.fontGrow)
+        Layout.maximumWidth: implicitWidth
         Rectangle {
             anchors.fill: parent
             radius: win.rCard
@@ -7338,7 +7354,7 @@ QQC2.ApplicationWindow {
         }
         QQC2.ToolTip.visible: cbMouse.containsMouse || cb.activeFocus
         QQC2.ToolTip.delay: 400
-        QQC2.ToolTip.text: cb.title + (cb.sub !== "" ? " \u00B7 " + cb.sub : "")
+        QQC2.ToolTip.text: cb.title + (cb.sub !== "" ? " \u00B7 " + cb.sub : "") + (cb.kuerzel !== "" ? " (" + cb.kuerzel + ")" : "")
     }
     component CompactSep: Rectangle {
         implicitWidth: win.sectionLineW
@@ -8086,7 +8102,8 @@ QQC2.ApplicationWindow {
         else
             enterMain()
     }
-    // Tab-Kette des Ribbons : sichtbare, bedienbare Knöpfe und Kästchen in Anzeigereihenfolge, dann der Inspector-Knopf
+    // Tab-Kette des Ribbons : sichtbare, bedienbare Knöpfe und Kästchen in Anzeigereihenfolge (mit « Configure DriveDeck »),
+    // dann der Inspector-Schalter
     // (ohne verschachtelte Funktion : eine innere function schaltet bei qmllint die Prüfung « unqualified » für die ganze Datei ab)
     function ribbonStops() {
         const out = []
@@ -8111,15 +8128,15 @@ QQC2.ApplicationWindow {
             while (stapel.length > 0 && stapel[0].stop !== undefined)
                 out.push(stapel.shift().stop)
         }
-        out.push(settingsBtn)
-        if (inspToggle.visible)
-            out.push(inspToggle)
+        const t = sysDeko ? barInspToggle : inspToggle   // Inspector-Schalter : im Titelband bzw. am Ende der Leiste
+        if (t.visible)
+            out.push(t)
         return out
     }
     function focusRibbonStop(c) {
         navZone = "ribbon"
         c.forceActiveFocus(Qt.TabFocusReason)
-        if (c === inspToggle || c === settingsBtn || ribbonCompact)
+        if (c === inspToggle || c === barInspToggle || ribbonCompact)
             return
         const x = c.mapToItem(ribbonRow, 0, 0).x   // verdeckten Knopf ins Bild schieben (schmales Fenster : Ribbon scrollt)
         if (x < ribbonFlick.contentX)
@@ -10606,6 +10623,7 @@ QQC2.ApplicationWindow {
         Item {
             Kirigami.Theme.colorSet: Kirigami.Theme.Header
             Kirigami.Theme.inherit: false
+            visible: !win.sysDeko   // mit dem Systemrahmen trägt KWins Titelleiste Titel und Knöpfe : kein eigenes Band
             Layout.fillWidth: true
             Layout.preferredHeight: win.titleBarH   // + kompakte Leiste = topBarH : Linie bündig mit den Seitenspalten
             DragHandler {   // Ziehen verschiebt das Fenster (Compositor-Bewegung)
@@ -10660,7 +10678,7 @@ QQC2.ApplicationWindow {
                     id: miniTele
                     readonly property var st: (backend && backend.sysStats) ? backend.sysStats : ({})
                     readonly property var si: (backend && backend.sysInfo) ? backend.sysInfo : ({})
-                    visible: backend.titleMonitor && !win.inspectorShown && !win.showPanel && st.cpu !== undefined
+                    visible: backend.titleMonitor && !win.sysDeko && !win.inspectorShown && !win.showPanel && st.cpu !== undefined
                     Layout.maximumWidth: Math.max(0, parent.width / 2 - (win.sysDeko ? 0 : titleLabel.implicitWidth / 2) - 60)
                     elide: Text.ElideRight
                     font: win.monoBadgeFont
@@ -10679,33 +10697,10 @@ QQC2.ApplicationWindow {
                                        + (st.cpuTemp != null ? "\\nCPU " + st.cpuTemp + " \u00B0C" : "") + (st.gpuTemp != null ? "   GPU " + st.gpuTemp + " \u00B0C" : "")
                 }
                 Item { Layout.fillWidth: true }
-                QQC2.ToolButton {   // Einstellungen (Strg+,) : 28 × 28, Symbol des Themas
-                    id: settingsBtn
-                    objectName: "settingsBtn"
-                    icon.name: "configure"
-                    icon.width: Kirigami.Units.iconSizes.small
-                    icon.height: Kirigami.Units.iconSizes.small
-                    implicitWidth: Math.round(28 * win.fontGrow)
-                    implicitHeight: implicitWidth
-                    flat: true
-                    focusPolicy: Qt.NoFocus   // per Tab erreichbar über win.ribbonStops (wie der Inspector-Schalter)
-                    onClicked: win.openSettings("")
-                    Keys.onTabPressed: win.ribbonMove(settingsBtn, 1)
-                    Keys.onBacktabPressed: win.ribbonMove(settingsBtn, -1)
-                    Keys.onReturnPressed: clicked()
-                    Keys.onEnterPressed: clicked()
-                    Keys.onSpacePressed: clicked()
-                    Keys.onEscapePressed: win.leaveWinButtons(true)
-                    Accessible.name: win.trad("Settings")
-                    Accessible.description: win.trad("Ctrl+,")
-                    QQC2.ToolTip.visible: hovered || visualFocus
-                    QQC2.ToolTip.delay: 400
-                    QQC2.ToolTip.text: win.trad("Settings") + " (" + win.trad("Ctrl+,") + ")"
-                    FocusRing { shown: settingsBtn.visualFocus; innerRadius: win.rControl }
-                }
-                QQC2.ToolButton {   // Inspector ein-/ausblenden (Strg+I), nur bei breiten Fenstern
+                QQC2.ToolButton {   // Inspector ein-/ausblenden (Strg+I), nur bei breiten Fenstern ; mit Systemrahmen : barInspToggle
                     id: inspToggle
-                    visible: win.wideLayout
+                    objectName: "inspToggle"
+                    visible: win.wideLayout && !win.sysDeko
                     icon.name: win.inspectorWanted ? "sidebar-collapse-right" : "sidebar-expand-right"
                     flat: true
                     focusPolicy: Qt.NoFocus   // Mausklick nimmt den Fokus nicht ; per Tab erreichbar über win.ribbonStops
@@ -10792,7 +10787,7 @@ QQC2.ApplicationWindow {
                     Layout.fillHeight: true
                     Layout.topMargin: Kirigami.Units.largeSpacing
                     Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
+                    Layout.rightMargin: Kirigami.Units.largeSpacing + win.barToggleW
                     Layout.bottomMargin: Kirigami.Units.smallSpacing
                     clip: true
                     contentWidth: ribbonRow.width
@@ -11065,6 +11060,14 @@ QQC2.ApplicationWindow {
                                     spacing: Kirigami.Units.smallSpacing
                                     QuickBtn { title: win.trad("System information"); iconName: "info"; minW: 100; onActivated: barRoot.runCmd("specs") }
                                     QuickBtn { title: win.trad("System Settings"); iconName: "settings"; minW: 100; onActivated: barRoot.runCmd("settings") }
+                                    QuickBtn {   // Einstellungen von DriveDeck (Issue #5 : statt des Zahnrads in der Titelleiste)
+                                        objectName: "configureBtn"
+                                        title: win.trad("Configure DriveDeck")
+                                        iconName: "configure"
+                                        kuerzel: win.trad("Ctrl+,")
+                                        minW: 100
+                                        onActivated: win.openSettings("")
+                                    }
                                     QuickBtn { title: win.trad("About"); iconName: "about"; minW: 84; onActivated: barRoot.runCmd("about") }
                                 }
                                 // Luft vor der Info-Karte : schiebt sie bei freiem Platz etwas nach rechts (wirkt mittiger), schrumpft auf 0
@@ -11321,6 +11324,11 @@ QQC2.ApplicationWindow {
                     objectName: "compactRow"
                     visible: win.ribbonCompact
                     Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
+                    Layout.rightMargin: win.barToggleW   // mittig im Platz links des Inspector-Schalters
+                    // nie breiter als die Leiste (8 px Rand) : reicht der Platz nicht, werden die Knöpfe schmaler (CompactBtn) ;
+                    // sonst so breit wie nötig und mittig (die dehnbaren Knöpfe sollen die Reihe nicht strecken)
+                    Layout.fillWidth: false
+                    Layout.maximumWidth: barRoot.width - win.barToggleW - 2 * Kirigami.Units.largeSpacing
                     Layout.fillHeight: true
                     spacing: Kirigami.Units.smallSpacing
                     Repeater {
@@ -11373,9 +11381,39 @@ QQC2.ApplicationWindow {
                     CompactSep {}
                     CompactBtn { title: win.trad("System information"); iconName: "info"; onActivated: barRoot.runCmd("specs") }
                     CompactBtn { title: win.trad("System Settings"); iconName: "settings"; onActivated: barRoot.runCmd("settings") }
+                    CompactBtn {   // Einstellungen von DriveDeck (Issue #5) ; außerdem Strg+, und der Rechtsklick auf die Leiste
+                        objectName: "configureBtnCompact"
+                        title: win.trad("Configure DriveDeck")
+                        iconName: "configure"
+                        kuerzel: win.trad("Ctrl+,")
+                        onActivated: win.openSettings("")
+                    }
                     CompactBtn { title: win.trad("About"); iconName: "about"; onActivated: barRoot.runCmd("about") }
-                    // kein « … » mehr (Issue #4) : die Einstellungen öffnen das Zahnrad im Titelbalken, Strg+, und der Rechtsklick auf die Leiste
                 }
+            }
+            // Inspector-Schalter mit Systemrahmen (kein eigenes Titelband) : rechtes Ende der Leiste, nicht mitgescrollt ;
+            // im Ribbon auf Höhe der Symbole, in der kompakten Leiste mittig
+            QQC2.ToolButton {
+                id: barInspToggle
+                objectName: "barInspToggle"
+                visible: win.wideLayout && win.sysDeko
+                anchors.right: parent.right
+                anchors.rightMargin: Kirigami.Units.largeSpacing
+                y: win.ribbonCompact ? Math.round((win.compactBarH - win.dividerW - height) / 2)
+                                     : ribbonFlick.y + Kirigami.Units.largeSpacing + Math.round((Kirigami.Units.iconSizes.medium - height) / 2)
+                icon.name: win.inspectorWanted ? "sidebar-collapse-right" : "sidebar-expand-right"
+                flat: true
+                focusPolicy: Qt.NoFocus   // Mausklick nimmt den Fokus nicht ; per Tab erreichbar über win.ribbonStops
+                onClicked: win.inspectorWanted = !win.inspectorWanted
+                Keys.onTabPressed: win.ribbonMove(barInspToggle, 1)
+                Keys.onBacktabPressed: win.ribbonMove(barInspToggle, -1)
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
+                Keys.onEscapePressed: win.leaveWinButtons(true)
+                Accessible.name: win.trad("Toggle inspector")
+                QQC2.ToolTip.visible: hovered || visualFocus
+                QQC2.ToolTip.delay: 400
+                QQC2.ToolTip.text: win.trad("Toggle inspector") + " (" + win.trad("Ctrl+I") + ")"
             }
             // Rechtsklick auf die Leiste (beide Modi) : kompakte Leiste immer oder nur bei Platzmangel
             LazyMenu {
@@ -13549,6 +13587,8 @@ def bar_icons_ruban():
             if os.path.isfile(p):
                 res[cle] = "file://" + p
                 break
+    # Einstellungen von DriveDeck (Issue #5) : windows-modern hat kein passendes Symbol ; das farbige des Themas, sonst « configure »
+    res["configure"] = "run-build-configure" if symbol_vorhanden("run-build-configure") else "configure"
     return res
 
 
@@ -13565,6 +13605,7 @@ def bar_icons_mono():
             "utilities-terminal": ("utilities-terminal-symbolic", "utilities-terminal"),
             "info": ("computer-symbolic", "computer"),
             "settings": ("preferences-system-symbolic", "configure-symbolic", "preferences-system"),
+            "configure": ("run-build-configure-symbolic", "run-build-configure", "configure"),
             "about": ("help-about-symbolic", "help-about"),
             "user-trash": ("user-trash-symbolic", "user-trash"),
             "user-trash-full": ("user-trash-full-symbolic", "user-trash-symbolic", "user-trash-full")}
