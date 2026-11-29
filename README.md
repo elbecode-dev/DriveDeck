@@ -1,74 +1,189 @@
-<p align="center"><img src="assets/hicolor/256x256/apps/drivedeck.png" alt="DriveDeck" width="128"></p>
+<div align="center">
+
+<img src="assets/hicolor/256x256/apps/drivedeck.png" alt="DriveDeck" width="112">
 
 # DriveDeck
 
-A "This PC" window for **KDE Plasma 6**, inspired by Windows. It shows your personal folders, drives, network
-locations, printers and devices in one clean window, and it follows your Plasma colours and icon theme.
+**A modern "This PC" window and system dashboard for KDE Plasma 6.**<br>
+Folders, drives, network shares, printers and a full hardware inspector – in one fast window that follows your Plasma theme.
 
+[![Latest release](https://img.shields.io/github/v/release/elbecode-dev/DriveDeck?style=flat-square&label=release&color=7c3aed)](https://github.com/elbecode-dev/DriveDeck/releases/latest)
+[![KDE Plasma 6](https://img.shields.io/badge/KDE%20Plasma-6-1d99f3?style=flat-square&logo=kde&logoColor=white)](https://kde.org/plasma-desktop/)
+[![Python 3 · PyQt6](https://img.shields.io/badge/Python%203-PyQt6%20%2B%20Kirigami-3776ab?style=flat-square&logo=python&logoColor=white)](#-requirements)
+[![13 languages](https://img.shields.io/badge/languages-13-10b981?style=flat-square)](#-good-to-know)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square)](COPYING)
+
+[**Install**](#-install) · [Features](#-highlights) · [Screenshots](#-a-quick-tour) · [What's new](#-new-in-260) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/elbecode-dev/DriveDeck/issues)
+
+<br>
+
+<img src="docs/screenshots/hero.png" alt="DriveDeck main window, half in a dark and half in a light Plasma theme, with a drive selected and its details and SMART health in the inspector" width="100%">
+
+<sub>Dark or light, Breeze or your own theme – DriveDeck uses your Plasma colours and icons.</sub>
+
+</div>
+
+<br>
+
+> [!NOTE]
 > **DriveDeck is a community fork** of **Fenestra "This PC"** by [naykkalak](https://github.com/naykkalak/fenestra-ce-pc).
 > All credit for the original idea, design and code goes to **naykkalak**. This fork fixes bugs, makes the program
-> faster and adds many new features under its own name. See [what's new in 2.5.0](#whats-new-in-250), the
-> [release history](#release-history) below, or the detailed [CHANGELOG](CHANGELOG.md).
-
-<p align="center"><img src="preview.png" alt="DriveDeck main window"></p>
-
-**Version 2.6.0** – feedback and bug reports are very welcome.
+> faster and adds many new features under its own name.
 
 ---
 
-## What's new in 2.5.0
+## ✨ Highlights
 
 <table>
   <tr>
-    <td width="38%" valign="top"><a href="preview-specs.png"><img src="preview-specs.png" alt="System information: GPU &amp; Display with hero header, KPI tiles, graphics API tiles and a display tile" width="100%"></a></td>
-    <td width="38%" valign="top"><a href="preview-specs-cpu.png"><img src="preview-specs-cpu.png" alt="System information: CPU &amp; Board with hero headers and KPI tiles" width="100%"></a></td>
-    <td width="24%" valign="top"><a href="preview-settings.png"><img src="preview-settings.png" alt="Settings dialog with monochrome toolbar icons and the live display switches" width="100%"></a></td>
+    <td width="33%" valign="top">
+      <h3>💾 Every drive at a glance</h3>
+      Internal disks, USB sticks, memory cards and unmounted partitions, with usage bars, temperature and a live read/write graph.
+    </td>
+    <td width="33%" valign="top">
+      <h3>🩺 Disk health built in</h3>
+      SMART values for NVMe and SATA without a password, USB enclosures through <code>smartctl</code> – wear, hours, errors and an overall verdict.
+    </td>
+    <td width="33%" valign="top">
+      <h3>🖥️ HWiNFO-style system info</h3>
+      CPU, GPU, displays, storage buses, sensors &amp; fans and network in one searchable window, with copy and export.
+    </td>
   </tr>
   <tr>
-    <td align="center"><sub>System information · GPU &amp; Display</sub></td>
-    <td align="center"><sub>System information · CPU &amp; Board</sub></td>
-    <td align="center"><sub>Settings · new options</sub></td>
+    <td valign="top">
+      <h3>🌐 Network shares made easy</h3>
+      Add SMB shares and NAS folders without a terminal. Passwords live in KWallet.
+    </td>
+    <td valign="top">
+      <h3>🖨️ Printers and devices</h3>
+      Printer status and ink levels on the card; keyboards, mice and game controllers open their System Settings page.
+    </td>
+    <td valign="top">
+      <h3>🎨 Feels at home in Plasma</h3>
+      Glass window with blur, your colour scheme and icons, traffic-light or Breeze buttons – or your own KWin frame.
+    </td>
   </tr>
 </table>
 
-- **System information at a glance.** The hardware window leads every main card with the product name, a badge
-  (socket, chipset, PCI slot, session) and 2–4 tiles with the key figures, then the details in two columns. Graphics
-  APIs appear as version tiles (OpenGL, OpenGL ES, Vulkan), every screen as a tile with resolution, refresh rate, scaling
-  and its name from the EDID, and sensor cards show small readings as tiles with their session minimum and maximum.
-  Long technical strings are shortened on screen; the full text stays in the tooltip, when copying and in the report.
-- **Sensors & fans and Network.** Temperatures and fan speeds with min/max, a read-only fan control line (BIOS or
-  fancontrol), and the data usage of today, this week and this month from vnstat or DriveDeck's own counter.
-- **More settings** (thanks to Sadi58, [#4](https://github.com/elbecode-dev/DriveDeck/issues/4)): monochrome toolbar
-  icons, and the title-bar monitor, drive temperature and drive activity can each be switched off. The "…" button of the
-  compact toolbar is gone; the gear, `Ctrl+,` and a right-click on the toolbar open the settings.
-- **Optional extras in the installer:** vnstat and lm_sensors, only in a terminal and only when you answer *y*.
-- **Polish from 2.3.1:** header hairlines of all three columns on one line, glass-tinted dividers, a larger sidebar
-  and category-style section headers.
+---
 
-2.5.0 also contains the changes of 2.3.1 and 2.4.0, which were not published on their own. Before the release it went
-through a full audit (static checks, every new feature and its edge cases, three colour schemes, a combined stress test);
-the results are in [audits.md](audits.md).
+## 🆕 New in 2.6.0
+
+- 🏷️ **Your PC's brand and model** in the sidebar header – e.g. *Lenovo ThinkPad X1 Carbon Gen 9*, or the mainboard on
+  self-built PCs. Prefer the item count? One switch in the settings. *(Idea by Sadi58, [#6](https://github.com/elbecode-dev/DriveDeck/issues/6))*
+- ⚙️ **Configure DriveDeck** right in the toolbar, next to *System Settings* and *About* (`Ctrl+,`).
+- 🪟 **Clean system-frame mode:** with your KWin decoration the toolbar sits directly under the title bar, the inspector
+  toggle at its right end. *(Suggested by Sadi58, [#5](https://github.com/elbecode-dev/DriveDeck/issues/5))*
+- 🚀 **About twice as fast to start:** cached interface, scans after the first frame, dialogs created on demand.
+
+Every version in short: [release history](#-release-history) · every change in detail: [CHANGELOG](CHANGELOG.md)
 
 ---
 
-## What the program does
+## 📸 A quick tour
+
+### 💾 Drives, folders and devices
+
+Your personal folders, every drive with its fill level, temperature and a live read/write graph, network locations,
+printers with their ink levels and input devices. Select a drive and the **inspector** on the right shows its details
+and **SMART health**; **Properties** shows the same in a dialog. Unmounted partitions appear too – a double click
+mounts and opens them.
+
+<p align="center">
+  <img src="docs/screenshots/main-dark.png" alt="Main window in a dark theme: Quick access sidebar, ribbon, folders, drives with live graphs, printers and devices, system overview in the inspector" width="100%">
+</p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/properties.png" alt="Properties of a drive with usage ring and SMART health" width="100%"></td>
+    <td width="50%" valign="top"><img src="docs/screenshots/settings.png" alt="Settings dialog: appearance, window buttons and frame, live displays, sections, warning threshold and notifications" width="100%"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Properties with usage and SMART health</sub></td>
+    <td align="center"><sub>All settings in one dialog (<code>Ctrl+,</code>): toolbar, window buttons and frame,<br>live displays, sections, warning threshold, notifications</sub></td>
+  </tr>
+</table>
+
+### 🖥️ System information
+
+A separate, resizable hardware inspector. Every card leads with the key figures, the details follow below.
+`Ctrl+F` searches all categories at once, a click copies a row, *Copy specs* gives you a summary for a forum post and
+*Export full report…* saves everything as text or JSON.
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/specs-overview.png" alt="System information: overview with CPU, GPU, board, memory and OS cards" width="100%"></td>
+    <td width="50%" valign="top"><img src="docs/screenshots/specs-cpu.png" alt="System information: CPU and board with socket, caches and power management" width="100%"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Overview</sub></td>
+    <td align="center"><sub>CPU &amp; Board – socket derived without root</sub></td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/screenshots/specs-gpu.png" alt="System information: GPU with VRAM, clocks, OpenGL and Vulkan tiles and the connected display" width="100%"></td>
+    <td valign="top"><img src="docs/screenshots/specs-sensors.png" alt="System information: sensors and fans with session minimum and maximum" width="100%"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>GPU &amp; Display – OpenGL, Vulkan and every screen</sub></td>
+    <td align="center"><sub>Sensors &amp; fans with session min/max</sub></td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/screenshots/specs-storage.png" alt="System information: NVMe drives with PCIe link, SATA and USB controllers and USB devices with their speed" width="100%"></td>
+    <td valign="top"><img src="docs/screenshots/specs-net.png" alt="System information: active connection, network adapter and data usage" width="100%"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Storage &amp; buses – PCIe links and USB speeds</sub></td>
+    <td align="center"><sub>Network – connection and data usage</sub></td>
+  </tr>
+</table>
+
+### 📐 Fits any window size
+
+On narrow windows the ribbon turns into a **compact toolbar** with the same commands, and the live CPU, RAM and network
+values move into the title bar. Prefer it always? One switch in the settings. On wide windows the **inspector** column
+appears on the right (`Ctrl+I`).
+
+<p align="center">
+  <img src="docs/screenshots/compact.png" alt="Narrow window with the compact 48 px toolbar and the live CPU, RAM and network values in the title bar" width="72%">
+</p>
+
+---
+
+## 🧭 What the program does
 
 Open it and you see everything about your computer in one place:
 
-- **Folders** – Desktop, Documents, Pictures, Music, Downloads, Videos. A double click opens them in Dolphin (one click if your desktop is set to single-click).
-- **Drives** – internal disks, USB sticks, memory cards and CD/DVD drives, each with a bar that shows how full
-  they are. You can eject USB sticks safely, rename them and check the disk health.
-- **Network locations** – add a shared folder from another computer or NAS (SMB) without a terminal. Passwords are
+- 📁 **Folders** – Desktop, Documents, Pictures, Music, Downloads, Videos. A double click opens them in your file
+  manager (one click if your desktop is set to single-click).
+- 💾 **Drives** – internal disks, USB sticks, memory cards and CD/DVD drives, each with a bar that shows how full they
+  are. Eject USB sticks safely, rename them and check the disk health.
+- 🌐 **Network locations** – add a shared folder from another computer or NAS (SMB) without a terminal. Passwords are
   stored safely in KWallet.
-- **Printers and devices** – printers with their status and ink levels, plus keyboards, mice, game controllers and
-  similar devices.
+- 🖨️ **Printers and devices** – printers with their status and ink levels, scanners, keyboards, mice, game controllers
+  and similar devices.
+- 📌 **Quick access** – pin your favourite folders, and browse your drives as a folder tree.
+- 🖥️ **System information** – a HWiNFO-style hardware inspector, plus a live system overview in the inspector column.
 
-The window remembers its size, supports 13 languages and uses your own system colours and icons. Drives also show a
-small **live graph** of their read and write speed, and warn you when they are almost full.
+The window remembers its size, supports 13 languages and uses your own system colours and icons.
 
----
+### ⌨️ Keyboard shortcuts
 
-## Features in detail
+| Keys | Action |
+|---|---|
+| Arrow keys | Move through folders, drives, network locations, devices and the sidebar tree |
+| `Enter` · `Space` | Open · unfold |
+| `Home` · `End` | First · last entry |
+| `F5` | Refresh |
+| `Ctrl+C` | Copy the path of the selected item |
+| `Ctrl+,` | Settings |
+| `Ctrl+I` | Show or hide the inspector |
+| `Ctrl+F` | Search in *System information* |
+| `Esc` | Clear the selection, close a dialog |
+
+<details>
+<summary><b>📖 All features in detail</b> (click to expand)</summary>
+
+<br>
 
 - **Unmounted drives are now visible.** A second hard disk, a Windows partition or a USB stick that was not opened
   automatically shows up as a card marked "Not mounted". **Double-click it** (or right-click → *Mount*) and it is
@@ -177,9 +292,11 @@ small **live graph** of their read and write speed, and warn you when they are a
   reorder. Below it, **This PC** shows your drives as a tree: click a drive or folder to unfold it, double-click to open it
   in Dolphin, and pin any folder you find. You can hide the pane with the *Quick access* check box in the *Show* group.
 - **For tinkerers:** the user interface can be exported to a file and loaded from there, which makes it easy to edit
-  with syntax colours (see [Developer notes](#developer-notes)).
+  with syntax colours (see [Developer notes](#-developer-notes)).
 
-### Good to know
+</details>
+
+### 💡 Good to know
 
 - DriveDeck **does not contact the internet on its own.** The update check inherited from Fenestra was never active
   in this fork and was removed in 2.5.1; new versions are announced on the
@@ -195,7 +312,12 @@ small **live graph** of their read and write speed, and warn you when they are a
 
 ---
 
-## Release history
+## 📜 Release history
+
+<details>
+<summary>Newest first, each version in one or two lines (click to expand). Every change in detail is in the <a href="CHANGELOG.md">CHANGELOG</a>.</summary>
+
+<br>
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
 
@@ -218,7 +340,7 @@ inactive update check from Fenestra was removed.
 
 ### 2.5.0 – 2026-11-28
 
-The feature release – see [What's new in 2.5.0](#whats-new-in-250): the glanceable system information, more settings
+The feature release: the glanceable system information, more settings
 (thanks to Sadi58, [#4](https://github.com/elbecode-dev/DriveDeck/issues/4)) and a full pre-release audit. It also
 contains two versions that were not published on their own:
 
@@ -334,13 +456,11 @@ Based on Fenestra "This PC" 1.1 by naykkalak. **Problems that are fixed** compar
   a stick, mount a drive, …). Free-space bars are refreshed every 10 seconds.
 - **Fewer system calls.** Information that used to need one request per disk is now collected in a single request.
 
----
-
-The complete list of changes, version by version: [CHANGELOG.md](CHANGELOG.md).
+</details>
 
 ---
 
-## Requirements
+## 📦 Requirements
 
 - **KDE Plasma 6** (Wayland, same as the original)
 - **Python 3** with **PyQt6** (QtQml, QtQuick) and **Kirigami** and `qqc2-desktop-style`
@@ -364,7 +484,7 @@ Optional tools switch on extra features:
 
 ---
 
-## Install
+## 🚀 Install
 
 The program installs for your user only. The installer checks every requirement above and, on Arch/CachyOS, Fedora and
 Debian/Ubuntu, offers to install the missing packages for you (it asks for your `sudo` password once, and only if you
@@ -404,9 +524,9 @@ PyQt6 from your distribution (for example `sudo apt install --reinstall python3-
 
 ---
 
-## Known limitations
+## 🚧 Known limitations
 
-- Drive temperature of USB enclosures needs administrator rights (see *Disk temperature* above), so those cards show no
+- Drive temperature of USB enclosures needs administrator rights (see *Disk temperature* under *All features in detail*), so those cards show no
   temperature chip. *Read SMART…* in the inspector (one password prompt) shows their temperature and SMART values.
 - Tested on KDE Plasma 6 (CachyOS) with a Btrfs system disk and an NVIDIA GPU. Other setups should work, but have not been
   tested by the fork maintainer. This includes AMD/Intel graphics and Wi-Fi details in the *System information* window, the
@@ -418,7 +538,7 @@ PyQt6 from your distribution (for example `sudo apt install --reinstall python3-
 
 ---
 
-## Developer notes
+## 🔧 Developer notes
 
 ```bash
 # Run directly from the source folder
@@ -442,7 +562,7 @@ Quality audits (stress, performance, code and UI) and what they found are summar
 
 ---
 
-## Credits and licence
+## 🙏 Credits and licence
 
 - Original project: **naykkalak** – [fenestra-ce-pc](https://github.com/naykkalak/fenestra-ce-pc)
 - Icon sets and design ideas as credited in the original project (Fluent UI System Icons by Microsoft, MIT licence;
@@ -450,9 +570,9 @@ Quality audits (stress, performance, code and UI) and what they found are summar
   program unless the original project bundles them.
 - DriveDeck (fork changes, new features, name and icon): Christian, 2026
 - Thanks to **3Shadow3S** for the PyQt6 file-name diagnosis behind the installer hint ([#3](https://github.com/elbecode-dev/DriveDeck/issues/3)).
-- Thanks to **Sadi58** for the settings ideas in 2.5.0 – monochrome toolbar icons and switchable live displays ([#4](https://github.com/elbecode-dev/DriveDeck/issues/4)) –, the window button styles and system window frame ([#5](https://github.com/elbecode-dev/DriveDeck/issues/5)), and earlier for the click mode and the warning threshold.
+- Thanks to **Sadi58** for the settings ideas in 2.5.0 – monochrome toolbar icons and switchable live displays ([#4](https://github.com/elbecode-dev/DriveDeck/issues/4)) –, the window button styles, system window frame and *Configure DriveDeck* in the toolbar ([#5](https://github.com/elbecode-dev/DriveDeck/issues/5)), the PC brand and model in the sidebar ([#6](https://github.com/elbecode-dev/DriveDeck/issues/6)), and earlier for the click mode and the warning threshold.
 
-## AI assistance
+## 🤖 AI assistance
 
 The changes in this fork were developed by Christian with the help of AI assistants
 (Claude by Anthropic and Gemini by Google). The code was reviewed and tested by hand on
