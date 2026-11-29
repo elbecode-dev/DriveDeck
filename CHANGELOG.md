@@ -10,6 +10,24 @@ hidden and everything else works).
 
 ---
 
+## Unreleased
+
+### Performance
+- **The window appears about twice as fast** (first frame in about 0.5 s instead of 1.1–1.2 s in the test runs; see
+  audits.md, 5ad):
+  - The interface is loaded from a file in `~/.cache/drivedeck/`, so Qt keeps its compiled form instead of compiling
+    7 000 lines at every start. A fixed Qt hash seed during startup keeps that cache valid (the Plasma style is
+    compiled again at every start, and its checksums used to change).
+  - Settings, properties, printer, network and about dialogs and the system data window are created on first use.
+  - Drive, network, printer and sensor scans start right after the first frame; until then the window shows the saved
+    lists. NumPy is loaded in the background, and the user folders are read without starting `xdg-user-dir`.
+  - Window blur is requested right after the first frame.
+
+### Added
+- `DRIVEDECK_PROFILE=1` prints a startup time breakdown after the first frame (`DRIVEDECK_PROFILE=exit` then quits).
+
+---
+
 ## 2.5.1 – 2026-11-28
 
 ### Added

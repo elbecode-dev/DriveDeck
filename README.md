@@ -414,6 +414,9 @@ DRIVEDECK_QML=drivedeck.qml python3 drivedeck.py
 
 # Allow several windows at once (for testing)
 DRIVEDECK_MULTI=1 python3 drivedeck.py
+
+# Print how long each startup step took (after the first frame)
+DRIVEDECK_PROFILE=1 python3 drivedeck.py
 ```
 
 Bug reports and pull requests are welcome. If you find a problem, please include the terminal output of

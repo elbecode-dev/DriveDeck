@@ -5,6 +5,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """DriveDeck (Plasma/QML) - folders, drives, network locations, printers and devices; follows the Plasma colours."""
 
+import time
+_T_START = time.perf_counter()   # Startzeit-Messung (DRIVEDECK_PROFILE=1) : Bezugspunkt ganz vorn, vor allen weiteren Imports
+
 import configparser
 import ctypes
 import datetime
@@ -24,7 +27,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 from typing import Any, cast
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -35,6 +37,15 @@ os.environ["QT_QUICK_CONTROLS_STYLE"] = "org.kde.desktop"
 # Start im Terminal (« qt.svg: Could not resolve property … »), zeichnet das Icon aber trotzdem. Diese eine Meldung
 # wird ausgeblendet ; eigene QT_LOGGING_RULES des Benutzers bleiben erhalten und haben Vorrang (stehen weiter hinten).
 os.environ["QT_LOGGING_RULES"] = ";".join(r for r in ("qt.svg.warning=false", os.environ.get("QT_LOGGING_RULES", "")) if r)
+# Bytecode-Cache der Oberfläche (siehe qml_datei) : Qt prüft beim Laden die Prüfsummen aller benutzten QML-Typen. Die Typen
+# des Plasma-Stils (org.kde.desktop) passen nicht zur V4-Version der installierten Qt-Bibliotheken und werden bei jedem
+# Start neu übersetzt ; mit zufälliger QHash-Reihenfolge ergibt das jedes Mal andere Prüfsummen, und Qt verwirft dann auch
+# den Cache der Oberfläche (etwa jeder zweite Start, ~600 ms). Ein fester Startwert macht die Übersetzung reproduzierbar.
+# Nur für den Start von Qt gesetzt (der Wert wird einmal gelesen) und gleich danach wieder entfernt : gestartete Programme
+# erben ihn nicht. Ein vom Benutzer gesetzter Wert bleibt unangetastet.
+_HASH_SEED_EIGEN = "QT_HASH_SEED" not in os.environ
+if _HASH_SEED_EIGEN:
+    os.environ["QT_HASH_SEED"] = "0"
 
 from PyQt6.QtCore import QEvent, QFileSystemWatcher, QObject, QTimer, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
 # Die Typdateien von PyQt6 6.12.1 verlangen bei pyqtSignal(...) fälschlich das Schlüsselwort « arguments » (zur Laufzeit optional) :
@@ -43,12 +54,64 @@ pyqtSignal = cast(Any, pyqtSignal)
 from PyQt6.QtGui import QFont, QFontDatabase, QIcon, QWindow
 from PyQt6.QtQml import QQmlApplicationEngine
 from PyQt6.QtWidgets import QApplication
+
+
+# Startzeit-Messung : mit DRIVEDECK_PROFILE=1 erscheint nach dem ersten gezeichneten Bild eine Aufschlüsselung im Terminal
+# (je Abschnitt die Dauer und der Zeitpunkt ab Prozessstart). Ohne die Variable kostet sie nur einen Funktionsaufruf je Marke.
+_PROFIL = bool(os.environ.get("DRIVEDECK_PROFILE"))
+_PROFIL_MARKEN: list[tuple[str, float]] = [("Python-Imports (Standardbibliothek)", _T_START)]
+
+
+def _profil(name: str) -> None:
+    """Ende eines Startabschnitts vormerken ; der Name beschreibt den Abschnitt, der hier endet."""
+    if _PROFIL:
+        _PROFIL_MARKEN.append((name, time.perf_counter()))
+
+
+def _profil_vorlauf() -> float:
+    """Zeit vom Prozessstart (Kernel) bis _T_START : Start des Interpreters und Laden von site ; 10-ms-Auflösung."""
+    try:
+        with open("/proc/self/stat") as f:
+            felder = f.read().rsplit(")", 1)[1].split()
+        start = int(felder[19]) / os.sysconf("SC_CLK_TCK")   # Feld 22 : starttime in Ticks seit dem Booten
+        jetzt = time.clock_gettime(time.CLOCK_BOOTTIME) - (time.perf_counter() - _T_START)
+        return max(0.0, jetzt - start)
+    except (OSError, ValueError, IndexError):
+        return 0.0
+
+
+def _profil_ausgeben(titel: str) -> None:
+    if not _PROFIL:
+        return
+    vorlauf = _profil_vorlauf()
+    print("[drivedeck] Startzeit (%s), ms : Abschnitt / ab Prozessstart" % titel)
+    print("    %-52s %7.0f %7.0f" % ("Interpreter-Start", vorlauf * 1000, vorlauf * 1000))
+    for (name, t), (_, t_vor) in zip(_PROFIL_MARKEN[1:], _PROFIL_MARKEN):
+        print("    %-52s %7.0f %7.0f" % (name, (t - t_vor) * 1000, (vorlauf + t - _T_START) * 1000))
+    sys.stdout.flush()
+
+
+_profil("Imports (Standardbibliothek, PyQt6)")
+# NumPy (nur für den I/O-Verlauf) wird erst im Hintergrund geladen, siehe numpy_laden : spart ~30 ms beim Start.
+# Hier nur nachsehen, ob das Paket da ist (ohne es zu importieren).
+np: Any = None
 try:
-    import numpy as np
-    HAS_NUMPY = True
-except ImportError:   # ohne NumPy : kein I/O-Verlauf, der Rest läuft normal
-    np = None
+    import importlib.util
+    HAS_NUMPY = importlib.util.find_spec("numpy") is not None
+except (ImportError, ValueError):   # ValueError : Modul ausdrücklich gesperrt (sys.modules["numpy"] = None)
     HAS_NUMPY = False
+
+
+def numpy_laden():
+    """NumPy beim ersten Bedarf importieren (E/A-Schleife, Hintergrund-Thread) ; None ohne NumPy : kein I/O-Verlauf."""
+    global np, HAS_NUMPY
+    if np is None and HAS_NUMPY:
+        try:
+            import numpy
+            np = numpy
+        except ImportError:
+            HAS_NUMPY = False
+    return np
 try:
     from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 except ImportError:   # ohne QtNetwork läuft alles, nur ohne Einzelinstanz
@@ -166,9 +229,35 @@ def get_icon_theme_name():
 _XDG_DIRS = {}   # Typ -> Pfad aus xdg-user-dir : ändert sich im Betrieb nicht, also nur einmal fragen
 
 
+def xdg_user_dirs_lesen():
+    """Die Einträge von user-dirs.dirs direkt lesen (dieselbe Datei, die xdg-user-dir auswertet) : sechs Prozesse weniger
+    beim Start. Typ (DESKTOP, DOWNLOAD …) -> absoluter Pfad ; leer, wenn die Datei fehlt."""
+    basis = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    home = os.path.expanduser("~")
+    ergebnis = {}
+    try:
+        with open(os.path.join(basis, "user-dirs.dirs"), encoding="utf-8") as f:
+            for zeile in f:
+                m = re.match(r'\s*XDG_(\w+)_DIR\s*=\s*"(.*)"\s*$', zeile)
+                if not m:
+                    continue
+                wert = m.group(2).replace('\\"', '"')
+                if wert.startswith("$HOME"):
+                    wert = home + wert[5:]
+                elif not wert.startswith("/"):   # die Spezifikation erlaubt nur $HOME/… oder absolute Pfade
+                    continue
+                ergebnis[m.group(1)] = wert.rstrip("/") or "/"
+    except (OSError, UnicodeDecodeError):
+        pass
+    return ergebnis
+
+
 def get_xdg_user_dir(xdg_type, fallback_name):
     try:
         out = _XDG_DIRS.get(xdg_type)
+        if out is None and not _XDG_DIRS.get("_gelesen"):
+            _XDG_DIRS.update(xdg_user_dirs_lesen(), _gelesen="1")
+            out = _XDG_DIRS.get(xdg_type)
         if out is None:
             out = subprocess.check_output(
                 ["xdg-user-dir", xdg_type], stderr=subprocess.DEVNULL,
@@ -4476,8 +4565,11 @@ class Backend(QObject):
     specsReady = pyqtSignal(list)
     reportReady = pyqtSignal("QVariantMap")   # nicht « dict » : das käme in QML als undurchsichtiges Python-Objekt an
 
-    def __init__(self):
+    def __init__(self, verzoegert=False):
+        """verzoegert : die Hintergrund-Threads (Laufwerke, Netz, Drucker, Sensoren …) erst mit hintergrundStarten() loslaufen
+        lassen. main() startet sie nach dem ersten gezeichneten Bild ; bis dahin zeigt das Fenster die gespeicherten Caches."""
         super().__init__()
+        self._wartend: list[threading.Thread] | None = [] if verzoegert else None
         # fensterAktiv : solange das Fenster minimiert/versteckt ist, ruhen alle Abfrage-Threads (CPU, Prozessstarts,
         # Netzwerk-Sonden). Beim Wiedereinblenden wird sofort neu gelesen.
         self._aktiv = True
@@ -4501,8 +4593,10 @@ class Backend(QObject):
         self._tools = None
         self._privLaeuft = False
         self.statsUpdated.connect(self._setStats)
-        # Symbolnamen der Hardware-Übersicht gleich hier (GUI-Thread) auflösen : QIcon gehört nicht in Hintergrund-Threads
-        symbole_vorwaermen()
+        # Symbolnamen der Hardware-Übersicht im GUI-Thread auflösen, bevor ein Hintergrund-Thread sie braucht (QIcon gehört
+        # nicht in Hintergrund-Threads) ; im verzögerten Start erst in hintergrundStarten : ~20 ms weniger bis zum ersten Bild
+        if self._wartend is None:
+            symbole_vorwaermen()
         self._specs = []
         self.specsReady.connect(self._keepSpecs)
         self._bericht = None
@@ -4516,7 +4610,7 @@ class Backend(QObject):
         self._diskWake = threading.Event()
         self._netWake = threading.Event()
         self._prnWake = threading.Event()
-        threading.Thread(target=lambda: sync_places(load_net_locations()), daemon=True).start()
+        self._los(threading.Thread(target=lambda: sync_places(load_net_locations()), daemon=True))
         self._scanners = scanner_zusammenfassen(charger_cache_scanners())   # scannersInfo : dernière liste connue (alte Dubletten weg)
         self._scanTrouves = {s["device"] for s in self._scanners}
         self._scanWake = threading.Event()
@@ -4550,7 +4644,7 @@ class Backend(QObject):
                     print("[drivedeck] net_usage :", e)
                 if _ENDE.wait(60):
                     return
-        threading.Thread(target=zaehlen, daemon=True).start()
+        self._los(threading.Thread(target=zaehlen, daemon=True))
         if self._einst["desktop_name"] != self._einst["custom_name"] or self._einst["custom_name"]:
             self._desktopAbgleichen()   # nachholen, falls das Beenden den letzten Abgleich abgeschnitten hat ; und nach einer Neuinstallation
         self._starten(self._diskLoop)
@@ -4582,7 +4676,7 @@ class Backend(QObject):
                 self.sysInfoChanged.emit()
             except Exception as e:
                 print("[drivedeck] Systeminfo :", e)
-        threading.Thread(target=nachladen, daemon=True).start()
+        self._los(threading.Thread(target=nachladen, daemon=True))
         self._updates = {}
         self._starten(self._updateLoop)
         self._trash = {"count": 0, "bytes": 0, "complete": True}
@@ -4593,7 +4687,25 @@ class Backend(QObject):
     def _starten(self, ziel):
         t = threading.Thread(target=ziel, daemon=True)
         self._schleifen.append(t)
-        t.start()
+        self._los(t)
+
+    def _los(self, t):
+        """Thread starten ; im verzögerten Start nur vormerken (siehe hintergrundStarten)."""
+        if self._wartend is not None:
+            self._wartend.append(t)
+        else:
+            t.start()
+
+    @pyqtSlot()
+    def hintergrundStarten(self):
+        """Die beim Start zurückgehaltenen Threads loslaufen lassen (erstes Bild oder Sicherheits-Timer) ; nur einmal wirksam."""
+        if self._wartend is None:
+            return
+        liste, self._wartend = self._wartend, None
+        symbole_vorwaermen()   # vor den Threads : sie lesen nur noch den Cache
+        for t in liste:
+            t.start()
+        _profil("Hintergrund-Scans gestartet")
 
     def _verzoegert(self, schluessel, funktion):
         """Schreibvorgang vormerken : je Schlüssel zählt nur der letzte, ausgeführt wird er 300 ms nach der letzten Änderung."""
@@ -4623,9 +4735,11 @@ class Backend(QObject):
         self._aktivEvent.set()
         for ev in (self._diskWake, self._netWake, self._prnWake, self._scanWake, self._trashWake):
             ev.set()
+        self._wartend = None   # Ende vor dem ersten Bild : zurückgehaltene Threads gar nicht erst starten
         ende = time.monotonic() + warte
         for t in self._schleifen:
-            t.join(max(0.0, ende - time.monotonic()))
+            if t.ident is not None:   # nie gestartete Threads lassen sich nicht abwarten
+                t.join(max(0.0, ende - time.monotonic()))
 
     @pyqtProperty(str, constant=True)
     def fileManagerName(self):
@@ -5035,7 +5149,7 @@ class Backend(QObject):
         """isdir auf einem toten NFS/SMB-Pin blockiert ewig : deshalb im Hintergrund ; nur die neueste Antwort zählt."""
         self._pinGen += 1
         gen, pins = self._pinGen, list(self._pins)
-        threading.Thread(target=lambda: self.pinsUpdated.emit(gen, pin_infos(pins)), daemon=True).start()
+        self._los(threading.Thread(target=lambda: self.pinsUpdated.emit(gen, pin_infos(pins)), daemon=True))
 
     def _setPinInfos(self, gen, neu):
         if gen == self._pinGen and neu != self._pinInfos:
@@ -5122,7 +5236,7 @@ class Backend(QObject):
 
     def _ioLoop(self):
         # ioVerlauf : einmal pro Sekunde /proc/diskstats lesen, Raten per NumPy aus den Zählerdifferenzen bilden.
-        if not HAS_NUMPY or np is None:   # ohne NumPy : kein I/O-Verlauf, der Rest läuft normal
+        if numpy_laden() is None:   # ohne NumPy : kein I/O-Verlauf, der Rest läuft normal
             return
         verlauf = {}   # Kernelname -> deque[(Zeitpunkt, gelesen, geschrieben)]
         zuordnung, stand = {}, None   # Gerät -> Kernelname (realpath nur bei geänderter Laufwerksliste)
@@ -5571,7 +5685,7 @@ class Backend(QObject):
                 if ziel == self._einst["custom_name"] and self._einst["desktop_name"] != ziel:
                     self._einst["desktop_name"] = ziel
                     speichere_einstellungen(dict(self._einst))
-        threading.Thread(target=arbeit, daemon=True).start()
+        self._los(threading.Thread(target=arbeit, daemon=True))
 
     @pyqtProperty(str, notify=customNameChanged)
     def customName(self):
@@ -8256,7 +8370,7 @@ QQC2.ApplicationWindow {
     Shortcut {   // Einstellungen (wie in KDE- und macOS-Programmen)
         sequence: "Ctrl+,"
         context: Qt.ApplicationShortcut
-        enabled: !settingsDialog.visible
+        enabled: !settingsDialogLoader.offen
         onActivated: win.openSettings("")
     }
     Shortcut {
@@ -8275,256 +8389,272 @@ QQC2.ApplicationWindow {
         Accessible.role: Accessible.List
         Accessible.name: win.keyHandlerName()
     }
+    // Selten gebrauchte Dialoge und das Systemdaten-Fenster liegen in Loadern : erst beim ersten Öffnen erzeugen (synchron,
+    // das Objekt steht danach sofort bereit) ; so kostet der Programmstart nur den Hauptbereich.
+    function lazy(l) {
+        l.active = true
+        return l.item
+    }
     function showPrinter(d) {
-        printerDialog.info = d
-        printerDialog.open()
+        const dlg = lazy(printerDialogLoader)
+        dlg.info = d
+        dlg.open()
     }
     function showProps(d) {
         propsDisk = d
         if (smartGeeignet(d))
             backend.requestSmart(d.device)
-        if (d.isUsb === true) {
-            renameField.initial = d.rawLabel || ""
-            renameField.text = renameField.initial
-        }
-        propsDialog.open()
+        const dlg = lazy(propsDialogLoader)
+        if (d.isUsb === true)
+            dlg.umbenennenVorbereiten(d.rawLabel || "")
+        dlg.open()
     }
 
-    QQC2.Dialog {
-        id: propsDialog
-        modal: true
-        anchors.centerIn: QQC2.Overlay.overlay
-        title: win.trad("Properties of {name}").replace("{name}", win.propsDisk.label || "")
-        width: 460
-        standardButtons: QQC2.Dialog.Close
-
-        contentItem: ColumnLayout {
-            spacing: Kirigami.Units.largeSpacing * 2
-
-            GridLayout {
-                columns: 2
-                columnSpacing: Kirigami.Units.largeSpacing * 2
-                rowSpacing: Kirigami.Units.largeSpacing
-                Layout.fillWidth: true
-
-                QQC2.Label { text: win.trad("Type:"); opacity: 0.75 }
-                QQC2.Label {
-                    text: win.propsDisk.isNetwork ? win.trad("Network location") : (win.propsDisk.isOptical === true ? win.trad("CD/DVD Drive") : (win.propsDisk.isUsb ? win.trad("Removable disk") : win.trad("Local Disk")))
-                    Layout.fillWidth: true
-                }
-                QQC2.Label { text: win.trad("File system:"); opacity: 0.75 }
-                QQC2.Label {
-                    text: win.propsDisk.fstype || ""
-                    Layout.fillWidth: true
-                    elide: Text.ElideRight
-                    HoverHandler { id: fsHover }
-                    QQC2.ToolTip.visible: fsHover.hovered && truncated
-                    QQC2.ToolTip.text: text
-                }
-                QQC2.Label { text: win.trad("Mount point:"); opacity: 0.75 }
-                QQC2.Label {
-                    text: win.propsDisk.mountpoint || ""
-                    Layout.fillWidth: true
-                    elide: Text.ElideMiddle
-                    HoverHandler { id: mpHover }
-                    QQC2.ToolTip.visible: mpHover.hovered && truncated
-                    QQC2.ToolTip.text: text
-                }
-                QQC2.Label { text: win.trad("Device:"); opacity: 0.75 }
-                QQC2.Label {
-                    text: win.propsDisk.device || ""
-                    Layout.fillWidth: true
-                    elide: Text.ElideMiddle
-                    HoverHandler { id: devHover }
-                    QQC2.ToolTip.visible: devHover.hovered && truncated
-                    QQC2.ToolTip.text: text
-                }
-                QQC2.Label {
-                    visible: ((backend && backend.temps) ? backend.temps : ({}))[win.propsDisk.device || ""] !== undefined
-                    text: win.trad("Temperature:")
-                    opacity: 0.75
-                }
-                QQC2.Label {
-                    visible: ((backend && backend.temps) ? backend.temps : ({}))[win.propsDisk.device || ""] !== undefined
-                    text: visible ? ((backend && backend.temps) ? backend.temps : ({}))[win.propsDisk.device].c.toFixed(1).replace(".", trDecimal) + " °C" : ""
-                    font.features: { "tnum": 1 }
-                    Layout.fillWidth: true
-                }
+    Loader {   // Eigenschaften eines Laufwerks : entsteht erst beim ersten Öffnen (schnellerer Start), bleibt danach erhalten
+        id: propsDialogLoader
+        active: false
+        // « as QQC2.Dialog », nicht Popup : der Plasma-Stil liefert Dialog und Popup als getrennte Typen (nur die Vorlage ist gemeinsam)
+        readonly property bool offen: item !== null && (item as QQC2.Dialog) !== null && (item as QQC2.Dialog).visible
+        sourceComponent: QQC2.Dialog {
+            id: propsDialog
+            function umbenennenVorbereiten(name) {   // USB-Datenträger : Feld für den neuen Namen vorbelegen
+                renameField.initial = name
+                renameField.text = name
             }
+            modal: true
+            anchors.centerIn: QQC2.Overlay.overlay
+            title: win.trad("Properties of {name}").replace("{name}", win.propsDisk.label || "")
+            width: 460
+            standardButtons: QQC2.Dialog.Close
 
-            Kirigami.Separator { Layout.fillWidth: true }
+            contentItem: ColumnLayout {
+                spacing: Kirigami.Units.largeSpacing * 2
 
-            RowLayout {
-                spacing: 20
-                Layout.alignment: Qt.AlignHCenter
-
-                Item {
-                    id: pie
-                    Layout.preferredWidth: 100
-                    Layout.preferredHeight: 100
-                    property real frac: win.propsDisk.total > 0
-                                        ? win.propsDisk.used / win.propsDisk.total : 0
-                    property color usedColor: frac >= win.alertFrac ? win.gaugeRed
-                                                                    : win.gaugeBlue
-                    property color freeColor: Kirigami.Theme.alternateBackgroundColor
-                    property color lineColor: Qt.rgba(Kirigami.Theme.textColor.r,
-                                                      Kirigami.Theme.textColor.g,
-                                                      Kirigami.Theme.textColor.b, 0.35)
-                    // donutAnim : der Ring läuft beim Öffnen und bei Änderungen sanft auf den Wert
-                    property real shownFrac: 0
-                    onFracChanged: shownFrac = frac
-                    Component.onCompleted: shownFrac = frac
-                    Behavior on shownFrac { NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
-                    Behavior on usedColor { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-
-                    Shape {
-                        anchors.fill: parent
-                        preferredRendererType: Shape.CurveRenderer
-                        ShapePath {   // Spur (freier Platz)
-                            strokeColor: pie.freeColor
-                            strokeWidth: 12
-                            fillColor: "transparent"
-                            capStyle: ShapePath.FlatCap
-                            PathAngleArc {
-                                centerX: pie.width / 2; centerY: pie.height / 2
-                                radiusX: 44; radiusY: 44
-                                startAngle: -90; sweepAngle: 359.99
-                            }
-                        }
-                        ShapePath {   // belegter Anteil
-                            strokeColor: pie.usedColor
-                            strokeWidth: 12
-                            fillColor: "transparent"
-                            capStyle: ShapePath.RoundCap
-                            PathAngleArc {
-                                centerX: pie.width / 2; centerY: pie.height / 2
-                                radiusX: 44; radiusY: 44
-                                startAngle: -90; sweepAngle: 359.99 * pie.shownFrac
-                            }
-                        }
-                    }
-                    QQC2.Label {   // Prozentwert in der Mitte
-                        anchors.centerIn: parent
-                        text: Math.round(pie.shownFrac * 100) + " %"
-                        font.features: { "tnum": 1 }
-                        font.pointSize: Kirigami.Theme.defaultFont.pointSize + 2
-                        font.weight: Font.DemiBold
-                    }
-                }
-
-                ColumnLayout {
-                    spacing: Kirigami.Units.largeSpacing
-                    RowLayout {
-                        spacing: 8
-                        Rectangle { Layout.preferredWidth: 10; Layout.preferredHeight: 10; color: pie.usedColor }
-                        QQC2.Label { text: win.trad("Used: {size}").replace("{size}", win.taille(win.propsDisk.used || 0)) }
-                    }
-                    RowLayout {
-                        spacing: 8
-                        Rectangle {
-                            Layout.preferredWidth: 10; Layout.preferredHeight: 10
-                            color: Kirigami.Theme.alternateBackgroundColor
-                            border.width: 1
-                            border.color: pie.lineColor
-                        }
-                        QQC2.Label { text: win.trad("Free: {size}").replace("{size}", win.taille(win.propsDisk.free || 0)) }
-                    }
-                    RowLayout {
-                        spacing: 8
-                        Rectangle {
-                            Layout.preferredWidth: 10; Layout.preferredHeight: 10
-                            color: Kirigami.Theme.backgroundColor
-                            border.width: 1
-                            border.color: pie.lineColor
-                        }
-                        QQC2.Label { text: win.trad("Capacity: {size}").replace("{size}", win.taille(win.propsDisk.total || 0)) }
-                    }
-                }
-            }
-
-            Kirigami.Separator {
-                Layout.fillWidth: true
-                visible: propsSmart.visible
-            }
-            ColumnLayout {   // SMART-Zustand über udisks2 (ohne Passwort) ; der Knopf darunter zeigt den vollen smartctl-Bericht
-                id: propsSmart
-                readonly property var info: win.smartFuer(win.propsDisk.device || "")
-                // flache Liste für das zweispaltige Raster : Name, Wert, Name, Wert …
-                readonly property var zellen: {
-                    const z = []
-                    const rs = win.smartRows(info)
-                    for (let i = 0; i < rs.length; i++) {
-                        z.push({ t: rs[i].k, schluessel: true })
-                        z.push({ t: rs[i].v, schluessel: false })
-                    }
-                    return z
-                }
-                visible: win.smartGeeignet(win.propsDisk)
-                Layout.fillWidth: true
-                spacing: 4
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Accessible.role: Accessible.StaticText
-                    Accessible.name: win.trad("SMART health") + ": " + (propsSmart.info === undefined ? win.trad("Reading SMART data\u2026") : win.smartZustand(propsSmart.info))
-                    QQC2.Label { text: win.trad("SMART health"); font.bold: true; Layout.fillWidth: true }
-                    QQC2.Label {
-                        text: propsSmart.info === undefined ? win.trad("Reading SMART data\u2026") : win.smartZustand(propsSmart.info)
-                        color: win.smartFarbe(propsSmart.info)
-                        font.weight: Font.DemiBold
-                    }
-                }
-                QQC2.Label {
-                    visible: propsSmart.info !== undefined && propsSmart.info.none === true
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    opacity: 0.75
-                    text: win.trad("No SMART data without an administrator password (e.g. a disk in a USB enclosure). The button below shows the full report.")
-                }
                 GridLayout {
                     columns: 2
-                    columnSpacing: 12
-                    rowSpacing: 2
+                    columnSpacing: Kirigami.Units.largeSpacing * 2
+                    rowSpacing: Kirigami.Units.largeSpacing
                     Layout.fillWidth: true
-                    Repeater {
-                        model: propsSmart.zellen
-                        delegate: QQC2.Label {
-                            text: modelData.t
-                            opacity: modelData.schluessel ? 0.75 : 1
+
+                    QQC2.Label { text: win.trad("Type:"); opacity: 0.75 }
+                    QQC2.Label {
+                        text: win.propsDisk.isNetwork ? win.trad("Network location") : (win.propsDisk.isOptical === true ? win.trad("CD/DVD Drive") : (win.propsDisk.isUsb ? win.trad("Removable disk") : win.trad("Local Disk")))
+                        Layout.fillWidth: true
+                    }
+                    QQC2.Label { text: win.trad("File system:"); opacity: 0.75 }
+                    QQC2.Label {
+                        text: win.propsDisk.fstype || ""
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        HoverHandler { id: fsHover }
+                        QQC2.ToolTip.visible: fsHover.hovered && truncated
+                        QQC2.ToolTip.text: text
+                    }
+                    QQC2.Label { text: win.trad("Mount point:"); opacity: 0.75 }
+                    QQC2.Label {
+                        text: win.propsDisk.mountpoint || ""
+                        Layout.fillWidth: true
+                        elide: Text.ElideMiddle
+                        HoverHandler { id: mpHover }
+                        QQC2.ToolTip.visible: mpHover.hovered && truncated
+                        QQC2.ToolTip.text: text
+                    }
+                    QQC2.Label { text: win.trad("Device:"); opacity: 0.75 }
+                    QQC2.Label {
+                        text: win.propsDisk.device || ""
+                        Layout.fillWidth: true
+                        elide: Text.ElideMiddle
+                        HoverHandler { id: devHover }
+                        QQC2.ToolTip.visible: devHover.hovered && truncated
+                        QQC2.ToolTip.text: text
+                    }
+                    QQC2.Label {
+                        visible: ((backend && backend.temps) ? backend.temps : ({}))[win.propsDisk.device || ""] !== undefined
+                        text: win.trad("Temperature:")
+                        opacity: 0.75
+                    }
+                    QQC2.Label {
+                        visible: ((backend && backend.temps) ? backend.temps : ({}))[win.propsDisk.device || ""] !== undefined
+                        text: visible ? ((backend && backend.temps) ? backend.temps : ({}))[win.propsDisk.device].c.toFixed(1).replace(".", trDecimal) + " °C" : ""
+                        font.features: { "tnum": 1 }
+                        Layout.fillWidth: true
+                    }
+                }
+
+                Kirigami.Separator { Layout.fillWidth: true }
+
+                RowLayout {
+                    spacing: 20
+                    Layout.alignment: Qt.AlignHCenter
+
+                    Item {
+                        id: pie
+                        Layout.preferredWidth: 100
+                        Layout.preferredHeight: 100
+                        property real frac: win.propsDisk.total > 0
+                                            ? win.propsDisk.used / win.propsDisk.total : 0
+                        property color usedColor: frac >= win.alertFrac ? win.gaugeRed
+                                                                        : win.gaugeBlue
+                        property color freeColor: Kirigami.Theme.alternateBackgroundColor
+                        property color lineColor: Qt.rgba(Kirigami.Theme.textColor.r,
+                                                          Kirigami.Theme.textColor.g,
+                                                          Kirigami.Theme.textColor.b, 0.35)
+                        // donutAnim : der Ring läuft beim Öffnen und bei Änderungen sanft auf den Wert
+                        property real shownFrac: 0
+                        onFracChanged: shownFrac = frac
+                        Component.onCompleted: shownFrac = frac
+                        Behavior on shownFrac { NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
+                        Behavior on usedColor { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
+
+                        Shape {
+                            anchors.fill: parent
+                            preferredRendererType: Shape.CurveRenderer
+                            ShapePath {   // Spur (freier Platz)
+                                strokeColor: pie.freeColor
+                                strokeWidth: 12
+                                fillColor: "transparent"
+                                capStyle: ShapePath.FlatCap
+                                PathAngleArc {
+                                    centerX: pie.width / 2; centerY: pie.height / 2
+                                    radiusX: 44; radiusY: 44
+                                    startAngle: -90; sweepAngle: 359.99
+                                }
+                            }
+                            ShapePath {   // belegter Anteil
+                                strokeColor: pie.usedColor
+                                strokeWidth: 12
+                                fillColor: "transparent"
+                                capStyle: ShapePath.RoundCap
+                                PathAngleArc {
+                                    centerX: pie.width / 2; centerY: pie.height / 2
+                                    radiusX: 44; radiusY: 44
+                                    startAngle: -90; sweepAngle: 359.99 * pie.shownFrac
+                                }
+                            }
+                        }
+                        QQC2.Label {   // Prozentwert in der Mitte
+                            anchors.centerIn: parent
+                            text: Math.round(pie.shownFrac * 100) + " %"
                             font.features: { "tnum": 1 }
-                            Layout.fillWidth: !modelData.schluessel
-                            elide: Text.ElideRight
+                            font.pointSize: Kirigami.Theme.defaultFont.pointSize + 2
+                            font.weight: Font.DemiBold
+                        }
+                    }
+
+                    ColumnLayout {
+                        spacing: Kirigami.Units.largeSpacing
+                        RowLayout {
+                            spacing: 8
+                            Rectangle { Layout.preferredWidth: 10; Layout.preferredHeight: 10; color: pie.usedColor }
+                            QQC2.Label { text: win.trad("Used: {size}").replace("{size}", win.taille(win.propsDisk.used || 0)) }
+                        }
+                        RowLayout {
+                            spacing: 8
+                            Rectangle {
+                                Layout.preferredWidth: 10; Layout.preferredHeight: 10
+                                color: Kirigami.Theme.alternateBackgroundColor
+                                border.width: 1
+                                border.color: pie.lineColor
+                            }
+                            QQC2.Label { text: win.trad("Free: {size}").replace("{size}", win.taille(win.propsDisk.free || 0)) }
+                        }
+                        RowLayout {
+                            spacing: 8
+                            Rectangle {
+                                Layout.preferredWidth: 10; Layout.preferredHeight: 10
+                                color: Kirigami.Theme.backgroundColor
+                                border.width: 1
+                                border.color: pie.lineColor
+                            }
+                            QQC2.Label { text: win.trad("Capacity: {size}").replace("{size}", win.taille(win.propsDisk.total || 0)) }
                         }
                     }
                 }
-            }
 
-            QQC2.Button {
-                text: win.trad("SMART status…")
-                visible: !win.propsDisk.isNetwork && win.propsDisk.isOptical !== true
-                Layout.alignment: Qt.AlignHCenter
-                onClicked: backend.showSmart(win.propsDisk.device)
-            }
-
-            RowLayout {
-                visible: win.propsDisk.isUsb === true && win.propsDisk.mountpoint !== "/"
-                         && !win.propsDisk.isNetwork
-                Layout.fillWidth: true
-                spacing: 8
-
-                QQC2.TextField {
-                    id: renameField
+                Kirigami.Separator {
                     Layout.fillWidth: true
-                    placeholderText: win.trad("Volume name")
-                    property string initial: ""
+                    visible: propsSmart.visible
                 }
+                ColumnLayout {   // SMART-Zustand über udisks2 (ohne Passwort) ; der Knopf darunter zeigt den vollen smartctl-Bericht
+                    id: propsSmart
+                    readonly property var info: win.smartFuer(win.propsDisk.device || "")
+                    // flache Liste für das zweispaltige Raster : Name, Wert, Name, Wert …
+                    readonly property var zellen: {
+                        const z = []
+                        const rs = win.smartRows(info)
+                        for (let i = 0; i < rs.length; i++) {
+                            z.push({ t: rs[i].k, schluessel: true })
+                            z.push({ t: rs[i].v, schluessel: false })
+                        }
+                        return z
+                    }
+                    visible: win.smartGeeignet(win.propsDisk)
+                    Layout.fillWidth: true
+                    spacing: 4
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: win.trad("SMART health") + ": " + (propsSmart.info === undefined ? win.trad("Reading SMART data\u2026") : win.smartZustand(propsSmart.info))
+                        QQC2.Label { text: win.trad("SMART health"); font.bold: true; Layout.fillWidth: true }
+                        QQC2.Label {
+                            text: propsSmart.info === undefined ? win.trad("Reading SMART data\u2026") : win.smartZustand(propsSmart.info)
+                            color: win.smartFarbe(propsSmart.info)
+                            font.weight: Font.DemiBold
+                        }
+                    }
+                    QQC2.Label {
+                        visible: propsSmart.info !== undefined && propsSmart.info.none === true
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        opacity: 0.75
+                        text: win.trad("No SMART data without an administrator password (e.g. a disk in a USB enclosure). The button below shows the full report.")
+                    }
+                    GridLayout {
+                        columns: 2
+                        columnSpacing: 12
+                        rowSpacing: 2
+                        Layout.fillWidth: true
+                        Repeater {
+                            model: propsSmart.zellen
+                            delegate: QQC2.Label {
+                                text: modelData.t
+                                opacity: modelData.schluessel ? 0.75 : 1
+                                font.features: { "tnum": 1 }
+                                Layout.fillWidth: !modelData.schluessel
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                }
+
                 QQC2.Button {
-                    text: win.trad("Rename")
-                    enabled: renameField.text.trim() !== "" && renameField.text !== renameField.initial
-                    onClicked: {
-                        backend.renameDevice(win.propsDisk.device, win.propsDisk.fstype,
-                                             renameField.text)
-                        propsDialog.close()
+                    text: win.trad("SMART status…")
+                    visible: !win.propsDisk.isNetwork && win.propsDisk.isOptical !== true
+                    Layout.alignment: Qt.AlignHCenter
+                    onClicked: backend.showSmart(win.propsDisk.device)
+                }
+
+                RowLayout {
+                    visible: win.propsDisk.isUsb === true && win.propsDisk.mountpoint !== "/"
+                             && !win.propsDisk.isNetwork
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    QQC2.TextField {
+                        id: renameField
+                        Layout.fillWidth: true
+                        placeholderText: win.trad("Volume name")
+                        property string initial: ""
+                    }
+                    QQC2.Button {
+                        text: win.trad("Rename")
+                        enabled: renameField.text.trim() !== "" && renameField.text !== renameField.initial
+                        onClicked: {
+                            backend.renameDevice(win.propsDisk.device, win.propsDisk.fstype,
+                                                 renameField.text)
+                            propsDialog.close()
+                        }
                     }
                 }
             }
@@ -8564,7 +8694,7 @@ QQC2.ApplicationWindow {
             smartDialog.open()
         }
         function onNetworksChanged() {
-            if (!propsDialog.visible)
+            if (!propsDialogLoader.offen)
                 return
             for (let k = 0; k < ((backend && backend.networks) ? backend.networks : []).length; k++) {
                 if (((backend && backend.networks) ? backend.networks : [])[k].mountpoint === win.propsDisk.mountpoint) {
@@ -8574,7 +8704,7 @@ QQC2.ApplicationWindow {
             }
         }
         function onDisksChanged() {
-            if (!propsDialog.visible)
+            if (!propsDialogLoader.offen)
                 return
             for (let i = 0; i < ((backend && backend.disks) ? backend.disks : []).length; i++) {
                 if (((backend && backend.disks) ? backend.disks : [])[i].mountpoint === win.propsDisk.mountpoint) {
@@ -8601,17 +8731,6 @@ QQC2.ApplicationWindow {
     }
     Connections {
         target: backend
-        function onSharesFound(liste) {
-            addNetDialog.busy = false
-            addNetDialog.msg = ""
-            addNetDialog.found = liste
-            netFound.currentIndex = -1
-        }
-        function onSharesError(texte) {
-            addNetDialog.busy = false
-            addNetDialog.found = []
-            addNetDialog.msg = texte
-        }
         function onMessageRequested(titre, texte) {
             msgDialog.title = titre
             msgLabel.text = texte
@@ -8619,194 +8738,216 @@ QQC2.ApplicationWindow {
         }
     }
 
-    QQC2.Dialog {
-        id: addNetDialog
-        property var found: []
-        property string msg: ""
-        property bool busy: false
-        modal: true
-        anchors.centerIn: QQC2.Overlay.overlay
-        title: win.trad("Add a network location")
-        width: 480
-        standardButtons: QQC2.Dialog.Ok | QQC2.Dialog.Cancel
-        onAboutToShow: {
-            netName.text = ""
-            netHost.text = ""
-            netShare.text = ""
-            netUser.text = ""
-            netPass.text = ""
-            netRemember.checked = false
-            addNetDialog.found = []
-            addNetDialog.msg = ""
-            addNetDialog.busy = false
-        }
-        onClosed: netPass.text = ""
-        onAccepted: backend.addNetwork(netName.text, netHost.text, netShare.text, netUser.text,
-                                       netPass.text, netRemember.checked)
-
-        contentItem: GridLayout {
-            columns: 2
-            columnSpacing: Kirigami.Units.largeSpacing * 2
-            rowSpacing: 8
-
-            QQC2.Label { text: win.trad("Server address:"); opacity: 0.75 }
-            QQC2.TextField {
-                id: netHost
-                Layout.fillWidth: true
-                placeholderText: win.trad("192.168.1.10, nas-name or smb://...")
-                onTextChanged: {
-                    // Adresse collée : smb://utilisateur@serveur/partage
-                    var m = /^ *smb:[/][/](?:([^@/]+)@)?([^/ ]+)(?:[/]([^/ ]+))?/i.exec(text)
-                    if (m) {
-                        let u = m[1] ? m[1] : ""
-                        try { u = decodeURIComponent(u) } catch (e) {}
-                        let s = m[3] ? m[3] : ""
-                        try { s = decodeURIComponent(s) } catch (e) {}
-                        netUser.text = u !== "" ? u : netUser.text
-                        if (s !== "")
-                            netShare.text = s
-                        text = m[2]
-                    }
+    Loader {   // Netzwerkfreigabe hinzufügen : entsteht erst beim ersten Öffnen (schnellerer Start), bleibt danach erhalten
+        id: addNetDialogLoader
+        active: false
+        sourceComponent: QQC2.Dialog {
+            id: addNetDialog
+            Connections {   // Antwort der Freigabesuche (sie startet nur aus diesem Dialog)
+                target: backend
+                function onSharesFound(liste) {
+                    addNetDialog.busy = false
+                    addNetDialog.msg = ""
+                    addNetDialog.found = liste
+                    netFound.currentIndex = -1
+                }
+                function onSharesError(texte) {
+                    addNetDialog.busy = false
+                    addNetDialog.found = []
+                    addNetDialog.msg = texte
                 }
             }
-            QQC2.Label { text: win.trad("Username (required):"); opacity: 0.75 }
-            QQC2.TextField { id: netUser; Layout.fillWidth: true }
-            QQC2.Label { text: win.trad("Password:"); opacity: 0.75 }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Kirigami.Units.largeSpacing
+            property var found: []
+            property string msg: ""
+            property bool busy: false
+            modal: true
+            anchors.centerIn: QQC2.Overlay.overlay
+            title: win.trad("Add a network location")
+            width: 480
+            standardButtons: QQC2.Dialog.Ok | QQC2.Dialog.Cancel
+            onAboutToShow: {
+                netName.text = ""
+                netHost.text = ""
+                netShare.text = ""
+                netUser.text = ""
+                netPass.text = ""
+                netRemember.checked = false
+                addNetDialog.found = []
+                addNetDialog.msg = ""
+                addNetDialog.busy = false
+            }
+            onClosed: netPass.text = ""
+            onAccepted: backend.addNetwork(netName.text, netHost.text, netShare.text, netUser.text,
+                                           netPass.text, netRemember.checked)
+
+            contentItem: GridLayout {
+                columns: 2
+                columnSpacing: Kirigami.Units.largeSpacing * 2
+                rowSpacing: 8
+
+                QQC2.Label { text: win.trad("Server address:"); opacity: 0.75 }
                 QQC2.TextField {
-                    id: netPass
+                    id: netHost
                     Layout.fillWidth: true
-                    echoMode: TextInput.Password
-                    placeholderText: win.trad("only for “List”, never saved")
-                }
-                QQC2.Button {
-                    text: addNetDialog.busy ? win.trad("Searching…") : win.trad("List")
-                    enabled: !addNetDialog.busy && netHost.text.trim() !== "" && netUser.text.trim() !== ""
-                    onClicked: {
-                        addNetDialog.msg = ""
-                        addNetDialog.found = []
-                        addNetDialog.busy = true
-                        backend.listShares(netHost.text, netUser.text, netPass.text)
+                    placeholderText: win.trad("192.168.1.10, nas-name or smb://...")
+                    onTextChanged: {
+                        // Adresse collée : smb://utilisateur@serveur/partage
+                        var m = /^ *smb:[/][/](?:([^@/]+)@)?([^/ ]+)(?:[/]([^/ ]+))?/i.exec(text)
+                        if (m) {
+                            let u = m[1] ? m[1] : ""
+                            try { u = decodeURIComponent(u) } catch (e) {}
+                            let s = m[3] ? m[3] : ""
+                            try { s = decodeURIComponent(s) } catch (e) {}
+                            netUser.text = u !== "" ? u : netUser.text
+                            if (s !== "")
+                                netShare.text = s
+                            text = m[2]
+                        }
                     }
                 }
-            }
-            QQC2.Label { text: win.trad("Shares found:"); opacity: 0.75; visible: addNetDialog.found.length > 0 }
-            QQC2.ComboBox {
-                id: netFound
-                Layout.fillWidth: true
-                visible: addNetDialog.found.length > 0
-                model: addNetDialog.found
-                currentIndex: -1
-                displayText: currentIndex < 0 ? win.trad("Choose a share…") : currentText
-                onActivated: netShare.text = currentText
-            }
-            QQC2.Label { text: win.trad("Share name (required):"); opacity: 0.75 }
-            QQC2.TextField { id: netShare; Layout.fillWidth: true; placeholderText: win.trad("filled in from the list, or type it") }
-            QQC2.Label { text: win.trad("Display name (optional):"); opacity: 0.75 }
-            QQC2.TextField { id: netName; Layout.fillWidth: true; placeholderText: win.trad("My NAS") }
-            QQC2.CheckBox {
-                id: netRemember
-                Layout.columnSpan: 2
-                Layout.fillWidth: true
-                enabled: netPass.text !== ""
-                text: win.trad("Remember the password (KWallet) to show the free space")
-            }
-            QQC2.Label {
-                Layout.columnSpan: 2
-                Layout.fillWidth: true
-                visible: addNetDialog.msg !== ""
-                wrapMode: Text.Wrap
-                color: Kirigami.Theme.negativeTextColor
-                text: addNetDialog.msg
-            }
-            QQC2.Label {
-                Layout.columnSpan: 2
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                opacity: 0.75
-                text: win.trad("The final password is requested by Dolphin the first time you open it; you can ask it to remember it.")
+                QQC2.Label { text: win.trad("Username (required):"); opacity: 0.75 }
+                QQC2.TextField { id: netUser; Layout.fillWidth: true }
+                QQC2.Label { text: win.trad("Password:"); opacity: 0.75 }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.largeSpacing
+                    QQC2.TextField {
+                        id: netPass
+                        Layout.fillWidth: true
+                        echoMode: TextInput.Password
+                        placeholderText: win.trad("only for “List”, never saved")
+                    }
+                    QQC2.Button {
+                        text: addNetDialog.busy ? win.trad("Searching…") : win.trad("List")
+                        enabled: !addNetDialog.busy && netHost.text.trim() !== "" && netUser.text.trim() !== ""
+                        onClicked: {
+                            addNetDialog.msg = ""
+                            addNetDialog.found = []
+                            addNetDialog.busy = true
+                            backend.listShares(netHost.text, netUser.text, netPass.text)
+                        }
+                    }
+                }
+                QQC2.Label { text: win.trad("Shares found:"); opacity: 0.75; visible: addNetDialog.found.length > 0 }
+                QQC2.ComboBox {
+                    id: netFound
+                    Layout.fillWidth: true
+                    visible: addNetDialog.found.length > 0
+                    model: addNetDialog.found
+                    currentIndex: -1
+                    displayText: currentIndex < 0 ? win.trad("Choose a share…") : currentText
+                    onActivated: netShare.text = currentText
+                }
+                QQC2.Label { text: win.trad("Share name (required):"); opacity: 0.75 }
+                QQC2.TextField { id: netShare; Layout.fillWidth: true; placeholderText: win.trad("filled in from the list, or type it") }
+                QQC2.Label { text: win.trad("Display name (optional):"); opacity: 0.75 }
+                QQC2.TextField { id: netName; Layout.fillWidth: true; placeholderText: win.trad("My NAS") }
+                QQC2.CheckBox {
+                    id: netRemember
+                    Layout.columnSpan: 2
+                    Layout.fillWidth: true
+                    enabled: netPass.text !== ""
+                    text: win.trad("Remember the password (KWallet) to show the free space")
+                }
+                QQC2.Label {
+                    Layout.columnSpan: 2
+                    Layout.fillWidth: true
+                    visible: addNetDialog.msg !== ""
+                    wrapMode: Text.Wrap
+                    color: Kirigami.Theme.negativeTextColor
+                    text: addNetDialog.msg
+                }
+                QQC2.Label {
+                    Layout.columnSpan: 2
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    opacity: 0.75
+                    text: win.trad("The final password is requested by Dolphin the first time you open it; you can ask it to remember it.")
+                }
             }
         }
     }
 
     // imprimantesInfo : fenêtre d'information sur une imprimante (lecture seule)
-    QQC2.Dialog {
-        id: printerDialog
-        property var info: ({})
-        modal: true
-        anchors.centerIn: QQC2.Overlay.overlay
-        title: info.label || ""
-        width: 460
-        standardButtons: QQC2.Dialog.Close
+    Loader {   // Druckerdetails : entsteht erst beim ersten Öffnen (schnellerer Start), bleibt danach erhalten
+        id: printerDialogLoader
+        active: false
+        sourceComponent: QQC2.Dialog {
+            id: printerDialog
+            property var info: ({})
+            modal: true
+            anchors.centerIn: QQC2.Overlay.overlay
+            title: info.label || ""
+            width: 460
+            standardButtons: QQC2.Dialog.Close
 
-        contentItem: GridLayout {
-            columns: 2
-            columnSpacing: Kirigami.Units.largeSpacing * 2
-            rowSpacing: 8
+            contentItem: GridLayout {
+                columns: 2
+                columnSpacing: Kirigami.Units.largeSpacing * 2
+                rowSpacing: 8
 
-            QQC2.Label { text: win.trad("Type:"); opacity: 0.75 }
-            QQC2.Label { text: win.trad("Printer"); Layout.fillWidth: true }
-            QQC2.Label { text: win.trad("Status:"); opacity: 0.75 }
-            QQC2.Label { text: printerDialog.info.statusText || ""; Layout.fillWidth: true }
-            QQC2.Label { text: win.trad("Device:"); opacity: 0.75 }
-            QQC2.Label {
-                text: printerDialog.info.device || ""
-                Layout.fillWidth: true
-                wrapMode: Text.WrapAnywhere
-            }
-            QQC2.Button {
-                visible: printerDialog.info.absent === true
-                Layout.columnSpan: 2
-                text: win.trad("Remove from list")
-                onClicked: {
-                    backend.forgetPrinter(printerDialog.info.name)
-                    printerDialog.close()
+                QQC2.Label { text: win.trad("Type:"); opacity: 0.75 }
+                QQC2.Label { text: win.trad("Printer"); Layout.fillWidth: true }
+                QQC2.Label { text: win.trad("Status:"); opacity: 0.75 }
+                QQC2.Label { text: printerDialog.info.statusText || ""; Layout.fillWidth: true }
+                QQC2.Label { text: win.trad("Device:"); opacity: 0.75 }
+                QQC2.Label {
+                    text: printerDialog.info.device || ""
+                    Layout.fillWidth: true
+                    wrapMode: Text.WrapAnywhere
                 }
-            }
-            ColumnLayout {
-                visible: (printerDialog.info.inks || []).length > 0
-                Layout.columnSpan: 2
-                Layout.fillWidth: true
-                Layout.topMargin: 6
-                spacing: Kirigami.Units.largeSpacing
+                QQC2.Button {
+                    visible: printerDialog.info.absent === true
+                    Layout.columnSpan: 2
+                    text: win.trad("Remove from list")
+                    onClicked: {
+                        backend.forgetPrinter(printerDialog.info.name)
+                        printerDialog.close()
+                    }
+                }
+                ColumnLayout {
+                    visible: (printerDialog.info.inks || []).length > 0
+                    Layout.columnSpan: 2
+                    Layout.fillWidth: true
+                    Layout.topMargin: 6
+                    spacing: Kirigami.Units.largeSpacing
 
-                QQC2.Label { text: win.trad("Ink levels"); opacity: 0.75 }
-                Repeater {
-                    model: printerDialog.info.inks || []
-                    delegate: RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-
-                        QQC2.Label {
-                            text: modelData.name
-                            font: win.badgeFont
-                            elide: Text.ElideRight
-                            Layout.preferredWidth: 150
-                        }
-                        Rectangle {
+                    QQC2.Label { text: win.trad("Ink levels"); opacity: 0.75 }
+                    Repeater {
+                        model: printerDialog.info.inks || []
+                        delegate: RowLayout {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 10
-                            color: Qt.tint(Kirigami.Theme.backgroundColor,
-                                           Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g,
-                                                   Kirigami.Theme.textColor.b, 0.16))
-                            border.width: 1
-                            border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g,
-                                                  Kirigami.Theme.textColor.b, 0.38)
-                            Rectangle {
-                                x: 1; y: 1
-                                width: (parent.width - 2) * modelData.level / 100
-                                height: parent.height - 2
-                                color: modelData.color
+                            spacing: 8
+
+                            QQC2.Label {
+                                text: modelData.name
+                                font: win.badgeFont
+                                elide: Text.ElideRight
+                                Layout.preferredWidth: 150
                             }
-                        }
-                        QQC2.Label {
-                            text: modelData.level + " %"
-                            font: win.infoFontT
-                            color: modelData.low ? win.gaugeRed : Kirigami.Theme.textColor
-                            horizontalAlignment: Text.AlignRight
-                            Layout.preferredWidth: 40
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 10
+                                color: Qt.tint(Kirigami.Theme.backgroundColor,
+                                               Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g,
+                                                       Kirigami.Theme.textColor.b, 0.16))
+                                border.width: 1
+                                border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g,
+                                                      Kirigami.Theme.textColor.b, 0.38)
+                                Rectangle {
+                                    x: 1; y: 1
+                                    width: (parent.width - 2) * modelData.level / 100
+                                    height: parent.height - 2
+                                    color: modelData.color
+                                }
+                            }
+                            QQC2.Label {
+                                text: modelData.level + " %"
+                                font: win.infoFontT
+                                color: modelData.low ? win.gaugeRed : Kirigami.Theme.textColor
+                                horizontalAlignment: Text.AlignRight
+                                Layout.preferredWidth: 40
+                            }
                         }
                     }
                 }
@@ -8819,1054 +8960,1059 @@ QQC2.ApplicationWindow {
     // Tastatur : Tab Suche -> Kategorien -> Inhalt -> Knöpfe ; Pfeiltasten wählen Kategorie bzw. Zeile ; Eingabe kopiert ; Esc leert
     // die Suche, sonst schließt sie das Fenster.
     function openHardware() {
-        if (!hwWin.visible) {
+        const hw = lazy(hwWinLoader)
+        if (!hw.visible) {
             const g = backend.hwWindow
-            hwWin.width = Math.max(hwWin.minimumWidth, g.w)
-            hwWin.height = Math.max(hwWin.minimumHeight, g.h)
-            hwWin.tab = 0
-            hwWin.suche = ""
-            hwWin.cur = -1
+            hw.width = Math.max(hw.minimumWidth, g.w)
+            hw.height = Math.max(hw.minimumHeight, g.h)
+            hw.tab = 0
+            hw.suche = ""
+            hw.cur = -1
             if (g.max)
-                hwWin.showMaximized()
+                hw.showMaximized()
             else
-                hwWin.showNormal()
+                hw.showNormal()
         }
-        hwWin.requestActivate()   // kein raise() : unter Wayland nicht unterstützt (nur eine Warnung)
+        hw.requestActivate()   // kein raise() : unter Wayland nicht unterstützt (nur eine Warnung)
     }
-    QQC2.ApplicationWindow {
-        id: hwWin
-        objectName: "hwWin"
-        title: win.trad("System specs") + " – " + win.title
-        visible: false
-        flags: Qt.Window
-        minimumWidth: 820
-        minimumHeight: 580
-        width: 1180
-        height: 780
-        color: Kirigami.Theme.backgroundColor
-        font.family: win.uiFont
-        font.letterSpacing: win.uiTracking
-        Kirigami.Theme.colorSet: Kirigami.Theme.Window
-        Kirigami.Theme.inherit: false
-        property var overview: []
-        property var report: ({ categories: [] })
-        property int tab: 0
-        property string suche: ""
-        property int cur: -1                 // gewählte Zeile im Inhalt (Tastatur), Index in « flach »
-        property bool copied: false
-        property int normalW: 1180           // letzte Größe im Fenstermodus (wird beim Schließen gespeichert)
-        property int normalH: 780
-        property bool sensorenWarten: true   // die ersten 3 s : « Sensoren werden gelesen … », danach der Hinweis ohne Sensoren
-        readonly property bool reportReady: report.categories !== undefined && report.categories.length > 0
-        // Kategorien : Übersicht, die Kategorien des Berichts, « Sensoren & Lüfter » gleich nach « Speicher & Busse »
-        readonly property var tabs: {
-            const t = [{ id: "overview", title: win.trad("Overview"), icon: "computer" }]
-            const cats = reportReady ? report.categories : []
-            for (let i = 0; i < cats.length; i++) {
-                t.push({ id: cats[i].id, title: cats[i].title, icon: cats[i].icon })
-                if (cats[i].id === "storage")
+    Loader {   // Systemdaten-Fenster : entsteht erst beim ersten Öffnen (schnellerer Start), bleibt danach erhalten
+        id: hwWinLoader
+        active: false
+        sourceComponent: QQC2.ApplicationWindow {
+            id: hwWin
+            objectName: "hwWin"
+            title: win.trad("System specs") + " – " + win.title
+            visible: false
+            flags: Qt.Window
+            minimumWidth: 820
+            minimumHeight: 580
+            width: 1180
+            height: 780
+            color: Kirigami.Theme.backgroundColor
+            font.family: win.uiFont
+            font.letterSpacing: win.uiTracking
+            Kirigami.Theme.colorSet: Kirigami.Theme.Window
+            Kirigami.Theme.inherit: false
+            property var overview: []
+            property var report: ({ categories: [] })
+            property int tab: 0
+            property string suche: ""
+            property int cur: -1                 // gewählte Zeile im Inhalt (Tastatur), Index in « flach »
+            property bool copied: false
+            property int normalW: 1180           // letzte Größe im Fenstermodus (wird beim Schließen gespeichert)
+            property int normalH: 780
+            property bool sensorenWarten: true   // die ersten 3 s : « Sensoren werden gelesen … », danach der Hinweis ohne Sensoren
+            readonly property bool reportReady: report.categories !== undefined && report.categories.length > 0
+            // Kategorien : Übersicht, die Kategorien des Berichts, « Sensoren & Lüfter » gleich nach « Speicher & Busse »
+            readonly property var tabs: {
+                const t = [{ id: "overview", title: win.trad("Overview"), icon: "computer" }]
+                const cats = reportReady ? report.categories : []
+                for (let i = 0; i < cats.length; i++) {
+                    t.push({ id: cats[i].id, title: cats[i].title, icon: cats[i].icon })
+                    if (cats[i].id === "storage")
+                        t.push({ id: "sensors", title: win.trad("Sensors & fans"), icon: "temperature-normal" })
+                }
+                if (cats.length === 0)
                     t.push({ id: "sensors", title: win.trad("Sensors & fans"), icon: "temperature-normal" })
+                return t
             }
-            if (cats.length === 0)
-                t.push({ id: "sensors", title: win.trad("Sensors & fans"), icon: "temperature-normal" })
-            return t
-        }
-        readonly property var aktTab: tabs[Math.min(tab, tabs.length - 1)]
-        // Hinweis : bewusst Schleifen statt map/filter/reduce mit Rückruffunktionen – eine verschachtelte JS-Funktion schaltet
-        // die unqualified-Prüfung von qmllint für den Rest der Datei ab
-        function gruppenVon(id) {
-            const res = []
-            if (id === "overview") {   // Hauptkarten : Produktname, Unterzeile und Kacheln, sonst Zeilen
-                for (let i = 0; i < overview.length; i++) {
-                    const z = overview[i]
-                    const items = []
-                    const held = (z.hero || "") !== "" || z.heroCard === true
-                    if ((z.hero || "") !== "")
-                        items.push({ k: z.title, v: z.lines[0], d: z.hero, sub: "", role: "hero" })
-                    if ((z.sub || "") !== "")
-                        items.push({ k: "", v: z.sub, sub: "", role: "sub" })
-                    const kp = z.kpis || []
-                    for (let j = 0; j < kp.length; j++)
-                        items.push({ k: kp[j].k, v: kp[j].v, sub: "", role: "kpi" })
-                    const rest = held ? (z.rest || []) : z.lines
-                    for (let j = 0; j < rest.length; j++)
-                        items.push({ k: "", v: rest[j], sub: "" })
-                    res.push({ title: z.title, icon: z.icon, items: items, hero: held, badges: z.badges || [] })
+            readonly property var aktTab: tabs[Math.min(tab, tabs.length - 1)]
+            // Hinweis : bewusst Schleifen statt map/filter/reduce mit Rückruffunktionen – eine verschachtelte JS-Funktion schaltet
+            // die unqualified-Prüfung von qmllint für den Rest der Datei ab
+            function gruppenVon(id) {
+                const res = []
+                if (id === "overview") {   // Hauptkarten : Produktname, Unterzeile und Kacheln, sonst Zeilen
+                    for (let i = 0; i < overview.length; i++) {
+                        const z = overview[i]
+                        const items = []
+                        const held = (z.hero || "") !== "" || z.heroCard === true
+                        if ((z.hero || "") !== "")
+                            items.push({ k: z.title, v: z.lines[0], d: z.hero, sub: "", role: "hero" })
+                        if ((z.sub || "") !== "")
+                            items.push({ k: "", v: z.sub, sub: "", role: "sub" })
+                        const kp = z.kpis || []
+                        for (let j = 0; j < kp.length; j++)
+                            items.push({ k: kp[j].k, v: kp[j].v, sub: "", role: "kpi" })
+                        const rest = held ? (z.rest || []) : z.lines
+                        for (let j = 0; j < rest.length; j++)
+                            items.push({ k: "", v: rest[j], sub: "" })
+                        res.push({ title: z.title, icon: z.icon, items: items, hero: held, badges: z.badges || [] })
+                    }
+                    return res
+                }
+                if (id === "sensors")
+                    return backend.sensors
+                if (id === "net" && backend.netLive.length > 0)
+                    return backend.netLive   // Verbindung und Verbrauch live, dazu die Adapter aus dem Bericht
+                const cats = reportReady ? report.categories : []
+                for (let i = 0; i < cats.length; i++) {
+                    if (cats[i].id === id)
+                        return cats[i].groups
                 }
                 return res
             }
-            if (id === "sensors")
-                return backend.sensors
-            if (id === "net" && backend.netLive.length > 0)
-                return backend.netLive   // Verbindung und Verbrauch live, dazu die Adapter aus dem Bericht
-            const cats = reportReady ? report.categories : []
-            for (let i = 0; i < cats.length; i++) {
-                if (cats[i].id === id)
-                    return cats[i].groups
+            function passt(t, q) { return (t || "").toLowerCase().indexOf(q) >= 0 }
+            function filtern(gruppen, q) {
+                if (q === "")
+                    return gruppen
+                const res = []
+                for (let i = 0; i < gruppen.length; i++) {
+                    const g = gruppen[i]
+                    let items = g.items
+                    if (!passt(g.title, q)) {
+                        items = []
+                        for (let j = 0; j < g.items.length; j++) {
+                            const it = g.items[j]
+                            if (passt(it.k, q) || passt(it.v, q) || passt(it.sub, q))
+                                items.push(it)
+                        }
+                    }
+                    if (items.length > 0)
+                        res.push({ title: g.title, icon: g.icon, items: items, wide: g.wide === true, split: g.split === true, cols: g.cols || [],
+                                   hero: g.hero === true, badges: g.badges || [], accent: g.accent === true })
+                }
+                return res
             }
-            return res
-        }
-        function passt(t, q) { return (t || "").toLowerCase().indexOf(q) >= 0 }
-        function filtern(gruppen, q) {
-            if (q === "")
-                return gruppen
-            const res = []
-            for (let i = 0; i < gruppen.length; i++) {
-                const g = gruppen[i]
-                let items = g.items
-                if (!passt(g.title, q)) {
-                    items = []
-                    for (let j = 0; j < g.items.length; j++) {
-                        const it = g.items[j]
-                        if (passt(it.k, q) || passt(it.v, q) || passt(it.sub, q))
-                            items.push(it)
+            function treffer(id) {
+                const q = suche.trim().toLowerCase()
+                if (q === "")
+                    return 0
+                const gs = filtern(gruppenVon(id), q)
+                let n = 0
+                for (let i = 0; i < gs.length; i++)
+                    n += gs[i].items.length
+                return n
+            }
+            // gezeigte Gruppen mit fortlaufender Zeilennummer (« base ») für die Tastaturwahl
+            readonly property var gezeigt: {
+                const gs = filtern(gruppenVon(aktTab.id), suche.trim().toLowerCase())
+                const res = []
+                let n = 0
+                for (let i = 0; i < gs.length; i++) {
+                    res.push({ title: gs[i].title, icon: gs[i].icon, items: gs[i].items, base: n, wide: gs[i].wide === true,
+                              split: gs[i].split === true, cols: gs[i].cols || [], hero: gs[i].hero === true,
+                              badges: gs[i].badges || [], accent: gs[i].accent === true })
+                    n += gs[i].items.length
+                }
+                return res
+            }
+            onFlachChanged: if (cur >= flach.length) cur = flach.length - 1   // Suche/Kategorie : Auswahl nie hinter dem Ende
+            readonly property var flach: {
+                const res = []
+                for (let i = 0; i < gezeigt.length; i++)
+                    for (let j = 0; j < gezeigt[i].items.length; j++)
+                        res.push(gezeigt[i].items[j])
+                return res
+            }
+            // Zeilen zu je zwei Karten in der Reihenfolge des Berichts (beide Karten einer Zeile gleich hoch) ; breite Karten
+            // (Listen, Tabellen) und eine übrig bleibende Karte stehen allein über die volle Breite. Einspaltig : eine Karte je Zeile.
+            function zeilen(gs, zwei) {
+                const res = []
+                let offen = null
+                for (let i = 0; i < gs.length; i++) {
+                    const g = gs[i]
+                    if (!zwei || g.wide) {
+                        if (offen !== null) { res.push([offen]); offen = null }
+                        res.push([g])
+                    } else if (offen === null) {
+                        offen = g
+                    } else {
+                        res.push([offen, g])
+                        offen = null
                     }
                 }
-                if (items.length > 0)
-                    res.push({ title: g.title, icon: g.icon, items: items, wide: g.wide === true, split: g.split === true, cols: g.cols || [],
-                               hero: g.hero === true, badges: g.badges || [], accent: g.accent === true })
+                if (offen !== null)
+                    res.push([offen])
+                return res
             }
-            return res
-        }
-        function treffer(id) {
-            const q = suche.trim().toLowerCase()
-            if (q === "")
-                return 0
-            const gs = filtern(gruppenVon(id), q)
-            let n = 0
-            for (let i = 0; i < gs.length; i++)
-                n += gs[i].items.length
-            return n
-        }
-        // gezeigte Gruppen mit fortlaufender Zeilennummer (« base ») für die Tastaturwahl
-        readonly property var gezeigt: {
-            const gs = filtern(gruppenVon(aktTab.id), suche.trim().toLowerCase())
-            const res = []
-            let n = 0
-            for (let i = 0; i < gs.length; i++) {
-                res.push({ title: gs[i].title, icon: gs[i].icon, items: gs[i].items, base: n, wide: gs[i].wide === true,
-                          split: gs[i].split === true, cols: gs[i].cols || [], hero: gs[i].hero === true,
-                          badges: gs[i].badges || [], accent: gs[i].accent === true })
-                n += gs[i].items.length
+            // Detailzeilen der Hauptkarten im 2-Spalten-Raster : kurze Werte paarweise, lange über beide Spalten (eine frei
+            // gebliebene rechte Zelle nimmt der nächste kurze Wert) ; [Zeile, Spalte, Spanne] je Eintrag, Kopf/Kacheln : [0, 0, 1]
+            function raster(items, zeichen) {
+                const res = []
+                let zeile = 0
+                let loch = -1
+                for (let i = 0; i < items.length; i++) {
+                    const it = items[i]
+                    if ((it.role || "") !== "") {
+                        res.push([0, 0, 1])
+                    } else if ((it.d || it.v || "").length > zeichen) {
+                        res.push([zeile, 0, 2])
+                        zeile++
+                    } else if (loch >= 0) {
+                        res.push([loch, 1, 1])
+                        loch = -1
+                    } else {
+                        res.push([zeile, 0, 1])
+                        loch = zeile
+                        zeile++
+                    }
+                }
+                return res
             }
-            return res
-        }
-        onFlachChanged: if (cur >= flach.length) cur = flach.length - 1   // Suche/Kategorie : Auswahl nie hinter dem Ende
-        readonly property var flach: {
-            const res = []
-            for (let i = 0; i < gezeigt.length; i++)
-                for (let j = 0; j < gezeigt[i].items.length; j++)
-                    res.push(gezeigt[i].items[j])
-            return res
-        }
-        // Zeilen zu je zwei Karten in der Reihenfolge des Berichts (beide Karten einer Zeile gleich hoch) ; breite Karten
-        // (Listen, Tabellen) und eine übrig bleibende Karte stehen allein über die volle Breite. Einspaltig : eine Karte je Zeile.
-        function zeilen(gs, zwei) {
-            const res = []
-            let offen = null
-            for (let i = 0; i < gs.length; i++) {
-                const g = gs[i]
-                if (!zwei || g.wide) {
-                    if (offen !== null) { res.push([offen]); offen = null }
-                    res.push([g])
-                } else if (offen === null) {
-                    offen = g
-                } else {
-                    res.push([offen, g])
-                    offen = null
+            function kopieren(it) {
+                if (!it)
+                    return
+                backend.copyText(it.k !== "" ? it.k + ": " + it.v + (it.sub ? " (" + it.sub + ")" : "") : it.v)
+                copied = true
+                hwCopiedTimer.restart()
+            }
+            function startExport(suffix) {
+                hwFileDialog.suffix = suffix
+                hwFileDialog.currentFile = backend.exportSuggestion.replace(/txt$/, suffix)
+                hwFileDialog.open()
+            }
+            onSucheChanged: {
+                cur = -1
+                // aktuelle Kategorie ohne Treffer : zur ersten mit Treffern wechseln
+                if (suche.trim() !== "" && treffer(aktTab.id) === 0) {
+                    for (let i = 0; i < tabs.length; i++) {
+                        if (treffer(tabs[i].id) > 0) { tab = i; break }
+                    }
                 }
             }
-            if (offen !== null)
-                res.push([offen])
-            return res
-        }
-        // Detailzeilen der Hauptkarten im 2-Spalten-Raster : kurze Werte paarweise, lange über beide Spalten (eine frei
-        // gebliebene rechte Zelle nimmt der nächste kurze Wert) ; [Zeile, Spalte, Spanne] je Eintrag, Kopf/Kacheln : [0, 0, 1]
-        function raster(items, zeichen) {
-            const res = []
-            let zeile = 0
-            let loch = -1
-            for (let i = 0; i < items.length; i++) {
-                const it = items[i]
-                if ((it.role || "") !== "") {
-                    res.push([0, 0, 1])
-                } else if ((it.d || it.v || "").length > zeichen) {
-                    res.push([zeile, 0, 2])
-                    zeile++
-                } else if (loch >= 0) {
-                    res.push([loch, 1, 1])
-                    loch = -1
-                } else {
-                    res.push([zeile, 0, 1])
-                    loch = zeile
-                    zeile++
-                }
+            onTabChanged: {
+                cur = -1
+                const f = hwScroll.contentItem as Flickable
+                if (f)
+                    f.contentY = 0
             }
-            return res
-        }
-        function kopieren(it) {
-            if (!it)
-                return
-            backend.copyText(it.k !== "" ? it.k + ": " + it.v + (it.sub ? " (" + it.sub + ")" : "") : it.v)
-            copied = true
-            hwCopiedTimer.restart()
-        }
-        function startExport(suffix) {
-            hwFileDialog.suffix = suffix
-            hwFileDialog.currentFile = backend.exportSuggestion.replace(/txt$/, suffix)
-            hwFileDialog.open()
-        }
-        onSucheChanged: {
-            cur = -1
-            // aktuelle Kategorie ohne Treffer : zur ersten mit Treffern wechseln
-            if (suche.trim() !== "" && treffer(aktTab.id) === 0) {
-                for (let i = 0; i < tabs.length; i++) {
-                    if (treffer(tabs[i].id) > 0) { tab = i; break }
-                }
-            }
-        }
-        onTabChanged: {
-            cur = -1
-            const f = hwScroll.contentItem as Flickable
-            if (f)
-                f.contentY = 0
-        }
-        onVisibleChanged: {
-            backend.setSensorsActive(visible)
-            if (visible) {
-                copied = false
-                overview = []
-                sensorenWarten = true
-                hwSensorTimer.restart()
-                backend.loadSpecs()
-                backend.loadReport()   // beim ersten Mal ~1 s im Hintergrund, danach sofort aus dem Speicher
-                hwSuche.text = ""
-                hwList.forceActiveFocus()
-            } else {
-                backend.trimMemory()
-            }
-        }
-        onWidthChanged: if (visibility === Window.Windowed) normalW = width
-        onHeightChanged: if (visibility === Window.Windowed) normalH = height
-        onClosing: backend.saveHwWindow(normalW, normalH, visibility === Window.Maximized)
-        Connections {
-            target: backend
-            function onSpecsReady(zeilen) { hwWin.overview = zeilen }
-            function onReportReady(b) { hwWin.report = b }
-        }
-        Timer { id: hwCopiedTimer; interval: 1600; onTriggered: hwWin.copied = false }
-        Timer { id: hwSensorTimer; interval: 3000; onTriggered: hwWin.sensorenWarten = false }
-        Shortcut {
-            sequences: [StandardKey.Find]
-            context: Qt.WindowShortcut
-            onActivated: { hwSuche.forceActiveFocus(); hwSuche.selectAll() }
-        }
-        Shortcut {   // Esc : erst die Suche leeren, dann schließen
-            sequence: "Escape"
-            context: Qt.WindowShortcut
-            onActivated: {
-                if (hwWin.suche !== "")
+            onVisibleChanged: {
+                backend.setSensorsActive(visible)
+                if (visible) {
+                    copied = false
+                    overview = []
+                    sensorenWarten = true
+                    hwSensorTimer.restart()
+                    backend.loadSpecs()
+                    backend.loadReport()   // beim ersten Mal ~1 s im Hintergrund, danach sofort aus dem Speicher
                     hwSuche.text = ""
-                else
-                    hwWin.close()
-            }
-        }
-        FileDialog {
-            id: hwFileDialog
-            property string suffix: "txt"
-            fileMode: FileDialog.SaveFile
-            title: win.trad("Export full report…")
-            defaultSuffix: suffix
-            nameFilters: [(suffix === "json" ? win.trad("JSON report") : win.trad("Text report")) + " (*." + suffix + ")"]
-            onAccepted: backend.exportReport(selectedFile.toString())
-        }
-
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 0
-            Kirigami.Theme.colorSet: Kirigami.Theme.View
-            Kirigami.Theme.inherit: false
-
-            // Kopfzeile : Titel der Kategorie, rechts die Suche
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 56
-                Layout.leftMargin: 20
-                Layout.rightMargin: 16
-                spacing: 12
-                Kirigami.Icon {
-                    source: hwWin.aktTab.icon
-                    Layout.preferredWidth: 20
-                    Layout.preferredHeight: 20
-                }
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    text: hwWin.suche.trim() !== "" ? win.trad("Search results") + " · " + hwWin.aktTab.title : hwWin.aktTab.title
-                    font.family: win.uiFont
-                    font.pixelSize: win.px15
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                    Accessible.role: Accessible.Heading
-                }
-                QQC2.TextField {
-                    id: hwSuche
-                    objectName: "hwSearch"
-                    Layout.preferredWidth: Math.round(280 * win.fontGrow)
-                    placeholderText: win.trad("Search (Ctrl+F)")
-                    leftPadding: 30
-                    onTextChanged: hwWin.suche = text
-                    Accessible.name: win.trad("Search (Ctrl+F)")
-                    Keys.onDownPressed: hwInhalt.forceActiveFocus()
-                    Kirigami.Icon {
-                        source: "search"
-                        width: 16
-                        height: 16
-                        x: 8
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: win.textTertiary
-                    }
+                    hwList.forceActiveFocus()
+                } else {
+                    backend.trimMemory()
                 }
             }
-            Hairline { Layout.preferredHeight: win.sectionLineW }
+            onWidthChanged: if (visibility === Window.Windowed) normalW = width
+            onHeightChanged: if (visibility === Window.Windowed) normalH = height
+            onClosing: backend.saveHwWindow(normalW, normalH, visibility === Window.Maximized)
+            Connections {
+                target: backend
+                function onSpecsReady(zeilen) { hwWin.overview = zeilen }
+                function onReportReady(b) { hwWin.report = b }
+            }
+            Timer { id: hwCopiedTimer; interval: 1600; onTriggered: hwWin.copied = false }
+            Timer { id: hwSensorTimer; interval: 3000; onTriggered: hwWin.sensorenWarten = false }
+            Shortcut {
+                sequences: [StandardKey.Find]
+                context: Qt.WindowShortcut
+                onActivated: { hwSuche.forceActiveFocus(); hwSuche.selectAll() }
+            }
+            Shortcut {   // Esc : erst die Suche leeren, dann schließen
+                sequence: "Escape"
+                context: Qt.WindowShortcut
+                onActivated: {
+                    if (hwWin.suche !== "")
+                        hwSuche.text = ""
+                    else
+                        hwWin.close()
+                }
+            }
+            FileDialog {
+                id: hwFileDialog
+                property string suffix: "txt"
+                fileMode: FileDialog.SaveFile
+                title: win.trad("Export full report…")
+                defaultSuffix: suffix
+                nameFilters: [(suffix === "json" ? win.trad("JSON report") : win.trad("Text report")) + " (*." + suffix + ")"]
+                onAccepted: backend.exportReport(selectedFile.toString())
+            }
 
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+            ColumnLayout {
+                anchors.fill: parent
                 spacing: 0
+                Kirigami.Theme.colorSet: Kirigami.Theme.View
+                Kirigami.Theme.inherit: false
 
-                // Kategorien : ruhige Pillen wie in der Seitenleiste des Hauptfensters ; bei einer Suche die Trefferzahl.
-                // Breite folgt dem längsten Kategorienamen der Sprache (pt_BR, nl, ja …), höchstens 280 px : bei der Startgröße
-                // 1180 px bleiben so mindestens 900 px Inhalt und damit die Kartenpaare ; Rest gekürzt mit Tooltip
-                Rectangle {
-                    readonly property real titelMax: {
-                        var m = 0
-                        for (let i = 0; i < hwWin.tabs.length; i++)
-                            m = Math.max(m, hwKatFm.advanceWidth(hwWin.tabs[i].title))
-                        return m
+                // Kopfzeile : Titel der Kategorie, rechts die Suche
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 56
+                    Layout.leftMargin: 20
+                    Layout.rightMargin: 16
+                    spacing: 12
+                    Kirigami.Icon {
+                        source: hwWin.aktTab.icon
+                        Layout.preferredWidth: 20
+                        Layout.preferredHeight: 20
                     }
-                    Layout.preferredWidth: Math.min(Math.round(280 * win.fontGrow),
-                                                    Math.max(Math.round(208 * win.fontGrow), Math.ceil(titelMax) + 46 + Math.round(18 * win.fontGrow)))
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        text: hwWin.suche.trim() !== "" ? win.trad("Search results") + " · " + hwWin.aktTab.title : hwWin.aktTab.title
+                        font.family: win.uiFont
+                        font.pixelSize: win.px15
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                        Accessible.role: Accessible.Heading
+                    }
+                    QQC2.TextField {
+                        id: hwSuche
+                        objectName: "hwSearch"
+                        Layout.preferredWidth: Math.round(280 * win.fontGrow)
+                        placeholderText: win.trad("Search (Ctrl+F)")
+                        leftPadding: 30
+                        onTextChanged: hwWin.suche = text
+                        Accessible.name: win.trad("Search (Ctrl+F)")
+                        Keys.onDownPressed: hwInhalt.forceActiveFocus()
+                        Kirigami.Icon {
+                            source: "search"
+                            width: 16
+                            height: 16
+                            x: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: win.textTertiary
+                        }
+                    }
+                }
+                Hairline { Layout.preferredHeight: win.sectionLineW }
+
+                RowLayout {
+                    Layout.fillWidth: true
                     Layout.fillHeight: true
-                    color: win.sideTint
-                    FontMetrics { id: hwKatFm; font.family: win.uiFont; font.pixelSize: win.px13 }
-                    ListView {
-                        id: hwList
-                        objectName: "hwCategories"
-                        anchors.fill: parent
-                        anchors.topMargin: 8
-                        anchors.bottomMargin: 8
-                        model: hwWin.tabs
-                        currentIndex: hwWin.tab
-                        onCurrentIndexChanged: if (currentIndex >= 0 && currentIndex !== hwWin.tab) hwWin.tab = currentIndex
-                        keyNavigationEnabled: true
-                        activeFocusOnTab: true
-                        boundsBehavior: Flickable.StopAtBounds
-                        clip: true
-                        Accessible.role: Accessible.List
-                        Accessible.name: win.trad("Categories")
-                        delegate: Item {
-                            id: hwTab
-                            required property var modelData
-                            required property int index
-                            readonly property bool sel: hwWin.tab === index
-                            readonly property int n: hwWin.treffer(modelData.id)
-                            width: ListView.view.width
-                            height: Math.round(34 * win.fontGrow)
-                            Accessible.role: Accessible.ListItem
-                            Accessible.name: modelData.title + (n > 0 ? ", " + n : "")
-                            Accessible.selected: sel
-                            HoverHandler { id: hwTabHover }
-                            Rectangle {
-                                anchors.fill: parent
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
-                                anchors.topMargin: 1
-                                anchors.bottomMargin: 1
-                                radius: win.rControl
-                                color: hwTab.sel ? win.selFill(hwList.activeFocus) : Qt.alpha(Kirigami.Theme.textColor, hwTabHover.hovered ? 0.07 : 0)
-                                Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-                            }
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 20
-                                anchors.rightMargin: 16
-                                spacing: 8
-                                Kirigami.Icon {
-                                    source: hwTab.modelData.icon
-                                    Layout.preferredWidth: Math.round(18 * win.fontGrow)
-                                    Layout.preferredHeight: Math.round(18 * win.fontGrow)
+                    spacing: 0
+
+                    // Kategorien : ruhige Pillen wie in der Seitenleiste des Hauptfensters ; bei einer Suche die Trefferzahl.
+                    // Breite folgt dem längsten Kategorienamen der Sprache (pt_BR, nl, ja …), höchstens 280 px : bei der Startgröße
+                    // 1180 px bleiben so mindestens 900 px Inhalt und damit die Kartenpaare ; Rest gekürzt mit Tooltip
+                    Rectangle {
+                        readonly property real titelMax: {
+                            var m = 0
+                            for (let i = 0; i < hwWin.tabs.length; i++)
+                                m = Math.max(m, hwKatFm.advanceWidth(hwWin.tabs[i].title))
+                            return m
+                        }
+                        Layout.preferredWidth: Math.min(Math.round(280 * win.fontGrow),
+                                                        Math.max(Math.round(208 * win.fontGrow), Math.ceil(titelMax) + 46 + Math.round(18 * win.fontGrow)))
+                        Layout.fillHeight: true
+                        color: win.sideTint
+                        FontMetrics { id: hwKatFm; font.family: win.uiFont; font.pixelSize: win.px13 }
+                        ListView {
+                            id: hwList
+                            objectName: "hwCategories"
+                            anchors.fill: parent
+                            anchors.topMargin: 8
+                            anchors.bottomMargin: 8
+                            model: hwWin.tabs
+                            currentIndex: hwWin.tab
+                            onCurrentIndexChanged: if (currentIndex >= 0 && currentIndex !== hwWin.tab) hwWin.tab = currentIndex
+                            keyNavigationEnabled: true
+                            activeFocusOnTab: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            clip: true
+                            Accessible.role: Accessible.List
+                            Accessible.name: win.trad("Categories")
+                            delegate: Item {
+                                id: hwTab
+                                required property var modelData
+                                required property int index
+                                readonly property bool sel: hwWin.tab === index
+                                readonly property int n: hwWin.treffer(modelData.id)
+                                width: ListView.view.width
+                                height: Math.round(34 * win.fontGrow)
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: modelData.title + (n > 0 ? ", " + n : "")
+                                Accessible.selected: sel
+                                HoverHandler { id: hwTabHover }
+                                Rectangle {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 8
+                                    anchors.topMargin: 1
+                                    anchors.bottomMargin: 1
+                                    radius: win.rControl
+                                    color: hwTab.sel ? win.selFill(hwList.activeFocus) : Qt.alpha(Kirigami.Theme.textColor, hwTabHover.hovered ? 0.07 : 0)
+                                    Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
                                 }
-                                ElideLabel {
-                                    Layout.fillWidth: true
-                                    text: hwTab.modelData.title
-                                    font.family: win.uiFont
-                                    font.pixelSize: win.px13
-                                }
-                                Rectangle {   // Trefferzahl der Suche : kleine Glas-Pille
-                                    visible: hwTab.n > 0
-                                    implicitHeight: hwTabN.implicitHeight + 4
-                                    implicitWidth: Math.max(implicitHeight, hwTabN.implicitWidth + 12)
-                                    radius: height / 2
-                                    color: Qt.alpha(Kirigami.Theme.highlightColor, 0.16)
-                                    border.width: 1
-                                    border.color: Qt.alpha(Kirigami.Theme.highlightColor, 0.34)
-                                    QQC2.Label {
-                                        id: hwTabN
-                                        anchors.centerIn: parent
-                                        text: hwTab.n
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 20
+                                    anchors.rightMargin: 16
+                                    spacing: 8
+                                    Kirigami.Icon {
+                                        source: hwTab.modelData.icon
+                                        Layout.preferredWidth: Math.round(18 * win.fontGrow)
+                                        Layout.preferredHeight: Math.round(18 * win.fontGrow)
+                                    }
+                                    ElideLabel {
+                                        Layout.fillWidth: true
+                                        text: hwTab.modelData.title
                                         font.family: win.uiFont
-                                        font.pixelSize: win.px11
-                                        font.weight: Font.DemiBold
-                                        font.features: { "tnum": 1 }
-                                        color: Qt.tint(Kirigami.Theme.highlightColor, win.darkTheme ? Qt.rgba(1, 1, 1, 0.6) : Qt.rgba(0, 0, 0, 0.5))
+                                        font.pixelSize: win.px13
+                                    }
+                                    Rectangle {   // Trefferzahl der Suche : kleine Glas-Pille
+                                        visible: hwTab.n > 0
+                                        implicitHeight: hwTabN.implicitHeight + 4
+                                        implicitWidth: Math.max(implicitHeight, hwTabN.implicitWidth + 12)
+                                        radius: height / 2
+                                        color: Qt.alpha(Kirigami.Theme.highlightColor, 0.16)
+                                        border.width: 1
+                                        border.color: Qt.alpha(Kirigami.Theme.highlightColor, 0.34)
+                                        QQC2.Label {
+                                            id: hwTabN
+                                            anchors.centerIn: parent
+                                            text: hwTab.n
+                                            font.family: win.uiFont
+                                            font.pixelSize: win.px11
+                                            font.weight: Font.DemiBold
+                                            font.features: { "tnum": 1 }
+                                            color: Qt.tint(Kirigami.Theme.highlightColor, win.darkTheme ? Qt.rgba(1, 1, 1, 0.6) : Qt.rgba(0, 0, 0, 0.5))
+                                        }
                                     }
                                 }
+                                TapHandler { onTapped: { hwWin.tab = hwTab.index; hwList.forceActiveFocus() } }
                             }
-                            TapHandler { onTapped: { hwWin.tab = hwTab.index; hwList.forceActiveFocus() } }
                         }
                     }
-                }
-                Rectangle {   // Trenner Kategorien | Inhalt
-                    Layout.preferredWidth: win.sectionLineW
-                    Layout.fillHeight: true
-                    color: win.hairline
-                }
-
-                // Inhalt : Karten, ab 960 px zweispaltig ; Pfeiltasten wählen eine Zeile, Eingabe kopiert sie
-                Item {
-                    id: hwInhalt
-                    objectName: "hwContent"
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    activeFocusOnTab: true
-                    readonly property bool zweiSpaltig: width >= 900   // ab der Startgröße 1180 px : Karten paarweise (Inhalt ~950 px)
-                    readonly property bool laedt: hwWin.aktTab.id === "overview" ? hwWin.overview.length === 0
-                                                 : (hwWin.aktTab.id === "sensors" ? backend.sensors.length === 0 && hwWin.sensorenWarten
-                                                                                  : !hwWin.reportReady)
-                    Accessible.role: Accessible.Pane
-                    Accessible.name: hwWin.aktTab.title
-                    function zeigen(item) {   // Zeile ins Bild scrollen
-                        const f = hwScroll.contentItem as Flickable
-                        if (!f)
-                            return
-                        const y = item.mapToItem(f.contentItem, 0, 0).y
-                        if (y < f.contentY)
-                            f.contentY = Math.max(0, y - 8)
-                        else if (y + item.height > f.contentY + f.height)
-                            f.contentY = Math.min(f.contentHeight - f.height, y + item.height + 8 - f.height)
+                    Rectangle {   // Trenner Kategorien | Inhalt
+                        Layout.preferredWidth: win.sectionLineW
+                        Layout.fillHeight: true
+                        color: win.hairline
                     }
-                    Keys.onDownPressed: hwWin.cur = Math.min(hwWin.flach.length - 1, hwWin.cur + 1)   // -1 bei leerer Liste
-                    Keys.onUpPressed: hwWin.cur = Math.max(0, hwWin.cur - 1)
-                    Keys.onReturnPressed: hwWin.kopieren(hwWin.flach[hwWin.cur])
-                    Keys.onEnterPressed: hwWin.kopieren(hwWin.flach[hwWin.cur])
-                    Keys.onPressed: function(ev) {
-                        const f = hwScroll.contentItem as Flickable
-                        if (!f)
-                            return
-                        if (ev.key === Qt.Key_PageDown) { f.contentY = Math.min(Math.max(0, f.contentHeight - f.height), f.contentY + f.height * 0.9); ev.accepted = true }
-                        else if (ev.key === Qt.Key_PageUp) { f.contentY = Math.max(0, f.contentY - f.height * 0.9); ev.accepted = true }
-                        else if (ev.key === Qt.Key_C && (ev.modifiers & Qt.ControlModifier)) { hwWin.kopieren(hwWin.flach[hwWin.cur]); ev.accepted = true }
-                    }
-                    onActiveFocusChanged: if (activeFocus && hwWin.cur < 0 && hwWin.flach.length > 0) hwWin.cur = 0
 
-                    ColumnLayout {   // lädt noch
-                        anchors.centerIn: parent
-                        visible: hwInhalt.laedt
-                        spacing: 8
-                        QQC2.BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: parent.visible }
-                        QQC2.Label {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: hwWin.aktTab.id === "sensors" ? win.trad("Reading sensors…") : win.trad("Reading hardware…")
+                    // Inhalt : Karten, ab 960 px zweispaltig ; Pfeiltasten wählen eine Zeile, Eingabe kopiert sie
+                    Item {
+                        id: hwInhalt
+                        objectName: "hwContent"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        activeFocusOnTab: true
+                        readonly property bool zweiSpaltig: width >= 900   // ab der Startgröße 1180 px : Karten paarweise (Inhalt ~950 px)
+                        readonly property bool laedt: hwWin.aktTab.id === "overview" ? hwWin.overview.length === 0
+                                                     : (hwWin.aktTab.id === "sensors" ? backend.sensors.length === 0 && hwWin.sensorenWarten
+                                                                                      : !hwWin.reportReady)
+                        Accessible.role: Accessible.Pane
+                        Accessible.name: hwWin.aktTab.title
+                        function zeigen(item) {   // Zeile ins Bild scrollen
+                            const f = hwScroll.contentItem as Flickable
+                            if (!f)
+                                return
+                            const y = item.mapToItem(f.contentItem, 0, 0).y
+                            if (y < f.contentY)
+                                f.contentY = Math.max(0, y - 8)
+                            else if (y + item.height > f.contentY + f.height)
+                                f.contentY = Math.min(f.contentHeight - f.height, y + item.height + 8 - f.height)
+                        }
+                        Keys.onDownPressed: hwWin.cur = Math.min(hwWin.flach.length - 1, hwWin.cur + 1)   // -1 bei leerer Liste
+                        Keys.onUpPressed: hwWin.cur = Math.max(0, hwWin.cur - 1)
+                        Keys.onReturnPressed: hwWin.kopieren(hwWin.flach[hwWin.cur])
+                        Keys.onEnterPressed: hwWin.kopieren(hwWin.flach[hwWin.cur])
+                        Keys.onPressed: function(ev) {
+                            const f = hwScroll.contentItem as Flickable
+                            if (!f)
+                                return
+                            if (ev.key === Qt.Key_PageDown) { f.contentY = Math.min(Math.max(0, f.contentHeight - f.height), f.contentY + f.height * 0.9); ev.accepted = true }
+                            else if (ev.key === Qt.Key_PageUp) { f.contentY = Math.max(0, f.contentY - f.height * 0.9); ev.accepted = true }
+                            else if (ev.key === Qt.Key_C && (ev.modifiers & Qt.ControlModifier)) { hwWin.kopieren(hwWin.flach[hwWin.cur]); ev.accepted = true }
+                        }
+                        onActiveFocusChanged: if (activeFocus && hwWin.cur < 0 && hwWin.flach.length > 0) hwWin.cur = 0
+
+                        ColumnLayout {   // lädt noch
+                            anchors.centerIn: parent
+                            visible: hwInhalt.laedt
+                            spacing: 8
+                            QQC2.BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: parent.visible }
+                            QQC2.Label {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: hwWin.aktTab.id === "sensors" ? win.trad("Reading sensors…") : win.trad("Reading hardware…")
+                                color: win.textSecondary
+                            }
+                        }
+                        QQC2.Label {   // leer : keine Treffer oder keine Sensoren
+                            anchors.centerIn: parent
+                            width: Math.min(parent.width - 80, 520)
+                            visible: !hwInhalt.laedt && hwWin.gezeigt.length === 0
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
                             color: win.textSecondary
+                            text: hwWin.suche.trim() !== "" ? win.trad("No matches")
+                                  : (hwWin.aktTab.id === "sensors" ? win.trad("No temperature or fan sensors were found. The sensor drivers of the mainboard may need to be loaded (for example with “sensors-detect”).")
+                                                                   : win.trad("No information available."))
                         }
-                    }
-                    QQC2.Label {   // leer : keine Treffer oder keine Sensoren
-                        anchors.centerIn: parent
-                        width: Math.min(parent.width - 80, 520)
-                        visible: !hwInhalt.laedt && hwWin.gezeigt.length === 0
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap
-                        color: win.textSecondary
-                        text: hwWin.suche.trim() !== "" ? win.trad("No matches")
-                              : (hwWin.aktTab.id === "sensors" ? win.trad("No temperature or fan sensors were found. The sensor drivers of the mainboard may need to be loaded (for example with “sensors-detect”).")
-                                                               : win.trad("No information available."))
-                    }
-                    QQC2.ScrollView {
-                        id: hwScroll
-                        anchors.fill: parent
-                        anchors.margins: 20
-                        anchors.rightMargin: 12
-                        visible: !hwInhalt.laedt && hwWin.gezeigt.length > 0
-                        contentWidth: availableWidth
-                        clip: true
-                        ColumnLayout {
-                            id: hwKartenSpalte
-                            width: hwScroll.availableWidth - 8
-                            spacing: 16
-                            readonly property var reihen: hwWin.zeilen(hwWin.gezeigt, hwInhalt.zweiSpaltig)
-                            // Modelle sind Anzahlen, die Daten kommen über den Index : neue Messwerte (alle 2 s) ändern nur die
-                            // Bindungen, die Karten bleiben stehen (Hover, Tooltips, gedrückte Knöpfe überleben die Aktualisierung)
-                            Repeater {
-                                model: hwKartenSpalte.reihen.length
-                                delegate: RowLayout {   // eine Zeile : ein oder zwei Karten, gleich hoch (bündige Ober- und Unterkanten)
-                                    id: hwKartenZeile
-                                    required property int index
-                                    readonly property var modelData: hwKartenSpalte.reihen[index] || []
-                                    Layout.fillWidth: true
-                                    spacing: 16
-                                    Repeater {
-                                        model: hwKartenZeile.modelData.length
-                                        delegate: Rectangle {   // Karte
-                                            id: hwKarte
-                                            required property int index
-                                            readonly property var modelData: hwKartenZeile.modelData[index]
-                                                                             || ({ title: "", items: [], cols: [], base: 0, badges: [] })
-                                            readonly property bool tabelle: hwKarte.modelData.cols.length > 0
-                                            readonly property bool held: hwKarte.modelData.hero === true   // Hauptkarte : Hero-Kopf
-                                            // Einträge nach Darstellung : Kopf, Unterzeile, Kacheln, Bildschirme, Zeilen (Indizes in items)
-                                            readonly property var rollen: {
-                                                const r = { hero: -1, sub: [], kpi: [], mon: [], zeilen: 0 }
-                                                const its = hwKarte.modelData.items
-                                                for (let i = 0; i < its.length; i++) {
-                                                    const ro = its[i].role || ""
-                                                    if (ro === "hero") {
-                                                        if (r.hero < 0)
-                                                            r.hero = i
-                                                    } else if (ro === "sub") {
-                                                        r.sub.push(i)
-                                                    } else if (ro === "kpi") {
-                                                        r.kpi.push(i)
-                                                    } else if (ro === "mon") {
-                                                        r.mon.push(i)
-                                                    } else {
-                                                        r.zeilen++
+                        QQC2.ScrollView {
+                            id: hwScroll
+                            anchors.fill: parent
+                            anchors.margins: 20
+                            anchors.rightMargin: 12
+                            visible: !hwInhalt.laedt && hwWin.gezeigt.length > 0
+                            contentWidth: availableWidth
+                            clip: true
+                            ColumnLayout {
+                                id: hwKartenSpalte
+                                width: hwScroll.availableWidth - 8
+                                spacing: 16
+                                readonly property var reihen: hwWin.zeilen(hwWin.gezeigt, hwInhalt.zweiSpaltig)
+                                // Modelle sind Anzahlen, die Daten kommen über den Index : neue Messwerte (alle 2 s) ändern nur die
+                                // Bindungen, die Karten bleiben stehen (Hover, Tooltips, gedrückte Knöpfe überleben die Aktualisierung)
+                                Repeater {
+                                    model: hwKartenSpalte.reihen.length
+                                    delegate: RowLayout {   // eine Zeile : ein oder zwei Karten, gleich hoch (bündige Ober- und Unterkanten)
+                                        id: hwKartenZeile
+                                        required property int index
+                                        readonly property var modelData: hwKartenSpalte.reihen[index] || []
+                                        Layout.fillWidth: true
+                                        spacing: 16
+                                        Repeater {
+                                            model: hwKartenZeile.modelData.length
+                                            delegate: Rectangle {   // Karte
+                                                id: hwKarte
+                                                required property int index
+                                                readonly property var modelData: hwKartenZeile.modelData[index]
+                                                                                 || ({ title: "", items: [], cols: [], base: 0, badges: [] })
+                                                readonly property bool tabelle: hwKarte.modelData.cols.length > 0
+                                                readonly property bool held: hwKarte.modelData.hero === true   // Hauptkarte : Hero-Kopf
+                                                // Einträge nach Darstellung : Kopf, Unterzeile, Kacheln, Bildschirme, Zeilen (Indizes in items)
+                                                readonly property var rollen: {
+                                                    const r = { hero: -1, sub: [], kpi: [], mon: [], zeilen: 0 }
+                                                    const its = hwKarte.modelData.items
+                                                    for (let i = 0; i < its.length; i++) {
+                                                        const ro = its[i].role || ""
+                                                        if (ro === "hero") {
+                                                            if (r.hero < 0)
+                                                                r.hero = i
+                                                        } else if (ro === "sub") {
+                                                            r.sub.push(i)
+                                                        } else if (ro === "kpi") {
+                                                            r.kpi.push(i)
+                                                        } else if (ro === "mon") {
+                                                            r.mon.push(i)
+                                                        } else {
+                                                            r.zeilen++
+                                                        }
                                                     }
+                                                    return r
                                                 }
-                                                return r
-                                            }
-                                            Layout.fillWidth: true
-                                            Layout.fillHeight: true
-                                            Layout.preferredWidth: 1   // gleich breite Karten
-                                            Layout.alignment: Qt.AlignTop
-                                            implicitHeight: hwKarteCol.implicitHeight + 24
-                                            radius: win.rPanel
-                                            color: Qt.alpha(Kirigami.Theme.textColor, 0.035)
-                                            border.width: 1
-                                            border.color: win.hairline
-                                            ColumnLayout {
-                                                id: hwKarteCol
-                                                anchors.left: parent.left
-                                                anchors.right: parent.right
-                                                anchors.top: parent.top
-                                                anchors.margins: 12
-                                                spacing: 2
-                                                RowLayout {   // Kartentitel : 13 px DemiBold, normale Schreibweise ; Hauptkarten haben den Hero-Kopf
-                                                    visible: !hwKarte.held
-                                                    Layout.fillWidth: true
-                                                    Layout.leftMargin: 8
-                                                    Layout.bottomMargin: 6
-                                                    spacing: 8
-                                                    Kirigami.Icon {
-                                                        visible: (hwKarte.modelData.icon || "") !== ""
-                                                        source: hwKarte.modelData.icon || ""
-                                                        Layout.preferredWidth: 18
-                                                        Layout.preferredHeight: 18
-                                                    }
-                                                    ElideLabel {
-                                                        Layout.fillWidth: hwKarte.tabelle
-                                                        Layout.maximumWidth: hwKarte.tabelle ? 100000 : Math.max(60, hwKarte.width - 150)   // Plakette direkt dahinter
-                                                        text: hwKarte.modelData.title
-                                                        font.family: win.uiFont
-                                                        font.pixelSize: win.px13
-                                                        font.weight: Font.DemiBold
-                                                        elide: Text.ElideRight
-                                                        Accessible.role: Accessible.Heading
-                                                    }
-                                                    Repeater {   // Chip bzw. Quelle (Sensoren) : neutrale Glas-Pille
-                                                        model: hwKarte.modelData.badges || []
-                                                        delegate: GlassPill {
-                                                            required property var modelData
-                                                            text: modelData
-                                                        }
-                                                    }
-                                                    Item { visible: !hwKarte.tabelle; Layout.fillWidth: true }
-                                                    Repeater {   // Tabellenkopf (z. B. Download, Upload, Gesamt)
-                                                        model: hwKarte.modelData.cols
-                                                        delegate: QQC2.Label {
-                                                            required property var modelData
-                                                            Layout.preferredWidth: Math.round(110 * win.fontGrow)
-                                                            horizontalAlignment: Text.AlignRight
-                                                            text: modelData
-                                                            font: win.kvLabelFont
-                                                            color: win.textSecondary
-                                                        }
-                                                    }
-                                                    Item { visible: hwKarte.tabelle; Layout.preferredWidth: 8 }
-                                                }
-                                                Rectangle {   // Hero-Kopf der Hauptkarten : Gerätesymbol, Produktname 16 px fett, Plaketten, Unterzeile
-                                                    id: hwHero
-                                                    visible: hwKarte.held
-                                                    Layout.fillWidth: true
-                                                    Layout.leftMargin: 2
-                                                    Layout.rightMargin: 2
-                                                    Layout.bottomMargin: 4
-                                                    implicitHeight: hwHeroRow.implicitHeight + 10
-                                                    radius: win.rCard
-                                                    readonly property var heldItem: hwKarte.rollen.hero >= 0 ? hwKarte.modelData.items[hwKarte.rollen.hero] : null
-                                                    readonly property string unterzeile: {
-                                                        const t = []
-                                                        for (let i = 0; i < hwKarte.rollen.sub.length; i++) {
-                                                            const it = hwKarte.modelData.items[hwKarte.rollen.sub[i]]
-                                                            if (it)
-                                                                t.push(it.d || it.v)
-                                                        }
-                                                        return t.join(" · ")
-                                                    }
-                                                    readonly property int rel: hwWin.cur - hwKarte.modelData.base
-                                                    readonly property bool gewaehlt: hwInhalt.activeFocus && hwWin.cur >= 0
-                                                                                     && ((hwKarte.rollen.hero >= 0 && rel === hwKarte.rollen.hero)
-                                                                                         || hwKarte.rollen.sub.indexOf(rel) >= 0)
-                                                    color: gewaehlt ? win.selFill(true) : (hwHeroHover.hovered && heldItem !== null ? win.hoverFill : "transparent")
-                                                    Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-                                                    onGewaehltChanged: if (gewaehlt) hwInhalt.zeigen(hwHero)
-                                                    Accessible.role: Accessible.Heading
-                                                    Accessible.name: hwHeroTitel.text + (unterzeile !== "" ? ", " + unterzeile : "")
-                                                    RowLayout {
-                                                        id: hwHeroRow
-                                                        anchors.left: parent.left
-                                                        anchors.right: parent.right
-                                                        anchors.leftMargin: 6
-                                                        anchors.rightMargin: 6
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        spacing: 12
-                                                        Rectangle {   // Gerätesymbol auf einer ruhigen Glasfläche
+                                                Layout.fillWidth: true
+                                                Layout.fillHeight: true
+                                                Layout.preferredWidth: 1   // gleich breite Karten
+                                                Layout.alignment: Qt.AlignTop
+                                                implicitHeight: hwKarteCol.implicitHeight + 24
+                                                radius: win.rPanel
+                                                color: Qt.alpha(Kirigami.Theme.textColor, 0.035)
+                                                border.width: 1
+                                                border.color: win.hairline
+                                                ColumnLayout {
+                                                    id: hwKarteCol
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.top: parent.top
+                                                    anchors.margins: 12
+                                                    spacing: 2
+                                                    RowLayout {   // Kartentitel : 13 px DemiBold, normale Schreibweise ; Hauptkarten haben den Hero-Kopf
+                                                        visible: !hwKarte.held
+                                                        Layout.fillWidth: true
+                                                        Layout.leftMargin: 8
+                                                        Layout.bottomMargin: 6
+                                                        spacing: 8
+                                                        Kirigami.Icon {
                                                             visible: (hwKarte.modelData.icon || "") !== ""
-                                                            Layout.preferredWidth: Math.round(36 * win.fontGrow)
-                                                            Layout.preferredHeight: Math.round(36 * win.fontGrow)
-                                                            Layout.alignment: Qt.AlignTop
-                                                            radius: win.rCard
-                                                            color: Qt.alpha(Kirigami.Theme.textColor, 0.06)
-                                                            border.width: 1
-                                                            border.color: win.hairline
-                                                            Kirigami.Icon {
-                                                                anchors.centerIn: parent
-                                                                width: Math.round(22 * win.fontGrow)
-                                                                height: Math.round(22 * win.fontGrow)
-                                                                source: hwKarte.modelData.icon || ""
+                                                            source: hwKarte.modelData.icon || ""
+                                                            Layout.preferredWidth: 18
+                                                            Layout.preferredHeight: 18
+                                                        }
+                                                        ElideLabel {
+                                                            Layout.fillWidth: hwKarte.tabelle
+                                                            Layout.maximumWidth: hwKarte.tabelle ? 100000 : Math.max(60, hwKarte.width - 150)   // Plakette direkt dahinter
+                                                            text: hwKarte.modelData.title
+                                                            font.family: win.uiFont
+                                                            font.pixelSize: win.px13
+                                                            font.weight: Font.DemiBold
+                                                            elide: Text.ElideRight
+                                                            Accessible.role: Accessible.Heading
+                                                        }
+                                                        Repeater {   // Chip bzw. Quelle (Sensoren) : neutrale Glas-Pille
+                                                            model: hwKarte.modelData.badges || []
+                                                            delegate: GlassPill {
+                                                                required property var modelData
+                                                                text: modelData
                                                             }
                                                         }
-                                                        ColumnLayout {
-                                                            Layout.fillWidth: true
-                                                            spacing: 1
-                                                            RowLayout {
-                                                                Layout.fillWidth: true
-                                                                spacing: 8
-                                                                QQC2.Label {
-                                                                    id: hwHeroTitel
-                                                                    // Plaketten direkt neben dem Namen ; gekürzt wird erst, wenn Name und Plaketten nicht mehr passen
-                                                                    // aus der Kartenbreite gerechnet (nicht aus der eigenen Zeile : sonst ordnet das Layout endlos neu an) :
-                                                                    // Ränder 12 + 2 + 6 je Seite, Symbolfläche mit Abstand, Plaketten mit Abstand
-                                                                    Layout.maximumWidth: Math.max(60, hwKarte.width - 40
-                                                                                                  - ((hwKarte.modelData.icon || "") !== "" ? Math.round(36 * win.fontGrow) + 12 : 0)
-                                                                                                  - hwHeroPillen.implicitWidth - (hwHeroPillen.implicitWidth > 0 ? 8 : 0))
-                                                                    text: hwHero.heldItem !== null ? (hwHero.heldItem.d || hwHero.heldItem.v) : hwKarte.modelData.title
-                                                                    font.family: win.uiFont
-                                                                    font.pixelSize: Math.round(16 * win.fontGrow)
-                                                                    font.weight: Font.Bold
-                                                                    elide: Text.ElideRight
-                                                                    QQC2.ToolTip.visible: truncated && hwHeroHover.hovered
-                                                                    QQC2.ToolTip.text: text
-                                                                }
-                                                                Row {
-                                                                    id: hwHeroPillen
-                                                                    spacing: 6
-                                                                    Repeater {
-                                                                        model: hwKarte.modelData.badges || []
-                                                                        delegate: GlassPill {
-                                                                            required property var modelData
-                                                                            text: modelData
-                                                                            akzent: true
-                                                                        }
-                                                                    }
-                                                                }
-                                                                Item { Layout.fillWidth: true }
-                                                            }
-                                                            ElideLabel {
-                                                                visible: text !== ""
-                                                                Layout.fillWidth: true
-                                                                text: hwHero.unterzeile
-                                                                font.family: win.uiFont
-                                                                font.pixelSize: win.px12
+                                                        Item { visible: !hwKarte.tabelle; Layout.fillWidth: true }
+                                                        Repeater {   // Tabellenkopf (z. B. Download, Upload, Gesamt)
+                                                            model: hwKarte.modelData.cols
+                                                            delegate: QQC2.Label {
+                                                                required property var modelData
+                                                                Layout.preferredWidth: Math.round(110 * win.fontGrow)
+                                                                horizontalAlignment: Text.AlignRight
+                                                                text: modelData
+                                                                font: win.kvLabelFont
                                                                 color: win.textSecondary
-                                                                elide: Text.ElideRight
                                                             }
                                                         }
+                                                        Item { visible: hwKarte.tabelle; Layout.preferredWidth: 8 }
                                                     }
-                                                    HoverHandler { id: hwHeroHover; cursorShape: hwHero.heldItem !== null ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                                                    TapHandler {
-                                                        enabled: hwHero.heldItem !== null
-                                                        onTapped: {
-                                                            hwWin.cur = hwKarte.modelData.base + hwKarte.rollen.hero
-                                                            hwWin.kopieren(hwHero.heldItem)
+                                                    Rectangle {   // Hero-Kopf der Hauptkarten : Gerätesymbol, Produktname 16 px fett, Plaketten, Unterzeile
+                                                        id: hwHero
+                                                        visible: hwKarte.held
+                                                        Layout.fillWidth: true
+                                                        Layout.leftMargin: 2
+                                                        Layout.rightMargin: 2
+                                                        Layout.bottomMargin: 4
+                                                        implicitHeight: hwHeroRow.implicitHeight + 10
+                                                        radius: win.rCard
+                                                        readonly property var heldItem: hwKarte.rollen.hero >= 0 ? hwKarte.modelData.items[hwKarte.rollen.hero] : null
+                                                        readonly property string unterzeile: {
+                                                            const t = []
+                                                            for (let i = 0; i < hwKarte.rollen.sub.length; i++) {
+                                                                const it = hwKarte.modelData.items[hwKarte.rollen.sub[i]]
+                                                                if (it)
+                                                                    t.push(it.d || it.v)
+                                                            }
+                                                            return t.join(" · ")
                                                         }
-                                                    }
-                                                    QQC2.ToolTip.visible: hwHeroHover.hovered && hwHero.heldItem !== null
-                                                    QQC2.ToolTip.delay: 900
-                                                    QQC2.ToolTip.text: hwHero.heldItem !== null ? hwHero.heldItem.k + ": " + hwHero.heldItem.v + "\\n" + win.trad("Click to copy") : ""
-                                                }
-                                                GridLayout {   // KPI-Kacheln : großer Wert (Tabellenziffern), darunter Name und ggf. eine Unterzeile
-                                                    visible: hwKarte.rollen.kpi.length > 0
-                                                    Layout.fillWidth: true
-                                                    Layout.leftMargin: 8
-                                                    Layout.rightMargin: 8
-                                                    Layout.topMargin: hwKarte.held ? 2 : 0
-                                                    Layout.bottomMargin: 8
-                                                    readonly property int kachelMin: Math.round(116 * win.fontGrow)
-                                                    // so viele Spalten, wie passen ; reicht eine Zeile nicht, gleichmäßig umbrechen (4 Kacheln : 2 + 2 statt 3 + 1)
-                                                    readonly property int passen: Math.max(1, Math.floor((hwKarte.width - 40 + 8) / (kachelMin + 8)))
-                                                    readonly property int anzahl: Math.max(1, hwKarte.rollen.kpi.length)
-                                                    columns: passen >= anzahl ? anzahl : Math.ceil(anzahl / Math.ceil(anzahl / passen))
-                                                    columnSpacing: 8
-                                                    rowSpacing: 8
-                                                    Repeater {
-                                                        model: hwKarte.rollen.kpi.length
-                                                        delegate: Rectangle {
-                                                            id: hwKachel
-                                                            required property int index
-                                                            readonly property int idx: hwKarte.rollen.kpi[index] ?? 0
-                                                            readonly property var it: hwKarte.modelData.items[idx] || ({ k: "", v: "" })
-                                                            readonly property int flat: hwKarte.modelData.base + idx
-                                                            readonly property bool gewaehlt: hwInhalt.activeFocus && hwWin.cur === flat
-                                                            readonly property bool akzent: hwKarte.modelData.accent === true
-                                                            readonly property string unten: it.ts || it.sub || ""
-                                                            Layout.fillWidth: true
-                                                            Layout.fillHeight: true
-                                                            Layout.preferredWidth: 1
-                                                            implicitHeight: hwKachelCol.implicitHeight + 18
-                                                            radius: win.rCard
-                                                            color: gewaehlt ? win.selFill(true)
-                                                                   : hwKachelHover.hovered ? Qt.alpha(Kirigami.Theme.textColor, win.darkTheme ? 0.09 : 0.075)
-                                                                   : akzent ? Qt.alpha(Kirigami.Theme.highlightColor, 0.10)
-                                                                   : Qt.alpha(Kirigami.Theme.textColor, win.darkTheme ? 0.055 : 0.045)
-                                                            border.width: 1
-                                                            border.color: gewaehlt ? Qt.alpha(Kirigami.Theme.highlightColor, 0.55)
-                                                                          : akzent ? Qt.alpha(Kirigami.Theme.highlightColor, 0.28) : win.hairline
-                                                            Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-                                                            onGewaehltChanged: if (gewaehlt) hwInhalt.zeigen(hwKachel)
-                                                            Accessible.role: Accessible.StaticText
-                                                            Accessible.name: (it.tl || it.k) + ": " + (it.d || it.v) + (unten !== "" ? ", " + unten : "")
-                                                            ColumnLayout {
-                                                                id: hwKachelCol
-                                                                anchors.left: parent.left
-                                                                anchors.right: parent.right
-                                                                anchors.top: parent.top
-                                                                anchors.leftMargin: 10
-                                                                anchors.rightMargin: 6
-                                                                anchors.topMargin: 9
-                                                                spacing: 1
-                                                                QQC2.Label {
-                                                                    Layout.fillWidth: true
-                                                                    text: hwKachel.it.d || hwKachel.it.v
-                                                                    font.family: win.uiFont
-                                                                    font.pixelSize: win.px14
-                                                                    font.weight: Font.DemiBold
-                                                                    font.features: { "tnum": 1 }
-                                                                    color: hwKachel.akzent ? win.accentInk : Kirigami.Theme.textColor
-                                                                    // knapp zu lang (« amd-pstate-epp » in einer Viertel-Karte) : erst bis 12 px verkleinern, dann kürzen
-                                                                    fontSizeMode: Text.HorizontalFit
-                                                                    minimumPixelSize: win.px12
-                                                                    elide: Text.ElideRight
-                                                                }
-                                                                QQC2.Label {
-                                                                    Layout.fillWidth: true
-                                                                    text: hwKachel.it.tl || hwKachel.it.k
-                                                                    font.family: win.uiFont
-                                                                    font.pixelSize: win.px11
-                                                                    color: win.textSecondary
-                                                                    elide: Text.ElideRight
-                                                                }
-                                                                QQC2.Label {
-                                                                    visible: hwKachel.unten !== ""
-                                                                    Layout.fillWidth: true
-                                                                    text: hwKachel.unten
-                                                                    font.family: win.uiFont
-                                                                    font.pixelSize: win.px11
-                                                                    font.features: { "tnum": 1 }
-                                                                    color: win.textTertiary
-                                                                    wrapMode: Text.Wrap
-                                                                    maximumLineCount: 2
-                                                                    elide: Text.ElideRight
-                                                                }
-                                                            }
-                                                            HoverHandler { id: hwKachelHover; cursorShape: Qt.PointingHandCursor }
-                                                            TapHandler {
-                                                                onTapped: {
-                                                                    hwWin.cur = hwKachel.flat
-                                                                    hwWin.kopieren(hwKachel.it)
-                                                                }
-                                                            }
-                                                            QQC2.ToolTip.visible: hwKachelHover.hovered
-                                                            QQC2.ToolTip.delay: 900
-                                                            QQC2.ToolTip.text: hwKachel.it.k + ": " + hwKachel.it.v + "\\n" + win.trad("Click to copy")
-                                                        }
-                                                    }
-                                                }
-                                                GridLayout {   // Bildschirme : Symbol, Auflösung groß, « Bevorzugt », Name und Diagonale, Anschluss/Hz/Skalierung als Pillen
-                                                    visible: hwKarte.rollen.mon.length > 0
-                                                    Layout.fillWidth: true
-                                                    Layout.leftMargin: 8
-                                                    Layout.rightMargin: 8
-                                                    Layout.bottomMargin: 4
-                                                    columns: Math.max(1, Math.min(hwKarte.rollen.mon.length, Math.floor((hwKarte.width - 40 + 8) / Math.round(348 * win.fontGrow))))
-                                                    columnSpacing: 8
-                                                    rowSpacing: 8
-                                                    Repeater {
-                                                        model: hwKarte.rollen.mon.length
-                                                        delegate: Rectangle {
-                                                            id: hwMon
-                                                            required property int index
-                                                            readonly property int idx: hwKarte.rollen.mon[index] ?? 0
-                                                            readonly property var it: hwKarte.modelData.items[idx] || ({ k: "", v: "" })
-                                                            readonly property var m: it.mon || ({})
-                                                            readonly property int flat: hwKarte.modelData.base + idx
-                                                            readonly property bool gewaehlt: hwInhalt.activeFocus && hwWin.cur === flat
-                                                            readonly property var pillen: {
-                                                                const r = []
-                                                                const alle = [m.port, m.hz, m.scale]
-                                                                for (let i = 0; i < alle.length; i++)
-                                                                    if (alle[i])
-                                                                        r.push(alle[i])
-                                                                return r
-                                                            }
-                                                            Layout.fillWidth: true
-                                                            Layout.preferredWidth: 1
-                                                            implicitHeight: hwMonRow.implicitHeight + 22
-                                                            radius: win.rCard
-                                                            color: gewaehlt ? win.selFill(true)
-                                                                   : hwMonHover.hovered ? Qt.alpha(Kirigami.Theme.textColor, win.darkTheme ? 0.09 : 0.075)
-                                                                   : Qt.alpha(Kirigami.Theme.textColor, win.darkTheme ? 0.055 : 0.045)
-                                                            border.width: 1
-                                                            border.color: gewaehlt ? Qt.alpha(Kirigami.Theme.highlightColor, 0.55) : win.hairline
-                                                            Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-                                                            onGewaehltChanged: if (gewaehlt) hwInhalt.zeigen(hwMon)
-                                                            Accessible.role: Accessible.StaticText
-                                                            Accessible.name: it.k + ": " + it.v
-                                                            RowLayout {
-                                                                id: hwMonRow
-                                                                anchors.left: parent.left
-                                                                anchors.right: parent.right
-                                                                anchors.leftMargin: 12
-                                                                anchors.rightMargin: 12
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                spacing: 14
+                                                        readonly property int rel: hwWin.cur - hwKarte.modelData.base
+                                                        readonly property bool gewaehlt: hwInhalt.activeFocus && hwWin.cur >= 0
+                                                                                         && ((hwKarte.rollen.hero >= 0 && rel === hwKarte.rollen.hero)
+                                                                                             || hwKarte.rollen.sub.indexOf(rel) >= 0)
+                                                        color: gewaehlt ? win.selFill(true) : (hwHeroHover.hovered && heldItem !== null ? win.hoverFill : "transparent")
+                                                        Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
+                                                        onGewaehltChanged: if (gewaehlt) hwInhalt.zeigen(hwHero)
+                                                        Accessible.role: Accessible.Heading
+                                                        Accessible.name: hwHeroTitel.text + (unterzeile !== "" ? ", " + unterzeile : "")
+                                                        RowLayout {
+                                                            id: hwHeroRow
+                                                            anchors.left: parent.left
+                                                            anchors.right: parent.right
+                                                            anchors.leftMargin: 6
+                                                            anchors.rightMargin: 6
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            spacing: 12
+                                                            Rectangle {   // Gerätesymbol auf einer ruhigen Glasfläche
+                                                                visible: (hwKarte.modelData.icon || "") !== ""
+                                                                Layout.preferredWidth: Math.round(36 * win.fontGrow)
+                                                                Layout.preferredHeight: Math.round(36 * win.fontGrow)
+                                                                Layout.alignment: Qt.AlignTop
+                                                                radius: win.rCard
+                                                                color: Qt.alpha(Kirigami.Theme.textColor, 0.06)
+                                                                border.width: 1
+                                                                border.color: win.hairline
                                                                 Kirigami.Icon {
-                                                                    source: "video-display"
-                                                                    Layout.preferredWidth: Math.round(40 * win.fontGrow)
-                                                                    Layout.preferredHeight: Math.round(40 * win.fontGrow)
-                                                                    Layout.alignment: Qt.AlignTop
+                                                                    anchors.centerIn: parent
+                                                                    width: Math.round(22 * win.fontGrow)
+                                                                    height: Math.round(22 * win.fontGrow)
+                                                                    source: hwKarte.modelData.icon || ""
                                                                 }
-                                                                ColumnLayout {
+                                                            }
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                spacing: 1
+                                                                RowLayout {
                                                                     Layout.fillWidth: true
-                                                                    spacing: 3
-                                                                    RowLayout {
-                                                                        Layout.fillWidth: true
-                                                                        spacing: 8
-                                                                        QQC2.Label {
-                                                                            text: hwMon.m.res || hwMon.it.v
-                                                                            font.family: win.uiFont
-                                                                            font.pixelSize: Math.round(16 * win.fontGrow)
-                                                                            font.weight: Font.Bold
-                                                                            font.features: { "tnum": 1 }
-                                                                        }
-                                                                        GlassPill {
-                                                                            text: hwMon.m.pref === true ? win.trad("Preferred") : ""
-                                                                            akzent: true
-                                                                        }
-                                                                        Item { Layout.fillWidth: true }
-                                                                    }
+                                                                    spacing: 8
                                                                     QQC2.Label {
-                                                                        visible: text !== ""
-                                                                        Layout.fillWidth: true
-                                                                        text: hwMon.m.name && hwMon.m.inch ? hwMon.m.name + " · " + hwMon.m.inch : (hwMon.m.name || hwMon.m.inch || "")
+                                                                        id: hwHeroTitel
+                                                                        // Plaketten direkt neben dem Namen ; gekürzt wird erst, wenn Name und Plaketten nicht mehr passen
+                                                                        // aus der Kartenbreite gerechnet (nicht aus der eigenen Zeile : sonst ordnet das Layout endlos neu an) :
+                                                                        // Ränder 12 + 2 + 6 je Seite, Symbolfläche mit Abstand, Plaketten mit Abstand
+                                                                        Layout.maximumWidth: Math.max(60, hwKarte.width - 40
+                                                                                                      - ((hwKarte.modelData.icon || "") !== "" ? Math.round(36 * win.fontGrow) + 12 : 0)
+                                                                                                      - hwHeroPillen.implicitWidth - (hwHeroPillen.implicitWidth > 0 ? 8 : 0))
+                                                                        text: hwHero.heldItem !== null ? (hwHero.heldItem.d || hwHero.heldItem.v) : hwKarte.modelData.title
                                                                         font.family: win.uiFont
-                                                                        font.pixelSize: win.px12
-                                                                        color: win.textSecondary
+                                                                        font.pixelSize: Math.round(16 * win.fontGrow)
+                                                                        font.weight: Font.Bold
                                                                         elide: Text.ElideRight
+                                                                        QQC2.ToolTip.visible: truncated && hwHeroHover.hovered
+                                                                        QQC2.ToolTip.text: text
                                                                     }
-                                                                    Flow {
-                                                                        Layout.fillWidth: true
-                                                                        Layout.topMargin: 3
+                                                                    Row {
+                                                                        id: hwHeroPillen
                                                                         spacing: 6
                                                                         Repeater {
-                                                                            model: hwMon.pillen
+                                                                            model: hwKarte.modelData.badges || []
                                                                             delegate: GlassPill {
                                                                                 required property var modelData
                                                                                 text: modelData
+                                                                                akzent: true
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    Item { Layout.fillWidth: true }
+                                                                }
+                                                                ElideLabel {
+                                                                    visible: text !== ""
+                                                                    Layout.fillWidth: true
+                                                                    text: hwHero.unterzeile
+                                                                    font.family: win.uiFont
+                                                                    font.pixelSize: win.px12
+                                                                    color: win.textSecondary
+                                                                    elide: Text.ElideRight
+                                                                }
+                                                            }
+                                                        }
+                                                        HoverHandler { id: hwHeroHover; cursorShape: hwHero.heldItem !== null ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                                        TapHandler {
+                                                            enabled: hwHero.heldItem !== null
+                                                            onTapped: {
+                                                                hwWin.cur = hwKarte.modelData.base + hwKarte.rollen.hero
+                                                                hwWin.kopieren(hwHero.heldItem)
+                                                            }
+                                                        }
+                                                        QQC2.ToolTip.visible: hwHeroHover.hovered && hwHero.heldItem !== null
+                                                        QQC2.ToolTip.delay: 900
+                                                        QQC2.ToolTip.text: hwHero.heldItem !== null ? hwHero.heldItem.k + ": " + hwHero.heldItem.v + "\\n" + win.trad("Click to copy") : ""
+                                                    }
+                                                    GridLayout {   // KPI-Kacheln : großer Wert (Tabellenziffern), darunter Name und ggf. eine Unterzeile
+                                                        visible: hwKarte.rollen.kpi.length > 0
+                                                        Layout.fillWidth: true
+                                                        Layout.leftMargin: 8
+                                                        Layout.rightMargin: 8
+                                                        Layout.topMargin: hwKarte.held ? 2 : 0
+                                                        Layout.bottomMargin: 8
+                                                        readonly property int kachelMin: Math.round(116 * win.fontGrow)
+                                                        // so viele Spalten, wie passen ; reicht eine Zeile nicht, gleichmäßig umbrechen (4 Kacheln : 2 + 2 statt 3 + 1)
+                                                        readonly property int passen: Math.max(1, Math.floor((hwKarte.width - 40 + 8) / (kachelMin + 8)))
+                                                        readonly property int anzahl: Math.max(1, hwKarte.rollen.kpi.length)
+                                                        columns: passen >= anzahl ? anzahl : Math.ceil(anzahl / Math.ceil(anzahl / passen))
+                                                        columnSpacing: 8
+                                                        rowSpacing: 8
+                                                        Repeater {
+                                                            model: hwKarte.rollen.kpi.length
+                                                            delegate: Rectangle {
+                                                                id: hwKachel
+                                                                required property int index
+                                                                readonly property int idx: hwKarte.rollen.kpi[index] ?? 0
+                                                                readonly property var it: hwKarte.modelData.items[idx] || ({ k: "", v: "" })
+                                                                readonly property int flat: hwKarte.modelData.base + idx
+                                                                readonly property bool gewaehlt: hwInhalt.activeFocus && hwWin.cur === flat
+                                                                readonly property bool akzent: hwKarte.modelData.accent === true
+                                                                readonly property string unten: it.ts || it.sub || ""
+                                                                Layout.fillWidth: true
+                                                                Layout.fillHeight: true
+                                                                Layout.preferredWidth: 1
+                                                                implicitHeight: hwKachelCol.implicitHeight + 18
+                                                                radius: win.rCard
+                                                                color: gewaehlt ? win.selFill(true)
+                                                                       : hwKachelHover.hovered ? Qt.alpha(Kirigami.Theme.textColor, win.darkTheme ? 0.09 : 0.075)
+                                                                       : akzent ? Qt.alpha(Kirigami.Theme.highlightColor, 0.10)
+                                                                       : Qt.alpha(Kirigami.Theme.textColor, win.darkTheme ? 0.055 : 0.045)
+                                                                border.width: 1
+                                                                border.color: gewaehlt ? Qt.alpha(Kirigami.Theme.highlightColor, 0.55)
+                                                                              : akzent ? Qt.alpha(Kirigami.Theme.highlightColor, 0.28) : win.hairline
+                                                                Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
+                                                                onGewaehltChanged: if (gewaehlt) hwInhalt.zeigen(hwKachel)
+                                                                Accessible.role: Accessible.StaticText
+                                                                Accessible.name: (it.tl || it.k) + ": " + (it.d || it.v) + (unten !== "" ? ", " + unten : "")
+                                                                ColumnLayout {
+                                                                    id: hwKachelCol
+                                                                    anchors.left: parent.left
+                                                                    anchors.right: parent.right
+                                                                    anchors.top: parent.top
+                                                                    anchors.leftMargin: 10
+                                                                    anchors.rightMargin: 6
+                                                                    anchors.topMargin: 9
+                                                                    spacing: 1
+                                                                    QQC2.Label {
+                                                                        Layout.fillWidth: true
+                                                                        text: hwKachel.it.d || hwKachel.it.v
+                                                                        font.family: win.uiFont
+                                                                        font.pixelSize: win.px14
+                                                                        font.weight: Font.DemiBold
+                                                                        font.features: { "tnum": 1 }
+                                                                        color: hwKachel.akzent ? win.accentInk : Kirigami.Theme.textColor
+                                                                        // knapp zu lang (« amd-pstate-epp » in einer Viertel-Karte) : erst bis 12 px verkleinern, dann kürzen
+                                                                        fontSizeMode: Text.HorizontalFit
+                                                                        minimumPixelSize: win.px12
+                                                                        elide: Text.ElideRight
+                                                                    }
+                                                                    QQC2.Label {
+                                                                        Layout.fillWidth: true
+                                                                        text: hwKachel.it.tl || hwKachel.it.k
+                                                                        font.family: win.uiFont
+                                                                        font.pixelSize: win.px11
+                                                                        color: win.textSecondary
+                                                                        elide: Text.ElideRight
+                                                                    }
+                                                                    QQC2.Label {
+                                                                        visible: hwKachel.unten !== ""
+                                                                        Layout.fillWidth: true
+                                                                        text: hwKachel.unten
+                                                                        font.family: win.uiFont
+                                                                        font.pixelSize: win.px11
+                                                                        font.features: { "tnum": 1 }
+                                                                        color: win.textTertiary
+                                                                        wrapMode: Text.Wrap
+                                                                        maximumLineCount: 2
+                                                                        elide: Text.ElideRight
+                                                                    }
+                                                                }
+                                                                HoverHandler { id: hwKachelHover; cursorShape: Qt.PointingHandCursor }
+                                                                TapHandler {
+                                                                    onTapped: {
+                                                                        hwWin.cur = hwKachel.flat
+                                                                        hwWin.kopieren(hwKachel.it)
+                                                                    }
+                                                                }
+                                                                QQC2.ToolTip.visible: hwKachelHover.hovered
+                                                                QQC2.ToolTip.delay: 900
+                                                                QQC2.ToolTip.text: hwKachel.it.k + ": " + hwKachel.it.v + "\\n" + win.trad("Click to copy")
+                                                            }
+                                                        }
+                                                    }
+                                                    GridLayout {   // Bildschirme : Symbol, Auflösung groß, « Bevorzugt », Name und Diagonale, Anschluss/Hz/Skalierung als Pillen
+                                                        visible: hwKarte.rollen.mon.length > 0
+                                                        Layout.fillWidth: true
+                                                        Layout.leftMargin: 8
+                                                        Layout.rightMargin: 8
+                                                        Layout.bottomMargin: 4
+                                                        columns: Math.max(1, Math.min(hwKarte.rollen.mon.length, Math.floor((hwKarte.width - 40 + 8) / Math.round(348 * win.fontGrow))))
+                                                        columnSpacing: 8
+                                                        rowSpacing: 8
+                                                        Repeater {
+                                                            model: hwKarte.rollen.mon.length
+                                                            delegate: Rectangle {
+                                                                id: hwMon
+                                                                required property int index
+                                                                readonly property int idx: hwKarte.rollen.mon[index] ?? 0
+                                                                readonly property var it: hwKarte.modelData.items[idx] || ({ k: "", v: "" })
+                                                                readonly property var m: it.mon || ({})
+                                                                readonly property int flat: hwKarte.modelData.base + idx
+                                                                readonly property bool gewaehlt: hwInhalt.activeFocus && hwWin.cur === flat
+                                                                readonly property var pillen: {
+                                                                    const r = []
+                                                                    const alle = [m.port, m.hz, m.scale]
+                                                                    for (let i = 0; i < alle.length; i++)
+                                                                        if (alle[i])
+                                                                            r.push(alle[i])
+                                                                    return r
+                                                                }
+                                                                Layout.fillWidth: true
+                                                                Layout.preferredWidth: 1
+                                                                implicitHeight: hwMonRow.implicitHeight + 22
+                                                                radius: win.rCard
+                                                                color: gewaehlt ? win.selFill(true)
+                                                                       : hwMonHover.hovered ? Qt.alpha(Kirigami.Theme.textColor, win.darkTheme ? 0.09 : 0.075)
+                                                                       : Qt.alpha(Kirigami.Theme.textColor, win.darkTheme ? 0.055 : 0.045)
+                                                                border.width: 1
+                                                                border.color: gewaehlt ? Qt.alpha(Kirigami.Theme.highlightColor, 0.55) : win.hairline
+                                                                Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
+                                                                onGewaehltChanged: if (gewaehlt) hwInhalt.zeigen(hwMon)
+                                                                Accessible.role: Accessible.StaticText
+                                                                Accessible.name: it.k + ": " + it.v
+                                                                RowLayout {
+                                                                    id: hwMonRow
+                                                                    anchors.left: parent.left
+                                                                    anchors.right: parent.right
+                                                                    anchors.leftMargin: 12
+                                                                    anchors.rightMargin: 12
+                                                                    anchors.verticalCenter: parent.verticalCenter
+                                                                    spacing: 14
+                                                                    Kirigami.Icon {
+                                                                        source: "video-display"
+                                                                        Layout.preferredWidth: Math.round(40 * win.fontGrow)
+                                                                        Layout.preferredHeight: Math.round(40 * win.fontGrow)
+                                                                        Layout.alignment: Qt.AlignTop
+                                                                    }
+                                                                    ColumnLayout {
+                                                                        Layout.fillWidth: true
+                                                                        spacing: 3
+                                                                        RowLayout {
+                                                                            Layout.fillWidth: true
+                                                                            spacing: 8
+                                                                            QQC2.Label {
+                                                                                text: hwMon.m.res || hwMon.it.v
+                                                                                font.family: win.uiFont
+                                                                                font.pixelSize: Math.round(16 * win.fontGrow)
+                                                                                font.weight: Font.Bold
+                                                                                font.features: { "tnum": 1 }
+                                                                            }
+                                                                            GlassPill {
+                                                                                text: hwMon.m.pref === true ? win.trad("Preferred") : ""
+                                                                                akzent: true
+                                                                            }
+                                                                            Item { Layout.fillWidth: true }
+                                                                        }
+                                                                        QQC2.Label {
+                                                                            visible: text !== ""
+                                                                            Layout.fillWidth: true
+                                                                            text: hwMon.m.name && hwMon.m.inch ? hwMon.m.name + " · " + hwMon.m.inch : (hwMon.m.name || hwMon.m.inch || "")
+                                                                            font.family: win.uiFont
+                                                                            font.pixelSize: win.px12
+                                                                            color: win.textSecondary
+                                                                            elide: Text.ElideRight
+                                                                        }
+                                                                        Flow {
+                                                                            Layout.fillWidth: true
+                                                                            Layout.topMargin: 3
+                                                                            spacing: 6
+                                                                            Repeater {
+                                                                                model: hwMon.pillen
+                                                                                delegate: GlassPill {
+                                                                                    required property var modelData
+                                                                                    text: modelData
+                                                                                }
                                                                             }
                                                                         }
                                                                     }
                                                                 }
-                                                            }
-                                                            HoverHandler { id: hwMonHover; cursorShape: Qt.PointingHandCursor }
-                                                            TapHandler {
-                                                                onTapped: {
-                                                                    hwWin.cur = hwMon.flat
-                                                                    hwWin.kopieren(hwMon.it)
+                                                                HoverHandler { id: hwMonHover; cursorShape: Qt.PointingHandCursor }
+                                                                TapHandler {
+                                                                    onTapped: {
+                                                                        hwWin.cur = hwMon.flat
+                                                                        hwWin.kopieren(hwMon.it)
+                                                                    }
                                                                 }
+                                                                QQC2.ToolTip.visible: hwMonHover.hovered
+                                                                QQC2.ToolTip.delay: 900
+                                                                QQC2.ToolTip.text: hwMon.it.v + "\\n" + win.trad("Click to copy")
                                                             }
-                                                            QQC2.ToolTip.visible: hwMonHover.hovered
-                                                            QQC2.ToolTip.delay: 900
-                                                            QQC2.ToolTip.text: hwMon.it.v + "\\n" + win.trad("Click to copy")
                                                         }
                                                     }
-                                                }
-                                                GridLayout {   // Zeilen ; geteilte Karten (Hauptplatine) : Temperaturen links, Lüfter rechts
-                                                    id: hwKarteGrid
-                                                    readonly property bool geteilt: hwKarte.modelData.split === true && hwInhalt.zweiSpaltig
-                                                    // Hauptkarten : Details im 2-Spalten-Raster, sobald die Karte breit genug ist
-                                                    readonly property bool raster: hwKarte.held && !geteilt && hwKarte.width >= Math.round(440 * win.fontGrow)
-                                                    // Spaltenbreite aus der Kartenbreite (nicht aus dem Raster selbst : keine Bindungsschleife) ; Schlüssel
-                                                    // höchstens 42 %, und ein Wert, der in der halben Spalte nicht Platz hat, bekommt beide Spalten
-                                                    readonly property real spalteW: (hwKarte.width - 24 - columnSpacing) / 2
-                                                    readonly property int rasterKey: Math.min(Math.round(spalteW * 0.42), Math.round(200 * win.fontGrow))
-                                                    readonly property int zeichen: Math.max(12, Math.floor((spalteW - rasterKey - 28) / (7.2 * win.fontGrow)))
-                                                    readonly property var pos: raster ? hwWin.raster(hwKarte.modelData.items, zeichen) : []
-                                                    readonly property int links: zaehlen(0)
-                                                    readonly property int rechts: zaehlen(1)
-                                                    function zaehlen(c) {
-                                                        let n = 0
-                                                        const its = hwKarte.modelData.items
-                                                        for (let i = 0; i < its.length; i++)
-                                                            if ((its[i].col || 0) === c) n++
-                                                        return n
-                                                    }
-                                                    visible: hwKarte.rollen.zeilen > 0
-                                                    Layout.fillWidth: true
-                                                    columns: geteilt || raster ? 2 : 1
-                                                    columnSpacing: 16
-                                                    rowSpacing: 2
-                                                    Repeater {   // Spaltenköpfe der geteilten Karte
-                                                        model: hwKarteGrid.geteilt ? [win.trad("Temperatures"), win.trad("Fans")] : []
-                                                        delegate: QQC2.Label {
-                                                            required property var modelData
-                                                            required property int index
-                                                            Layout.row: 0
-                                                            Layout.column: index
-                                                            Layout.fillWidth: true
-                                                            Layout.preferredWidth: 1
-                                                            Layout.leftMargin: 8
-                                                            Layout.bottomMargin: 2
-                                                            text: modelData
-                                                            font: win.kvLabelFont
-                                                            color: win.textTertiary
-                                                            elide: Text.ElideRight
-                                                            Accessible.role: Accessible.Heading
+                                                    GridLayout {   // Zeilen ; geteilte Karten (Hauptplatine) : Temperaturen links, Lüfter rechts
+                                                        id: hwKarteGrid
+                                                        readonly property bool geteilt: hwKarte.modelData.split === true && hwInhalt.zweiSpaltig
+                                                        // Hauptkarten : Details im 2-Spalten-Raster, sobald die Karte breit genug ist
+                                                        readonly property bool raster: hwKarte.held && !geteilt && hwKarte.width >= Math.round(440 * win.fontGrow)
+                                                        // Spaltenbreite aus der Kartenbreite (nicht aus dem Raster selbst : keine Bindungsschleife) ; Schlüssel
+                                                        // höchstens 42 %, und ein Wert, der in der halben Spalte nicht Platz hat, bekommt beide Spalten
+                                                        readonly property real spalteW: (hwKarte.width - 24 - columnSpacing) / 2
+                                                        readonly property int rasterKey: Math.min(Math.round(spalteW * 0.42), Math.round(200 * win.fontGrow))
+                                                        readonly property int zeichen: Math.max(12, Math.floor((spalteW - rasterKey - 28) / (7.2 * win.fontGrow)))
+                                                        readonly property var pos: raster ? hwWin.raster(hwKarte.modelData.items, zeichen) : []
+                                                        readonly property int links: zaehlen(0)
+                                                        readonly property int rechts: zaehlen(1)
+                                                        function zaehlen(c) {
+                                                            let n = 0
+                                                            const its = hwKarte.modelData.items
+                                                            for (let i = 0; i < its.length; i++)
+                                                                if ((its[i].col || 0) === c) n++
+                                                            return n
                                                         }
-                                                    }
-                                                Repeater {
-                                                    model: hwKarte.modelData.items.length
-                                                    delegate: Rectangle {   // Zeile : Klick (oder Eingabe) kopiert den Wert
-                                                        id: hwZeile
-                                                        required property int index
-                                                        readonly property var modelData: hwKarte.modelData.items[index] || ({ k: "", v: "" })
-                                                        readonly property int flat: hwKarte.modelData.base + index
-                                                        readonly property bool gewaehlt: hwInhalt.activeFocus && hwWin.cur === flat
-                                                        readonly property var zellen: modelData.cells || []
-                                                        readonly property int spalte: modelData.col || 0
-                                                        // geteilt : halbe Spalte (auch die Zeile darunter, damit ihr Wert mit der linken Spalte fluchtet)
-                                                        readonly property int schluesselW: hwKarteGrid.raster ? hwKarteGrid.rasterKey
-                                                                                           : hwKarteGrid.geteilt ? Math.min(Math.round((hwKarteGrid.width - hwKarteGrid.columnSpacing) / 4), Math.round(220 * win.fontGrow))
-                                                                                           : Math.min(Math.round(hwKarte.width * 0.38), Math.round(280 * win.fontGrow))
-                                                        // geteilt : Zeile 0 sind die Köpfe ; die Zeile über beide Spalten (Lüfterregelung) folgt unten
-                                                        readonly property var zelle: hwKarteGrid.pos[index] || [0, 0, 1]
-                                                        visible: (modelData.role || "") === ""   // Kopf, Kacheln und Bildschirme stehen oben
-                                                        Layout.row: hwKarteGrid.raster ? zelle[0] : !hwKarteGrid.geteilt ? index
-                                                                    : spalte === 0 ? 1 + index
-                                                                    : spalte === 1 ? 1 + index - hwKarteGrid.links
-                                                                    : 1 + Math.max(hwKarteGrid.links, hwKarteGrid.rechts) + index - hwKarteGrid.links - hwKarteGrid.rechts
-                                                        Layout.column: hwKarteGrid.raster ? zelle[1] : hwKarteGrid.geteilt && spalte === 1 ? 1 : 0
-                                                        Layout.columnSpan: hwKarteGrid.raster ? zelle[2] : hwKarteGrid.geteilt && spalte === 2 ? 2 : 1
-                                                        Layout.topMargin: hwKarteGrid.geteilt && spalte === 2 ? 8 : 0
-                                                        Layout.preferredWidth: 1   // beide Spalten gleich breit
-                                                        Layout.alignment: Qt.AlignTop
+                                                        visible: hwKarte.rollen.zeilen > 0
                                                         Layout.fillWidth: true
-                                                        implicitHeight: Math.max(Math.round(26 * win.fontGrow), hwZeileRow.implicitHeight + 8)
-                                                        radius: win.rCard
-                                                        color: gewaehlt ? win.selFill(true) : (hwZeileHover.hovered ? win.hoverFill : "transparent")
-                                                        Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-                                                        onGewaehltChanged: if (gewaehlt) hwInhalt.zeigen(hwZeile)
-                                                        Accessible.role: Accessible.StaticText
-                                                        Accessible.name: (modelData.k !== "" ? modelData.k + ": " : "") + modelData.v + (modelData.sub ? ", " + modelData.sub : "")
-                                                        RowLayout {
-                                                            id: hwZeileRow
-                                                            anchors.left: parent.left
-                                                            anchors.right: parent.right
-                                                            anchors.leftMargin: 8
-                                                            anchors.rightMargin: 8
-                                                            anchors.verticalCenter: parent.verticalCenter
-                                                            spacing: 12
-                                                            QQC2.Label {
-                                                                visible: hwZeile.modelData.k !== ""
-                                                                // Schlüsselspalte : 38 % der Karte, in breiten Karten höchstens 280 px (sonst rücken Schlüssel und Wert auseinander)
-                                                                Layout.preferredWidth: hwKarte.tabelle ? -1 : hwZeile.schluesselW
-                                                                Layout.maximumWidth: hwKarte.tabelle ? 100000 : hwZeile.schluesselW
-                                                                Layout.fillWidth: hwKarte.tabelle
-                                                                Layout.alignment: Qt.AlignTop
-                                                                text: hwZeile.modelData.k
-                                                                font: win.kvLabelFont
-                                                                color: win.textSecondary
-                                                                wrapMode: Text.Wrap
-                                                            }
-                                                            ColumnLayout {   // Wert (oder bei Tabellen : nichts, die Zellen folgen)
-                                                                visible: hwZeile.zellen.length === 0
+                                                        columns: geteilt || raster ? 2 : 1
+                                                        columnSpacing: 16
+                                                        rowSpacing: 2
+                                                        Repeater {   // Spaltenköpfe der geteilten Karte
+                                                            model: hwKarteGrid.geteilt ? [win.trad("Temperatures"), win.trad("Fans")] : []
+                                                            delegate: QQC2.Label {
+                                                                required property var modelData
+                                                                required property int index
+                                                                Layout.row: 0
+                                                                Layout.column: index
                                                                 Layout.fillWidth: true
-                                                                spacing: 0
+                                                                Layout.preferredWidth: 1
+                                                                Layout.leftMargin: 8
+                                                                Layout.bottomMargin: 2
+                                                                text: modelData
+                                                                font: win.kvLabelFont
+                                                                color: win.textTertiary
+                                                                elide: Text.ElideRight
+                                                                Accessible.role: Accessible.Heading
+                                                            }
+                                                        }
+                                                    Repeater {
+                                                        model: hwKarte.modelData.items.length
+                                                        delegate: Rectangle {   // Zeile : Klick (oder Eingabe) kopiert den Wert
+                                                            id: hwZeile
+                                                            required property int index
+                                                            readonly property var modelData: hwKarte.modelData.items[index] || ({ k: "", v: "" })
+                                                            readonly property int flat: hwKarte.modelData.base + index
+                                                            readonly property bool gewaehlt: hwInhalt.activeFocus && hwWin.cur === flat
+                                                            readonly property var zellen: modelData.cells || []
+                                                            readonly property int spalte: modelData.col || 0
+                                                            // geteilt : halbe Spalte (auch die Zeile darunter, damit ihr Wert mit der linken Spalte fluchtet)
+                                                            readonly property int schluesselW: hwKarteGrid.raster ? hwKarteGrid.rasterKey
+                                                                                               : hwKarteGrid.geteilt ? Math.min(Math.round((hwKarteGrid.width - hwKarteGrid.columnSpacing) / 4), Math.round(220 * win.fontGrow))
+                                                                                               : Math.min(Math.round(hwKarte.width * 0.38), Math.round(280 * win.fontGrow))
+                                                            // geteilt : Zeile 0 sind die Köpfe ; die Zeile über beide Spalten (Lüfterregelung) folgt unten
+                                                            readonly property var zelle: hwKarteGrid.pos[index] || [0, 0, 1]
+                                                            visible: (modelData.role || "") === ""   // Kopf, Kacheln und Bildschirme stehen oben
+                                                            Layout.row: hwKarteGrid.raster ? zelle[0] : !hwKarteGrid.geteilt ? index
+                                                                        : spalte === 0 ? 1 + index
+                                                                        : spalte === 1 ? 1 + index - hwKarteGrid.links
+                                                                        : 1 + Math.max(hwKarteGrid.links, hwKarteGrid.rechts) + index - hwKarteGrid.links - hwKarteGrid.rechts
+                                                            Layout.column: hwKarteGrid.raster ? zelle[1] : hwKarteGrid.geteilt && spalte === 1 ? 1 : 0
+                                                            Layout.columnSpan: hwKarteGrid.raster ? zelle[2] : hwKarteGrid.geteilt && spalte === 2 ? 2 : 1
+                                                            Layout.topMargin: hwKarteGrid.geteilt && spalte === 2 ? 8 : 0
+                                                            Layout.preferredWidth: 1   // beide Spalten gleich breit
+                                                            Layout.alignment: Qt.AlignTop
+                                                            Layout.fillWidth: true
+                                                            implicitHeight: Math.max(Math.round(26 * win.fontGrow), hwZeileRow.implicitHeight + 8)
+                                                            radius: win.rCard
+                                                            color: gewaehlt ? win.selFill(true) : (hwZeileHover.hovered ? win.hoverFill : "transparent")
+                                                            Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
+                                                            onGewaehltChanged: if (gewaehlt) hwInhalt.zeigen(hwZeile)
+                                                            Accessible.role: Accessible.StaticText
+                                                            Accessible.name: (modelData.k !== "" ? modelData.k + ": " : "") + modelData.v + (modelData.sub ? ", " + modelData.sub : "")
+                                                            RowLayout {
+                                                                id: hwZeileRow
+                                                                anchors.left: parent.left
+                                                                anchors.right: parent.right
+                                                                anchors.leftMargin: 8
+                                                                anchors.rightMargin: 8
+                                                                anchors.verticalCenter: parent.verticalCenter
+                                                                spacing: 12
                                                                 QQC2.Label {
-                                                                    Layout.fillWidth: true
-                                                                    text: hwZeile.modelData.d || hwZeile.modelData.v   // gekürzt ; vollständig im Tooltip und beim Kopieren
-                                                                    font.family: win.uiFont
-                                                                    font.pixelSize: win.px13
-                                                                    font.weight: hwZeile.modelData.k === "" && hwZeile.index === 0 ? Font.DemiBold : Font.Normal
-                                                                    font.features: { "tnum": 1 }
+                                                                    visible: hwZeile.modelData.k !== ""
+                                                                    // Schlüsselspalte : 38 % der Karte, in breiten Karten höchstens 280 px (sonst rücken Schlüssel und Wert auseinander)
+                                                                    Layout.preferredWidth: hwKarte.tabelle ? -1 : hwZeile.schluesselW
+                                                                    Layout.maximumWidth: hwKarte.tabelle ? 100000 : hwZeile.schluesselW
+                                                                    Layout.fillWidth: hwKarte.tabelle
+                                                                    Layout.alignment: Qt.AlignTop
+                                                                    text: hwZeile.modelData.k
+                                                                    font: win.kvLabelFont
+                                                                    color: win.textSecondary
                                                                     wrapMode: Text.Wrap
                                                                 }
-                                                                QQC2.Label {
+                                                                ColumnLayout {   // Wert (oder bei Tabellen : nichts, die Zellen folgen)
+                                                                    visible: hwZeile.zellen.length === 0
                                                                     Layout.fillWidth: true
-                                                                    visible: (hwZeile.modelData.sub || "") !== ""
-                                                                    text: hwZeile.modelData.sub || ""
-                                                                    font.family: win.uiFont
-                                                                    font.pixelSize: win.px11
-                                                                    font.features: { "tnum": 1 }
-                                                                    color: win.textSecondary
+                                                                    spacing: 0
+                                                                    QQC2.Label {
+                                                                        Layout.fillWidth: true
+                                                                        text: hwZeile.modelData.d || hwZeile.modelData.v   // gekürzt ; vollständig im Tooltip und beim Kopieren
+                                                                        font.family: win.uiFont
+                                                                        font.pixelSize: win.px13
+                                                                        font.weight: hwZeile.modelData.k === "" && hwZeile.index === 0 ? Font.DemiBold : Font.Normal
+                                                                        font.features: { "tnum": 1 }
+                                                                        wrapMode: Text.Wrap
+                                                                    }
+                                                                    QQC2.Label {
+                                                                        Layout.fillWidth: true
+                                                                        visible: (hwZeile.modelData.sub || "") !== ""
+                                                                        text: hwZeile.modelData.sub || ""
+                                                                        font.family: win.uiFont
+                                                                        font.pixelSize: win.px11
+                                                                        font.features: { "tnum": 1 }
+                                                                        color: win.textSecondary
+                                                                    }
+                                                                }
+                                                                Repeater {   // Tabellenzellen : rechtsbündig, Tabellenziffern, gleich breit wie der Kopf
+                                                                    model: hwZeile.zellen
+                                                                    delegate: QQC2.Label {
+                                                                        required property var modelData
+                                                                        required property int index
+                                                                        Layout.preferredWidth: Math.round(110 * win.fontGrow)
+                                                                        horizontalAlignment: Text.AlignRight
+                                                                        text: modelData
+                                                                        font.family: win.uiFont
+                                                                        font.pixelSize: win.px13
+                                                                        font.weight: index === 2 ? Font.DemiBold : Font.Normal
+                                                                        font.features: { "tnum": 1 }
+                                                                    }
                                                                 }
                                                             }
-                                                            Repeater {   // Tabellenzellen : rechtsbündig, Tabellenziffern, gleich breit wie der Kopf
-                                                                model: hwZeile.zellen
-                                                                delegate: QQC2.Label {
-                                                                    required property var modelData
-                                                                    required property int index
-                                                                    Layout.preferredWidth: Math.round(110 * win.fontGrow)
-                                                                    horizontalAlignment: Text.AlignRight
-                                                                    text: modelData
-                                                                    font.family: win.uiFont
-                                                                    font.pixelSize: win.px13
-                                                                    font.weight: index === 2 ? Font.DemiBold : Font.Normal
-                                                                    font.features: { "tnum": 1 }
+                                                            HoverHandler { id: hwZeileHover; cursorShape: Qt.PointingHandCursor }
+                                                            TapHandler {
+                                                                onTapped: {
+                                                                    hwWin.cur = hwZeile.flat
+                                                                    hwWin.kopieren(hwZeile.modelData)
                                                                 }
                                                             }
+                                                            QQC2.ToolTip.visible: hwZeileHover.hovered
+                                                            QQC2.ToolTip.delay: 900
+                                                            QQC2.ToolTip.text: (hwZeile.modelData.d ? hwZeile.modelData.v + "\\n" : "") + win.trad("Click to copy")
                                                         }
-                                                        HoverHandler { id: hwZeileHover; cursorShape: Qt.PointingHandCursor }
-                                                        TapHandler {
-                                                            onTapped: {
-                                                                hwWin.cur = hwZeile.flat
-                                                                hwWin.kopieren(hwZeile.modelData)
-                                                            }
-                                                        }
-                                                        QQC2.ToolTip.visible: hwZeileHover.hovered
-                                                        QQC2.ToolTip.delay: 900
-                                                        QQC2.ToolTip.text: (hwZeile.modelData.d ? hwZeile.modelData.v + "\\n" : "") + win.trad("Click to copy")
                                                     }
-                                                }
+                                                    }
                                                 }
                                             }
                                         }
@@ -9874,77 +10020,77 @@ QQC2.ApplicationWindow {
                                 }
                             }
                         }
+                        FocusRing { shown: hwInhalt.activeFocus && hwWin.cur < 0; innerRadius: 0; anchors.margins: 2 }
                     }
-                    FocusRing { shown: hwInhalt.activeFocus && hwWin.cur < 0; innerRadius: 0; anchors.margins: 2 }
                 }
-            }
 
-            Hairline { Layout.preferredHeight: win.sectionLineW }
-            // Fußzeile
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 56
-                Layout.leftMargin: 16
-                Layout.rightMargin: 16
-                spacing: 8
-                QQC2.Button {   // Speicherbänke brauchen Root : nur auf Wunsch, mit Rückfrage von Plasma
-                    visible: (hwWin.aktTab.id === "cpu" || hwWin.aktTab.id === "ram") && hwWin.report.needsRoot === true
-                    icon.name: "dialog-password"
-                    text: win.trad("Read slot details (administrator)")
-                    // schmales Fenster (ab 820 px) : nur das Symbol, sonst ist die Fußzeile breiter als das Fenster (Deutsch, Polnisch …)
-                    display: hwWin.width < Math.round(1100 * win.fontGrow) ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
-                    Accessible.name: text
-                    onClicked: backend.readPrivileged()
-                    QQC2.ToolTip.visible: hovered && display === QQC2.AbstractButton.IconOnly
-                    QQC2.ToolTip.delay: 600
-                    QQC2.ToolTip.text: text
-                }
-                QQC2.Label {   // Rückmeldung nach dem Kopieren ; darf schrumpfen (unsichtbar nimmt sie sonst Platz weg)
+                Hairline { Layout.preferredHeight: win.sectionLineW }
+                // Fußzeile
+                RowLayout {
                     Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: "✓ " + win.trad("Copied to clipboard")
-                    color: win.sysGreen
-                    elide: Text.ElideRight
-                    opacity: hwWin.copied ? 1 : 0
-                    Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-                    Accessible.role: Accessible.StaticText
-                    Accessible.name: hwWin.copied ? text : ""
-                }
-                QQC2.Button {
-                    text: win.trad("Copy specs")
-                    icon.name: "edit-copy"
-                    enabled: hwWin.overview.length > 0
-                    onClicked: {
-                        backend.copySpecs()
-                        hwWin.copied = true
-                        hwCopiedTimer.restart()
+                    Layout.preferredHeight: 56
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    spacing: 8
+                    QQC2.Button {   // Speicherbänke brauchen Root : nur auf Wunsch, mit Rückfrage von Plasma
+                        visible: (hwWin.aktTab.id === "cpu" || hwWin.aktTab.id === "ram") && hwWin.report.needsRoot === true
+                        icon.name: "dialog-password"
+                        text: win.trad("Read slot details (administrator)")
+                        // schmales Fenster (ab 820 px) : nur das Symbol, sonst ist die Fußzeile breiter als das Fenster (Deutsch, Polnisch …)
+                        display: hwWin.width < Math.round(1100 * win.fontGrow) ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
+                        Accessible.name: text
+                        onClicked: backend.readPrivileged()
+                        QQC2.ToolTip.visible: hovered && display === QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.delay: 600
+                        QQC2.ToolTip.text: text
                     }
-                }
-                QQC2.Button {
-                    text: win.trad("Export full report…")
-                    icon.name: "document-export"
-                    enabled: hwWin.reportReady
-                    onClicked: hwExportMenuL.openMenu()
-                    LazyMenu {
-                        id: hwExportMenuL
-                        sourceComponent: QQC2.Menu {
-                            QQC2.MenuItem {
-                                text: win.trad("Text report") + " (.txt)"
-                                icon.name: "text-plain"
-                                onTriggered: hwWin.startExport("txt")
-                            }
-                            QQC2.MenuItem {
-                                text: win.trad("JSON report") + " (.json)"
-                                icon.name: "application-json"
-                                onTriggered: hwWin.startExport("json")
+                    QQC2.Label {   // Rückmeldung nach dem Kopieren ; darf schrumpfen (unsichtbar nimmt sie sonst Platz weg)
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: "✓ " + win.trad("Copied to clipboard")
+                        color: win.sysGreen
+                        elide: Text.ElideRight
+                        opacity: hwWin.copied ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: hwWin.copied ? text : ""
+                    }
+                    QQC2.Button {
+                        text: win.trad("Copy specs")
+                        icon.name: "edit-copy"
+                        enabled: hwWin.overview.length > 0
+                        onClicked: {
+                            backend.copySpecs()
+                            hwWin.copied = true
+                            hwCopiedTimer.restart()
+                        }
+                    }
+                    QQC2.Button {
+                        text: win.trad("Export full report…")
+                        icon.name: "document-export"
+                        enabled: hwWin.reportReady
+                        onClicked: hwExportMenuL.openMenu()
+                        LazyMenu {
+                            id: hwExportMenuL
+                            sourceComponent: QQC2.Menu {
+                                QQC2.MenuItem {
+                                    text: win.trad("Text report") + " (.txt)"
+                                    icon.name: "text-plain"
+                                    onTriggered: hwWin.startExport("txt")
+                                }
+                                QQC2.MenuItem {
+                                    text: win.trad("JSON report") + " (.json)"
+                                    icon.name: "application-json"
+                                    onTriggered: hwWin.startExport("json")
+                                }
                             }
                         }
                     }
-                }
-                QQC2.Button {
-                    text: win.trad("Close")
-                    icon.name: "window-close"
-                    onClicked: hwWin.close()
+                    QQC2.Button {
+                        text: win.trad("Close")
+                        icon.name: "window-close"
+                        onClicked: hwWin.close()
+                    }
                 }
             }
         }
@@ -9976,422 +10122,433 @@ QQC2.ApplicationWindow {
     }
 
     // aProposDialog : fenêtre « À propos de DriveDeck »
-    QQC2.Dialog {
-        id: aboutDialog
-        modal: true
-        anchors.centerIn: QQC2.Overlay.overlay
-        title: win.trad("About DriveDeck")
-        width: 460
-        standardButtons: QQC2.Dialog.Close
+    Loader {   // Über DriveDeck : entsteht erst beim ersten Öffnen (schnellerer Start), bleibt danach erhalten
+        id: aboutDialogLoader
+        active: false
+        sourceComponent: QQC2.Dialog {
+            id: aboutDialog
+            modal: true
+            anchors.centerIn: QQC2.Overlay.overlay
+            title: win.trad("About DriveDeck")
+            width: 460
+            standardButtons: QQC2.Dialog.Close
 
-        contentItem: ColumnLayout {
-            spacing: Kirigami.Units.largeSpacing
+            contentItem: ColumnLayout {
+                spacing: Kirigami.Units.largeSpacing
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Kirigami.Units.largeSpacing * 2
-                Image {
-                    visible: aboutInfo.icon !== ""
-                    source: aboutInfo.icon
-                    Layout.preferredWidth: 56
-                    Layout.preferredHeight: 56
-                    sourceSize.width: 112
-                    sourceSize.height: 112
-                    fillMode: Image.PreserveAspectFit
-                    smooth: true
-                    mipmap: true
-                }
-                ColumnLayout {
+                RowLayout {
                     Layout.fillWidth: true
-                    spacing: 2
-                    QQC2.Label {
-                        text: "DriveDeck"
-                        font.pointSize: Kirigami.Theme.defaultFont.pointSize * 2
-                        font.bold: true
+                    spacing: Kirigami.Units.largeSpacing * 2
+                    Image {
+                        visible: aboutInfo.icon !== ""
+                        source: aboutInfo.icon
+                        Layout.preferredWidth: 56
+                        Layout.preferredHeight: 56
+                        sourceSize.width: 112
+                        sourceSize.height: 112
+                        fillMode: Image.PreserveAspectFit
+                        smooth: true
+                        mipmap: true
                     }
-                    QQC2.Label {
-                        text: win.trad("Version {version} · Plasma version").replace("{version}", aboutInfo.version)
-                        opacity: 0.75
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        QQC2.Label {
+                            text: "DriveDeck"
+                            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 2
+                            font.bold: true
+                        }
+                        QQC2.Label {
+                            text: win.trad("Version {version} · Plasma version").replace("{version}", aboutInfo.version)
+                            opacity: 0.75
+                        }
                     }
                 }
-            }
 
-            Kirigami.Separator { Layout.fillWidth: true }
+                Kirigami.Separator { Layout.fillWidth: true }
 
-            QQC2.Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: win.trad("A community fork of Fenestra “This PC” by naykkalak: your folders, drives, network locations, printers and devices in one window for KDE Plasma.")
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: win.trad("Author: {author}").replace("{author}", aboutInfo.auteur)
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                visible: aboutInfo.licence !== ""
-                text: win.trad("License: {license}").replace("{license}", aboutInfo.licence)
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                opacity: 0.75
-                text: win.trad("This software is neither affiliated with nor endorsed by Microsoft Corporation. Windows is a trademark of Microsoft Corporation.")
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                opacity: 0.75
-                text: win.trad("Command bar icons: Fluent UI System Icons, © Microsoft Corporation, MIT license.")
-            }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: win.trad("A community fork of Fenestra “This PC” by naykkalak: your folders, drives, network locations, printers and devices in one window for KDE Plasma.")
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: win.trad("Author: {author}").replace("{author}", aboutInfo.auteur)
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    visible: aboutInfo.licence !== ""
+                    text: win.trad("License: {license}").replace("{license}", aboutInfo.licence)
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    opacity: 0.75
+                    text: win.trad("This software is neither affiliated with nor endorsed by Microsoft Corporation. Windows is a trademark of Microsoft Corporation.")
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    opacity: 0.75
+                    text: win.trad("Command bar icons: Fluent UI System Icons, © Microsoft Corporation, MIT license.")
+                }
 
-            Kirigami.Separator { Layout.fillWidth: true }
+                Kirigami.Separator { Layout.fillWidth: true }
 
-            QQC2.Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                font: win.badgeFont
-                opacity: 0.75
-                text: "Qt " + aboutInfo.qt + " · PyQt6 " + aboutInfo.pyqt + " · Python " + aboutInfo.python
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    font: win.badgeFont
+                    opacity: 0.75
+                    text: "Qt " + aboutInfo.qt + " · PyQt6 " + aboutInfo.pyqt + " · Python " + aboutInfo.python
+                }
             }
         }
     }
 
     // ---- Einstellungen (Strg+, · Zahnrad in der Titelleiste · « … » der kompakten Leiste) : alle App-Einstellungen an einem Ort
     function openSettings(abschnitt) {
-        settingsDialog.fokus = abschnitt || ""
-        settingsDialog.open()
+        const dlg = lazy(settingsDialogLoader)
+        dlg.fokus = abschnitt || ""
+        dlg.open()
     }
-    QQC2.Dialog {
-        id: settingsDialog
-        objectName: "settingsDialog"
-        property string fokus: ""
-        modal: true
-        anchors.centerIn: QQC2.Overlay.overlay
-        width: Math.round(440 * win.fontGrow)
-        padding: 20
-        topPadding: 12
-        title: win.trad("Settings")
-        standardButtons: QQC2.Dialog.Close
-        closePolicy: QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutside
-        Kirigami.Theme.colorSet: Kirigami.Theme.Window
-        Kirigami.Theme.inherit: false
-        // Fläche wie die Seitenspalten : deckend (hinter einem Dialog gibt es keinen Blur, Durchscheinen störte das Lesen),
-        // Panel-Radius, eine Haarlinie statt Rahmen
-        background: Rectangle {
-            radius: win.rPanel
-            color: Kirigami.Theme.backgroundColor
-            border.width: 1
-            border.color: win.hairline
-        }
-        // eigene Kopfzeile : Titel bündig mit dem Inhalt (20 px), Schließen-Symbol rechts (Esc und « Close » gehen ebenso)
-        header: Item {
-            implicitHeight: Math.round(48 * win.fontGrow)
-            QQC2.Label {
-                x: 20
-                anchors.verticalCenter: parent.verticalCenter
-                text: settingsDialog.title
-                font.family: win.uiFont
-                font.weight: Font.DemiBold
-                font.pixelSize: win.px15
-                Accessible.role: Accessible.Heading
+    Loader {   // Einstellungen : entsteht erst beim ersten Öffnen (schnellerer Start), bleibt danach erhalten
+        id: settingsDialogLoader
+        active: false
+        // « as QQC2.Dialog », nicht Popup : der Plasma-Stil liefert Dialog und Popup als getrennte Typen (nur die Vorlage ist gemeinsam)
+        readonly property bool offen: item !== null && (item as QQC2.Dialog) !== null && (item as QQC2.Dialog).visible
+        sourceComponent: QQC2.Dialog {
+            id: settingsDialog
+            objectName: "settingsDialog"
+            property string fokus: ""
+            modal: true
+            anchors.centerIn: QQC2.Overlay.overlay
+            width: Math.round(440 * win.fontGrow)
+            padding: 20
+            topPadding: 12
+            title: win.trad("Settings")
+            standardButtons: QQC2.Dialog.Close
+            closePolicy: QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutside
+            Kirigami.Theme.colorSet: Kirigami.Theme.Window
+            Kirigami.Theme.inherit: false
+            // Fläche wie die Seitenspalten : deckend (hinter einem Dialog gibt es keinen Blur, Durchscheinen störte das Lesen),
+            // Panel-Radius, eine Haarlinie statt Rahmen
+            background: Rectangle {
+                radius: win.rPanel
+                color: Kirigami.Theme.backgroundColor
+                border.width: 1
+                border.color: win.hairline
             }
-            QQC2.ToolButton {
-                anchors.right: parent.right
-                anchors.rightMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                icon.name: "window-close"
-                display: QQC2.AbstractButton.IconOnly
-                text: win.trad("Close")
-                Accessible.name: win.trad("Close")
-                onClicked: settingsDialog.close()
-            }
-        }
-        onAboutToShow: setName.text = win.customName
-        onOpened: (fokus === "threshold" ? setThreshold : setName).forceActiveFocus(Qt.TabFocusReason)
-        onClosed: if (setName.text !== win.customName) backend.setCustomName(setName.text)   // Name auch ohne Eingabetaste übernehmen
-
-        contentItem: ColumnLayout {
-            spacing: 8
-
-            // 1 · Darstellung
-            SectionLabel { text: win.trad("Appearance") }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
+            // eigene Kopfzeile : Titel bündig mit dem Inhalt (20 px), Schließen-Symbol rechts (Esc und « Close » gehen ebenso)
+            header: Item {
+                implicitHeight: Math.round(48 * win.fontGrow)
                 QQC2.Label {
-                    text: win.trad("Application name:")
+                    x: 20
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: settingsDialog.title
+                    font.family: win.uiFont
+                    font.weight: Font.DemiBold
+                    font.pixelSize: win.px15
+                    Accessible.role: Accessible.Heading
+                }
+                QQC2.ToolButton {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    icon.name: "window-close"
+                    display: QQC2.AbstractButton.IconOnly
+                    text: win.trad("Close")
+                    Accessible.name: win.trad("Close")
+                    onClicked: settingsDialog.close()
+                }
+            }
+            onAboutToShow: setName.text = win.customName
+            onOpened: (fokus === "threshold" ? setThreshold : setName).forceActiveFocus(Qt.TabFocusReason)
+            onClosed: if (setName.text !== win.customName) backend.setCustomName(setName.text)   // Name auch ohne Eingabetaste übernehmen
+
+            contentItem: ColumnLayout {
+                spacing: 8
+
+                // 1 · Darstellung
+                SectionLabel { text: win.trad("Appearance") }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    QQC2.Label {
+                        text: win.trad("Application name:")
+                        color: win.textSecondary
+                    }
+                    QQC2.TextField {
+                        id: setName
+                        objectName: "setName"
+                        Layout.fillWidth: true
+                        maximumLength: 40
+                        placeholderText: win.trad("This PC")
+                        Accessible.name: win.trad("Application name:")
+                        onEditingFinished: if (text !== win.customName) backend.setCustomName(text)
+                    }
+                    QQC2.Button {
+                        text: win.trad("Reset")
+                        enabled: win.customName !== "" || setName.text !== ""
+                        onClicked: { setName.text = ""; backend.setCustomName("") }
+                    }
+                }
+                QQC2.Switch {
+                    Layout.fillWidth: true
+                    text: win.trad("Always use the compact toolbar")
+                    checked: backend.compactToolbar
+                    onToggled: { backend.setCompactToolbar(checked); checked = Qt.binding(function() { return backend.compactToolbar }) }
+                }
+                QQC2.Switch {   // Issue #4 : farbige oder einfarbige (symbolische) Symbole in Ribbon und kompakter Leiste
+                    objectName: "setMonoIcons"
+                    Layout.fillWidth: true
+                    text: win.trad("Monochrome toolbar icons")
+                    checked: backend.monoToolbarIcons
+                    onToggled: { backend.setMonoToolbarIcons(checked); checked = Qt.binding(function() { return backend.monoToolbarIcons }) }
+                }
+                QQC2.Label {   // Issue #5 : Fensterknöpfe und Fensterrahmen
+                    Layout.topMargin: 4
+                    text: win.trad("Window")
                     color: win.textSecondary
                 }
-                QQC2.TextField {
-                    id: setName
-                    objectName: "setName"
+                RowLayout {
                     Layout.fillWidth: true
-                    maximumLength: 40
-                    placeholderText: win.trad("This PC")
-                    Accessible.name: win.trad("Application name:")
-                    onEditingFinished: if (text !== win.customName) backend.setCustomName(text)
-                }
-                QQC2.Button {
-                    text: win.trad("Reset")
-                    enabled: win.customName !== "" || setName.text !== ""
-                    onClicked: { setName.text = ""; backend.setCustomName("") }
-                }
-            }
-            QQC2.Switch {
-                Layout.fillWidth: true
-                text: win.trad("Always use the compact toolbar")
-                checked: backend.compactToolbar
-                onToggled: { backend.setCompactToolbar(checked); checked = Qt.binding(function() { return backend.compactToolbar }) }
-            }
-            QQC2.Switch {   // Issue #4 : farbige oder einfarbige (symbolische) Symbole in Ribbon und kompakter Leiste
-                objectName: "setMonoIcons"
-                Layout.fillWidth: true
-                text: win.trad("Monochrome toolbar icons")
-                checked: backend.monoToolbarIcons
-                onToggled: { backend.setMonoToolbarIcons(checked); checked = Qt.binding(function() { return backend.monoToolbarIcons }) }
-            }
-            QQC2.Label {   // Issue #5 : Fensterknöpfe und Fensterrahmen
-                Layout.topMargin: 4
-                text: win.trad("Window")
-                color: win.textSecondary
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                QQC2.Label {
-                    text: win.trad("Window buttons:")
-                    opacity: setWinButtons.enabled ? 1 : 0.5
-                }
-                QQC2.ComboBox {
-                    id: setWinButtons
-                    objectName: "setWinButtons"
-                    Layout.fillWidth: true
-                    enabled: !win.sysDeko   // mit dem Systemrahmen zeichnet KWin die Knöpfe
-                    model: [win.trad("Traffic lights"), win.trad("Plasma style")]
-                    currentIndex: backend.windowButtons === "plasma" ? 1 : 0
-                    onActivated: {
-                        backend.setWindowButtons(currentIndex === 1 ? "plasma" : "traffic")
-                        currentIndex = Qt.binding(function() { return backend.windowButtons === "plasma" ? 1 : 0 })
+                    spacing: 8
+                    QQC2.Label {
+                        text: win.trad("Window buttons:")
+                        opacity: setWinButtons.enabled ? 1 : 0.5
                     }
-                    Accessible.name: win.trad("Window buttons:")
+                    QQC2.ComboBox {
+                        id: setWinButtons
+                        objectName: "setWinButtons"
+                        Layout.fillWidth: true
+                        enabled: !win.sysDeko   // mit dem Systemrahmen zeichnet KWin die Knöpfe
+                        model: [win.trad("Traffic lights"), win.trad("Plasma style")]
+                        currentIndex: backend.windowButtons === "plasma" ? 1 : 0
+                        onActivated: {
+                            backend.setWindowButtons(currentIndex === 1 ? "plasma" : "traffic")
+                            currentIndex = Qt.binding(function() { return backend.windowButtons === "plasma" ? 1 : 0 })
+                        }
+                        Accessible.name: win.trad("Window buttons:")
+                    }
                 }
-            }
-            QQC2.Switch {
-                id: setSystemFrame
-                objectName: "setSystemFrame"
-                Layout.fillWidth: true
-                text: win.trad("Use the system window frame (KWin)")
-                checked: backend.systemDecoration
-                onToggled: { backend.setSystemDecoration(checked); checked = Qt.binding(function() { return backend.systemDecoration }) }
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                font: win.kvLabelFont
-                color: win.textSecondary
-                text: win.trad("Title bar, border, shadow and window buttons then come from your window decoration theme.")
-            }
-            RowLayout {   // Rahmen gewechselt, aber noch nicht wirksam : Hinweis und Neustart
-                Layout.fillWidth: true
-                visible: backend.systemDecoration !== win.sysDeko
-                spacing: 8
+                QQC2.Switch {
+                    id: setSystemFrame
+                    objectName: "setSystemFrame"
+                    Layout.fillWidth: true
+                    text: win.trad("Use the system window frame (KWin)")
+                    checked: backend.systemDecoration
+                    onToggled: { backend.setSystemDecoration(checked); checked = Qt.binding(function() { return backend.systemDecoration }) }
+                }
                 QQC2.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: win.trad("Takes effect after a restart.")
+                    font: win.kvLabelFont
                     color: win.textSecondary
+                    text: win.trad("Title bar, border, shadow and window buttons then come from your window decoration theme.")
                 }
-                QQC2.Button {
-                    objectName: "setRestart"
-                    text: win.trad("Restart now")
-                    icon.name: "view-refresh"
-                    onClicked: {
-                        backend.requestRestart()
-                        settingsDialog.close()
-                        win.close()
-                    }
-                }
-            }
-            QQC2.Label {
-                Layout.topMargin: 4
-                text: win.trad("Live displays")
-                color: win.textSecondary
-            }
-            ColumnLayout {   // Issue #4 : Live-Anzeigen einzeln abschaltbar
-                Layout.fillWidth: true
-                spacing: 0
-                QQC2.CheckBox {
-                    objectName: "setTitleMonitor"
-                    text: win.trad("CPU, RAM and network in the title bar")
-                    checked: backend.titleMonitor
-                    onToggled: { backend.setTitleMonitor(checked); checked = Qt.binding(function() { return backend.titleMonitor }) }
-                    QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.delay: 600
-                    QQC2.ToolTip.text: win.trad("Shown while neither the inspector nor the toolbar panel shows the live values.")
-                }
-                QQC2.CheckBox {
-                    objectName: "setDriveTemp"
-                    text: win.trad("Drive temperature on the cards")
-                    checked: backend.driveTemp
-                    onToggled: { backend.setDriveTemp(checked); checked = Qt.binding(function() { return backend.driveTemp }) }
-                }
-                QQC2.CheckBox {
-                    objectName: "setDriveIo"
-                    text: win.trad("Drive activity (read/write) on the cards")
-                    checked: backend.driveIo
-                    onToggled: { backend.setDriveIo(checked); checked = Qt.binding(function() { return backend.driveIo }) }
-                }
-            }
-            QQC2.Label {
-                Layout.topMargin: 4
-                text: win.trad("Show")
-                color: win.textSecondary
-            }
-            GridLayout {
-                Layout.fillWidth: true
-                columns: 2
-                columnSpacing: 16
-                rowSpacing: 0
-                QQC2.CheckBox {
-                    text: win.sectName(win.trad("Folders ({n})"))
-                    checked: win.foldersShown
-                    onToggled: { win.foldersShown = checked; checked = Qt.binding(function() { return win.foldersShown }) }
-                }
-                QQC2.CheckBox {
-                    text: win.sectName(win.trad("Devices and drives ({n})"))
-                    checked: win.disksShown
-                    onToggled: { win.disksShown = checked; checked = Qt.binding(function() { return win.disksShown }) }
-                }
-                QQC2.CheckBox {
-                    text: win.sectName(win.trad("Printers and devices ({n})"))
-                    checked: win.printersShown
-                    onToggled: { win.printersShown = checked; checked = Qt.binding(function() { return win.printersShown }) }
-                }
-                QQC2.CheckBox {
-                    text: win.sectName(win.trad("Network locations ({n})"))
-                    checked: win.netShown
-                    onToggled: { win.netShown = checked; checked = Qt.binding(function() { return win.netShown }) }
-                }
-                QQC2.CheckBox {
-                    text: win.sectName(win.trad("Quick access ({n})"))
-                    checked: win.quickShown
-                    onToggled: { win.quickShown = checked; checked = Qt.binding(function() { return win.quickShown }) }
-                }
-            }
-
-            Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }
-
-            // 2 · Warnschwelle : Regler mit Tabellenziffern und Live-Vorschau von Balken und Warn-Pille
-            SectionLabel { text: win.trad("Warning threshold for free space") }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                QQC2.Slider {
-                    id: setThreshold
-                    objectName: "setThreshold"
+                RowLayout {   // Rahmen gewechselt, aber noch nicht wirksam : Hinweis und Neustart
                     Layout.fillWidth: true
-                    from: 1
-                    to: 50
-                    stepSize: 1
-                    snapMode: QQC2.Slider.SnapAlways
-                    value: (backend && backend.warnThreshold) ? backend.warnThreshold : 20
-                    onMoved: backend.setWarnThreshold(Math.round(value))
-                    Accessible.name: win.trad("Warning threshold for free space")
-                    Accessible.description: Math.round(value) + " %"
+                    visible: backend.systemDecoration !== win.sysDeko
+                    spacing: 8
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: win.trad("Takes effect after a restart.")
+                        color: win.textSecondary
+                    }
+                    QQC2.Button {
+                        objectName: "setRestart"
+                        text: win.trad("Restart now")
+                        icon.name: "view-refresh"
+                        onClicked: {
+                            backend.requestRestart()
+                            settingsDialog.close()
+                            win.close()
+                        }
+                    }
                 }
                 QQC2.Label {
-                    Layout.preferredWidth: Math.round(40 * win.fontGrow)
-                    horizontalAlignment: Text.AlignRight
-                    font: win.infoFontT
-                    text: Math.round(setThreshold.value) + " %"
+                    Layout.topMargin: 4
+                    text: win.trad("Live displays")
+                    color: win.textSecondary
                 }
-            }
-            RowLayout {   // Vorschau : so sieht eine Karte genau an der Schwelle aus
-                id: setPreview
-                readonly property int belegt: 100 - Math.round(setThreshold.value)
-                Layout.fillWidth: true
-                spacing: 8
-                Accessible.role: Accessible.StaticText
-                Accessible.name: win.trad("Preview") + ": " + belegt + " %"
-                Rectangle {
-                    Layout.preferredWidth: Math.round(120 * win.fontGrow)
-                    Layout.preferredHeight: 4
-                    Layout.alignment: Qt.AlignVCenter
-                    radius: 2
-                    color: Qt.alpha(Kirigami.Theme.textColor, 0.10)
+                ColumnLayout {   // Issue #4 : Live-Anzeigen einzeln abschaltbar
+                    Layout.fillWidth: true
+                    spacing: 0
+                    QQC2.CheckBox {
+                        objectName: "setTitleMonitor"
+                        text: win.trad("CPU, RAM and network in the title bar")
+                        checked: backend.titleMonitor
+                        onToggled: { backend.setTitleMonitor(checked); checked = Qt.binding(function() { return backend.titleMonitor }) }
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.delay: 600
+                        QQC2.ToolTip.text: win.trad("Shown while neither the inspector nor the toolbar panel shows the live values.")
+                    }
+                    QQC2.CheckBox {
+                        objectName: "setDriveTemp"
+                        text: win.trad("Drive temperature on the cards")
+                        checked: backend.driveTemp
+                        onToggled: { backend.setDriveTemp(checked); checked = Qt.binding(function() { return backend.driveTemp }) }
+                    }
+                    QQC2.CheckBox {
+                        objectName: "setDriveIo"
+                        text: win.trad("Drive activity (read/write) on the cards")
+                        checked: backend.driveIo
+                        onToggled: { backend.setDriveIo(checked); checked = Qt.binding(function() { return backend.driveIo }) }
+                    }
+                }
+                QQC2.Label {
+                    Layout.topMargin: 4
+                    text: win.trad("Show")
+                    color: win.textSecondary
+                }
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 2
+                    columnSpacing: 16
+                    rowSpacing: 0
+                    QQC2.CheckBox {
+                        text: win.sectName(win.trad("Folders ({n})"))
+                        checked: win.foldersShown
+                        onToggled: { win.foldersShown = checked; checked = Qt.binding(function() { return win.foldersShown }) }
+                    }
+                    QQC2.CheckBox {
+                        text: win.sectName(win.trad("Devices and drives ({n})"))
+                        checked: win.disksShown
+                        onToggled: { win.disksShown = checked; checked = Qt.binding(function() { return win.disksShown }) }
+                    }
+                    QQC2.CheckBox {
+                        text: win.sectName(win.trad("Printers and devices ({n})"))
+                        checked: win.printersShown
+                        onToggled: { win.printersShown = checked; checked = Qt.binding(function() { return win.printersShown }) }
+                    }
+                    QQC2.CheckBox {
+                        text: win.sectName(win.trad("Network locations ({n})"))
+                        checked: win.netShown
+                        onToggled: { win.netShown = checked; checked = Qt.binding(function() { return win.netShown }) }
+                    }
+                    QQC2.CheckBox {
+                        text: win.sectName(win.trad("Quick access ({n})"))
+                        checked: win.quickShown
+                        onToggled: { win.quickShown = checked; checked = Qt.binding(function() { return win.quickShown }) }
+                    }
+                }
+
+                Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }
+
+                // 2 · Warnschwelle : Regler mit Tabellenziffern und Live-Vorschau von Balken und Warn-Pille
+                SectionLabel { text: win.trad("Warning threshold for free space") }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    QQC2.Slider {
+                        id: setThreshold
+                        objectName: "setThreshold"
+                        Layout.fillWidth: true
+                        from: 1
+                        to: 50
+                        stepSize: 1
+                        snapMode: QQC2.Slider.SnapAlways
+                        value: (backend && backend.warnThreshold) ? backend.warnThreshold : 20
+                        onMoved: backend.setWarnThreshold(Math.round(value))
+                        Accessible.name: win.trad("Warning threshold for free space")
+                        Accessible.description: Math.round(value) + " %"
+                    }
+                    QQC2.Label {
+                        Layout.preferredWidth: Math.round(40 * win.fontGrow)
+                        horizontalAlignment: Text.AlignRight
+                        font: win.infoFontT
+                        text: Math.round(setThreshold.value) + " %"
+                    }
+                }
+                RowLayout {   // Vorschau : so sieht eine Karte genau an der Schwelle aus
+                    id: setPreview
+                    readonly property int belegt: 100 - Math.round(setThreshold.value)
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: win.trad("Preview") + ": " + belegt + " %"
                     Rectangle {
-                        width: parent.width * setPreview.belegt / 100
-                        height: parent.height
+                        Layout.preferredWidth: Math.round(120 * win.fontGrow)
+                        Layout.preferredHeight: 4
+                        Layout.alignment: Qt.AlignVCenter
                         radius: 2
-                        color: win.sysRed
-                        Behavior on width { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-                    }
-                }
-                Rectangle {   // dieselbe Kapsel wie auf den Karten
-                    implicitHeight: previewPillText.implicitHeight + 4
-                    implicitWidth: previewPillRow.implicitWidth + 16
-                    radius: height / 2
-                    color: win.badgeFill(win.sysRed)
-                    Row {
-                        id: previewPillRow
-                        anchors.centerIn: parent
-                        spacing: 4
-                        Kirigami.Icon {
-                            source: "data-warning"
-                            isMask: true
-                            color: previewPillText.color
-                            width: 12
-                            height: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                        QQC2.Label {
-                            id: previewPillText
-                            text: setPreview.belegt + " %"
-                            font.features: { "tnum": 1 }
-                            font.pointSize: win.badgeFont.pointSize
-                            font.weight: Font.DemiBold
-                            color: win.badgeText(win.sysRed)
+                        color: Qt.alpha(Kirigami.Theme.textColor, 0.10)
+                        Rectangle {
+                            width: parent.width * setPreview.belegt / 100
+                            height: parent.height
+                            radius: 2
+                            color: win.sysRed
+                            Behavior on width { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
                         }
                     }
+                    Rectangle {   // dieselbe Kapsel wie auf den Karten
+                        implicitHeight: previewPillText.implicitHeight + 4
+                        implicitWidth: previewPillRow.implicitWidth + 16
+                        radius: height / 2
+                        color: win.badgeFill(win.sysRed)
+                        Row {
+                            id: previewPillRow
+                            anchors.centerIn: parent
+                            spacing: 4
+                            Kirigami.Icon {
+                                source: "data-warning"
+                                isMask: true
+                                color: previewPillText.color
+                                width: 12
+                                height: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            QQC2.Label {
+                                id: previewPillText
+                                text: setPreview.belegt + " %"
+                                font.features: { "tnum": 1 }
+                                font.pointSize: win.badgeFont.pointSize
+                                font.weight: Font.DemiBold
+                                color: win.badgeText(win.sysRed)
+                            }
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
                 }
-                Item { Layout.fillWidth: true }
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                font: win.kvLabelFont
-                color: win.textSecondary
-                text: win.trad("Red gauge and ⚠ symbol from this much free space or less.")
-            }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    font: win.kvLabelFont
+                    color: win.textSecondary
+                    text: win.trad("Red gauge and ⚠ symbol from this much free space or less.")
+                }
 
-            Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }
+                Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }
 
-            // 3 · Benachrichtigungen
-            SectionLabel { text: win.trad("Notifications") }
-            QQC2.Switch {
-                id: setNotify
-                objectName: "setNotify"
-                Layout.fillWidth: true
-                text: win.trad("Desktop notifications")
-                checked: backend.notifications
-                onToggled: { backend.setNotifications(checked); checked = Qt.binding(function() { return backend.notifications }) }
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                font: win.kvLabelFont
-                color: win.textSecondary
-                text: win.trad("When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session.")
-            }
-            QQC2.Button {
-                id: setTestNotify
-                objectName: "setTestNotify"
-                text: win.trad("Send test notification")
-                icon.name: "preferences-desktop-notification"
-                onClicked: backend.sendTestNotification()
+                // 3 · Benachrichtigungen
+                SectionLabel { text: win.trad("Notifications") }
+                QQC2.Switch {
+                    id: setNotify
+                    objectName: "setNotify"
+                    Layout.fillWidth: true
+                    text: win.trad("Desktop notifications")
+                    checked: backend.notifications
+                    onToggled: { backend.setNotifications(checked); checked = Qt.binding(function() { return backend.notifications }) }
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    font: win.kvLabelFont
+                    color: win.textSecondary
+                    text: win.trad("When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session.")
+                }
+                QQC2.Button {
+                    id: setTestNotify
+                    objectName: "setTestNotify"
+                    text: win.trad("Send test notification")
+                    icon.name: "preferences-desktop-notification"
+                    onClicked: backend.sendTestNotification()
+                }
             }
         }
     }
@@ -10587,7 +10744,7 @@ QQC2.ApplicationWindow {
 
             function runCmd(a) {
                 if (a === "add")
-                    addNetDialog.open()
+                    win.lazy(addNetDialogLoader).open()
                 else if (a === "open") {
                     if (canOpen)
                         backend.openFolder(sel.mountpoint)
@@ -10599,7 +10756,7 @@ QQC2.ApplicationWindow {
                 else if (a === "settings")
                     backend.launchApp("systemsettings")
                 else if (a === "about")
-                    aboutDialog.open()
+                    win.lazy(aboutDialogLoader).open()
                 else if (a === "specs")
                     win.openHardware()
                 else if (a === "terminal" || a === "monitor")
@@ -13481,6 +13638,32 @@ def serveur_instance(nom, backend):
     return srv
 
 
+def qml_datei(qml):
+    """Die Oberfläche als Datei im Cache-Ordner ablegen und den Pfad liefern. Aus einer Datei geladen, legt Qt den übersetzten
+    Bytecode in ~/.cache/drivedeck/qmlcache/ ab und nimmt ihn beim nächsten Start, statt die rund 7000 Zeilen neu zu übersetzen
+    (~600 ms) ; loadData() kann keinen Cache nutzen. Der Dateiname enthält den Hash des Textes, eine neue Fassung bekommt also
+    eine neue Datei ; ältere Fassungen werden samt Bytecode entfernt. None, wenn der Ordner nicht beschreibbar ist."""
+    daten = qml.encode("utf-8")
+    pfad = os.path.join(CACHE_DIR, "ui_%s.qml" % hashlib.sha256(daten).hexdigest()[:16])
+    try:
+        if not (os.path.isfile(pfad) and os.path.getsize(pfad) == len(daten)):
+            os.makedirs(CACHE_DIR, exist_ok=True)
+            schreibe_atomar(pfad, qml)
+        for alt in glob.glob(os.path.join(CACHE_DIR, "ui_*.qml")):
+            if alt == pfad:
+                continue
+            os.remove(alt)
+            # Name des Bytecodes wie in Qt (localCacheFilePath in qv4executablecompilationunit.cpp) : SHA-1 des Dateipfads
+            try:
+                os.remove(os.path.join(CACHE_DIR, "qmlcache", hashlib.sha1(alt.encode("utf-8")).hexdigest() + ".qmlc"))
+            except FileNotFoundError:
+                pass
+    except OSError as e:
+        print("[drivedeck] QML-Cache :", e)
+        return pfad if os.path.isfile(pfad) and os.path.getsize(pfad) == len(daten) else None
+    return pfad
+
+
 def main():
     if "--dump-qml" in sys.argv:   # Oberfläche als .qml-Datei ausgeben (Bearbeitung mit Syntaxfarben)
         sys.stdout.write(QML)
@@ -13490,6 +13673,9 @@ def main():
     threading.excepthook = thread_fehler
     app = QApplication(sys.argv)
     app.setApplicationName(APP_ID)
+    if _HASH_SEED_EIGEN:   # Qt hat den Startwert gelesen : gestartete Programme sollen ihn nicht erben
+        os.environ.pop("QT_HASH_SEED", None)
+    _profil("QApplication")
     ui_schrift, mono_schrift = schriften_aufloesen()
     if ui_schrift:   # globale Standardschrift ; die Größe bleibt die des Systems
         grundschrift = app.font()
@@ -13498,8 +13684,10 @@ def main():
         app.setFont(grundschrift)
     app.setDesktopFileName(APP_ID)   # Plasma ordnet das Fenster über drivedeck.desktop dem Symbol und dem Namen zu
     nom_instance = "%s-%d" % (APP_ID, os.getuid())
+    _profil("Schriften")
     if not os.environ.get("DRIVEDECK_MULTI") and instance_existante(nom_instance):
         return 0
+    _profil("Einzelinstanz-Prüfung")
     alte_temp_dateien_entfernen(CONFIG_DIR)   # Reste eines harten Abbruchs mitten im Schreiben
     theme = get_icon_theme_name()
     QIcon.setThemeName(theme)
@@ -13513,7 +13701,9 @@ def main():
     print("[drivedeck] icônes dossiers :",
           {f["label"]: f["icon"] for f in folders})
 
-    backend = Backend()
+    _profil("Symbolthema, Ordner")
+    backend = Backend(verzoegert=True)   # zeigt die Caches ; die Abfragen starten erst nach dem ersten Bild (siehe unten)
+    _profil("Backend (Caches)")
     serveur = None if os.environ.get("DRIVEDECK_MULTI") else serveur_instance(nom_instance, backend)   # Referenz halten
     qml = QML
     chemin_qml = os.environ.get("DRIVEDECK_QML")   # Entwicklung: QML aus Datei laden (siehe --dump-qml)
@@ -13545,14 +13735,39 @@ def main():
     ctx.setContextProperty("badgeHealth", badge_health())
     ctx.setContextProperty("liveIcons", live_icons())
     backend.trimmed.connect(engine.trimComponentCache)   # queued : läuft im GUI-Thread
+    _profil("QML-Engine, Kontext-Eigenschaften")
     blur = blur_setup()
     glass = GlassFx()
     ctx.setContextProperty("glassFx", glass)   # QML macht die Flächen nur dann durchscheinend
     ctx.setContextProperty("appIconUrl", QUrl.fromLocalFile(app_icon).toString() if app_icon else "")
-    engine.loadData(qml.encode("utf-8"))
+    _profil("Blur, Glas")
+    datei = chemin_qml or qml_datei(qml)   # aus einer Datei geladen, nutzt Qt seinen Bytecode-Cache
+    if datei:
+        engine.load(QUrl.fromLocalFile(datei))
+    else:
+        engine.loadData(qml.encode("utf-8"))
     if not engine.rootObjects():
         print("Échec du chargement QML")
         return 1
+    _profil("QML laden (Bytecode-Cache) und erzeugen")
+    # Erst nach dem ersten gezeichneten Bild starten die Abfragen (lsblk, lpstat, nvidia-smi, Sensoren …) : bis dahin gehören
+    # Prozessor und Python-Interpreter dem Fensteraufbau. Ein Sicherheits-Timer startet sie auch, falls kein Bild kommt
+    # (Fenster minimiert gestartet, kein Compositor) ; hintergrundStarten wirkt nur einmal.
+    erstes_bild = cast(Any, engine.rootObjects()[0])
+    nach_erstem_bild = []   # weitere Schritte direkt nach dem ersten Bild (Blur, siehe unten)
+
+    def bild_fertig():
+        erstes_bild.frameSwapped.disconnect(bild_fertig)
+        _profil("Erstes Bild (frameSwapped)")
+        QTimer.singleShot(0, backend.hintergrundStarten)
+        for schritt in nach_erstem_bild:
+            QTimer.singleShot(0, schritt)
+        if _PROFIL:   # Aufschlüsselung ausgeben ; DRIVEDECK_PROFILE=exit beendet danach (Messreihen)
+            _profil_ausgeben(os.environ.get("QT_QPA_PLATFORM") or os.environ.get("XDG_SESSION_TYPE") or "?")
+            if os.environ.get("DRIVEDECK_PROFILE") == "exit":
+                QTimer.singleShot(0, erstes_bild.close)
+    erstes_bild.frameSwapped.connect(bild_fertig)
+    QTimer.singleShot(1500, backend.hintergrundStarten)
     if blur is not None:
         verfuegbar, blur_an = blur
         referenzen = []
@@ -13579,6 +13794,7 @@ def main():
             sig.connect(lambda *_: nachziehen.start())
         referenzen.append(nachziehen)   # Referenz halten : ein Timer ohne Besitzer würde eingesammelt
         QTimer.singleShot(250, blur_versuchen)
+        nach_erstem_bild.append(blur_versuchen)   # das Fenster steht : sofort versuchen, nicht erst nach 250 ms
     # SIGTERM (kill, Abmelden) und SIGINT (Strg+C) wie das Schließen-Kreuz behandeln : das Fenster schließt, onClosing speichert
     # Größe und Zustand, danach läuft der geordnete Abbau unten. Der leere Timer lässt Python seine Handler zwischen den
     # Qt-Ereignissen ausführen.
@@ -13611,6 +13827,7 @@ def main():
 
 
 if __name__ == "__main__":
+    _profil("Modul (Funktionen, QML-Text, Übersetzungen)")
     code = main()
     # Fertig aufgeräumt : sofort beenden. Sonst wartet Python beim Verlassen auf die Arbeiter der ThreadPoolExecutor (Drucker-
     # und Hardware-Abfragen mit eigenen Zeitgrenzen) und das Fenster ist zwar weg, der Prozess läuft aber noch Sekunden weiter.

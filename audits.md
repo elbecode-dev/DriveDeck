@@ -1049,6 +1049,117 @@ thread and no child process left after exit, no blocked command.
 
 ---
 
+## 5ad. Startup time (after 2.5.1, 2026-11-29)
+
+**Goal:** the main window should appear almost at once instead of after a noticeable pause.
+
+### How it is measured
+
+The program measures itself now: `DRIVEDECK_PROFILE=1 drivedeck` prints, after the first frame has been drawn
+(`frameSwapped`), how long each step took and the time since the process started. The process start comes from
+`/proc/self/stat`, so it includes the Python interpreter. `DRIVEDECK_PROFILE=exit` also closes the window after
+that frame, which is useful for a series of runs.
+
+For this audit each version was started 11 times with a copy of the user's settings and caches, in a hidden X server
+(Xvfb, software OpenGL) and on the offscreen platform. A background process allowlist was active (no launched programs,
+no notifications). The first run only fills the caches; the table shows the median of the other ten runs.
+
+| | before (2.5.1) | after |
+|---|---|---|
+| Xvfb (X11, llvmpipe), first frame | **1238 ms** (1225–1252) | **566 ms** (557–607) |
+| offscreen, first frame | **1134 ms** (1117–1161) | **458 ms** (454–463) |
+
+Breakdown on Xvfb (median, ms):
+
+| step | before | after |
+|---|---|---|
+| interpreter start | 69 | 70 |
+| imports (standard library, PyQt6) | 41 | 41 |
+| NumPy import | 23 | – (in the background) |
+| module, QApplication, fonts, folders, backend, context | 101 | 79 |
+| QML: compile and create | 815 | 194 |
+| first frame (layout, icons, rendering) | 184 | 179 |
+
+### What took the time, and what changed
+
+1. **The QML was compiled on every start (~620 ms of the 815 ms).** `engine.loadData()` cannot use Qt's bytecode cache.
+   The interface (420 kB) is now written once to `~/.cache/drivedeck/ui_<hash>.qml` (atomic, mode 0644) and loaded with
+   `engine.load()`. Qt then keeps the compiled form in `~/.cache/drivedeck/qmlcache/` and loads it in ~45 ms. A new
+   version has a new hash; the old file and its `.qmlc` (SHA-1 of the file path, as Qt names it) are removed. If the
+   cache folder is not writable, DriveDeck falls back to `loadData()`. `DRIVEDECK_QML` now also loads from the file
+   and so uses the cache as well.
+2. **The cache was thrown away in about every second start.** `QT_LOGGING_RULES=qt.qml.diskcache.debug=true` showed
+   the reason. The Plasma style (`org.kde.desktop`) was compiled for an older V4 bytecode version ("Found 4f expected
+   50"), so Qt compiles its files again at every start. With a random `QHash` seed the result differs from run to run,
+   so the checksums change and Qt discards the cache of every file that uses them, including DriveDeck's. A fixed
+   seed (`QT_HASH_SEED=0`) makes this compilation reproducible: 7 of 7 runs used the cache, against 3 of 7 before. The
+   variable is set only while Qt starts and is removed again right after `QApplication`, so launched programs do not
+   inherit it; a value the user has set is left alone.
+3. **Rarely used dialogs were created at start.** The properties, add-network, printer, about and settings dialogs and
+   the system data window (about 2 000 QML lines) are now in `Loader`s. They are created on first use and kept
+   afterwards (−50 ms when the UI is created; on a cache miss also about −280 ms of compiling). The context menus
+   already were lazy (`LazyMenu`). Calls from outside go through `win.lazy(loader)`; `offen` on the loader replaces
+   `settingsDialog.visible`. The share search answers (`sharesFound`/`sharesError`) are now handled inside the
+   add-network dialog, and the USB rename field is filled through `umbenennenVorbereiten()`.
+4. **Background work before the first frame.** `Backend(verzoegert=True)` keeps all scan threads waiting (drives,
+   network, printers, scanners, sensors, temperatures, I/O, statistics, updates, trash, pins, places, desktop entry).
+   The window shows the saved caches; `hintergrundStarten()` starts the threads right after the first frame. A safety
+   timer (1.5 s) starts them if no frame comes (window started minimized). Before the threads start it warms the icon
+   cache in the GUI thread (`symbole_vorwaermen`, −18 ms before the first frame). `shutdown()` ignores threads that
+   never started. Tests that create a `Backend()` directly keep the old behaviour.
+5. **NumPy** (only for the live I/O graph) is imported in the background by the I/O thread (`numpy_laden`, −23 ms).
+   At start only `importlib.util.find_spec` checks that it is installed.
+6. **User folders** are read from `user-dirs.dirs` directly instead of running `xdg-user-dir` six times; the program is
+   still used if the file is missing. Result checked against `xdg-user-dir` for all eight folder types.
+7. **Blur** is requested right after the first frame, not 250 ms later, so the glass appears sooner.
+
+### Where the rest goes
+
+An almost empty window with the same imports (Kirigami, Plasma style, Dialogs, Effects, Shapes) needs **~285 ms** on Xvfb:
+about 120 ms for Python and PyQt6, 45 ms for `QApplication` and 65 ms for the QML modules. No single import stands out
+(removing any one of them saves at most 5 ms). Taking parts of the full interface out one at a time showed that the
+remaining ~280 ms are spread out: ribbon ~50 ms, sidebar ~20 ms, drive, network and printer sections ~5–15 ms each.
+On Xvfb about 50 ms of the first frame is software rendering (`swap=38 ms`) and 90 ms is layout and icon loading
+(`polish=92 ms`); with a real GPU the rendering part is much smaller. **The target of under 350 ms was not reached in
+these test environments.** It would only be possible with a two-stage window, where parts appear a frame later, and
+that was not done on purpose.
+
+The first start after an update compiles the interface once (~0.6 s more); all later starts use the cache.
+
+### Checks
+
+- **Visual:** the main window is pixel-identical before and after (offscreen, same caches). The only differing area,
+  the app icon, came from the comparison copy lying outside the project folder.
+- **Lazy dialogs:** new test 19/19 in Breeze Dark and Breeze Light with both frames. It covers:
+  - nothing is loaded at start, and `hwWin` is not yet a window;
+  - settings open with the right section, close, and reopen as the same object;
+  - about, properties (the USB rename field is filled in, and `disksChanged` works with the dialog open and closed),
+    printer, and the share search (found list and error message);
+  - the system data window is transient for the main window and opens again;
+  - the background threads are running.
+  No Qt messages.
+- **Early quit:** quitting before the first frame returns cleanly with no thread left, and `QT_HASH_SEED` is no longer
+  in the environment.
+- **Unit tests:** unit 23, audit_unit 17, audit_netz 20, fan unit 9.
+- **Window tests:** per scheme issue #5 (16/12), header lines 9/9, keys 16/16 with both frames, ui 20, issue #4 20,
+  hardware 21, sensors 12, functions 29. Also glance (German) 37/37, hardware audit 33/41, and without optional tools
+  39/39. The only message is the missing icon theme of the test HOME.
+- **Static checks:** `pyright` 0 errors, 0 warnings. `qmllint` has no warning outside *unqualified*, and a probe at
+  line 7004 of 7005 is reported.
+- **Problem found while testing:** a first version used `item as QQC2.Popup` and always got `null`, because the Plasma
+  style provides Dialog and Popup as separate QML types. It now uses `as QQC2.Dialog`.
+- **qmllint count:** *unqualified* grew from 1339 to 1565, all of them `win` inside the new loader components (qmllint
+  counts references from a component to ids of the enclosing file as unqualified). `pragma ComponentBehavior: Bound`
+  would remove them, but it requires `required property` in every delegate of the file. Behaviour at runtime is
+  unchanged.
+
+### Not verified
+
+The real desktop (Wayland, KWin blur, GPU driver) was not measured, to avoid opening windows on the user's screen.
+Run `DRIVEDECK_PROFILE=1 drivedeck` in a terminal to see the breakdown there.
+
+---
+
 ## 6. Not verified
 
 These need a real desktop session and were **not** covered by the offscreen tests:
