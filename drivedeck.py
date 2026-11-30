@@ -7267,7 +7267,7 @@ QQC2.ApplicationWindow {
     readonly property real sectionLineW: 1.5   // innere Abschnittslinien (Inspector, Einstellungen, Ribbon-Gruppen)
     // Textstufen als Farbe statt opacity : gemessen ≥ 4,5 : 1 auf Breeze Hell/Dunkel und dunklen Schemata (WCAG AA, auch 11 px)
     readonly property color textSecondary: Qt.alpha(Kirigami.Theme.textColor, darkTheme ? 0.70 : 0.72)   // Werte, Untertitel, Größen
-    readonly property color textTertiary: Qt.alpha(Kirigami.Theme.textColor, darkTheme ? 0.62 : 0.66)    // Abschnittsköpfe, Hinweise
+    readonly property color textTertiary: Qt.alpha(Kirigami.Theme.textColor, darkTheme ? 0.62 : 0.70)    // Abschnittsköpfe, Hinweise (hell 0.70 : 4,9 : 1 auch auf grauen Kacheln)
     // Hover neutral, Auswahl im Akzent (aktive Zone 0,18, sonst 0,10) : eine Sprache für Seitenleiste, Karten und Ribbon
     readonly property color hoverFill: Qt.alpha(Kirigami.Theme.textColor, 0.07)
     readonly property color pressFill: Qt.alpha(Kirigami.Theme.textColor, 0.11)
@@ -8806,7 +8806,8 @@ QQC2.ApplicationWindow {
                         QQC2.Label { text: win.trad("SMART health"); font.bold: true; Layout.fillWidth: true }
                         QQC2.Label {
                             text: propsSmart.info === undefined ? win.trad("Reading SMART data\u2026") : win.smartZustand(propsSmart.info)
-                            color: win.smartFarbe(propsSmart.info)
+                            // Statusfarbe als Text : im Hellen eine Stufe dunkler (Grün auf Weiß sonst 4,3 : 1)
+                            color: propsSmart.info === undefined ? win.textSecondary : win.badgeText(win.smartFarbe(propsSmart.info))
                             font.weight: Font.DemiBold
                         }
                     }
@@ -10255,7 +10256,7 @@ QQC2.ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         text: "✓ " + win.trad("Copied to clipboard")
-                        color: win.sysGreen
+                        color: win.badgeText(win.sysGreen)
                         elide: Text.ElideRight
                         opacity: hwWin.copied ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
