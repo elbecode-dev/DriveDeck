@@ -10,6 +10,28 @@ hidden and everything else works).
 
 ---
 
+## Unreleased – fixes from the release audit of 2.7.0 (2026-11-30)
+
+### Security
+- **The interface no longer loads anything from the network.** A label in Qt Quick's default text format treats text
+  with tags as rich text and fetches `<img src="http://…">` by itself. A drive label, a printer name announced in the
+  local network (mDNS) or a share name containing such a tag made DriveDeck open an outgoing HTTP connection (proved
+  with a local test server). The QML engine now gets a network access manager that answers every request for a scheme
+  other than `file`, `qrc` or `data` with an empty reply; local images keep working.
+
+### Fixed
+- **DriveDeck starts even when its interface cache is damaged.** The cached copy of the interface in
+  `~/.cache/drivedeck` was only checked by its size: a damaged file of the right size made every start fail
+  ("Échec du chargement QML") until the cache was deleted by hand. The content is now compared, and if loading from
+  the cache still fails, the cache file and its bytecode are removed and the interface is compiled from memory.
+- **Contrast in light colour schemes:** hint text on the grey tiles of the System information window (4.4 : 1) and the
+  green SMART "Good" in the Properties dialog (4.3 : 1) were just below WCAG AA. Hint text is a little darker in light
+  schemes (4.9 : 1), status words use the darker badge colour (6.2 : 1). Dark schemes are unchanged.
+
+### Documentation
+- README: "Good to know" now says exactly when DriveDeck uses the network (your shares and printers, printer discovery,
+  and `checkupdates` on Arch-based systems, which downloads the package databases from your mirrors).
+
 ## 2.7.0 – 2026-11-29
 
 ### Added

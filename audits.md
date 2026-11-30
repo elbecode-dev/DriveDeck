@@ -1345,6 +1345,95 @@ no QML warnings, no write while dragging, exactly one after release, drag state 
 outside the window at 2560, 1500 and 1280 px with minimum and maximum widths compared with the standard widths (none
 new); hidden columns have no splitter; loading valid and invalid widths.
 
+## 5ai. Overnight release audit of 2.7.0 (2026-11-30)
+
+Unattended end-to-end audit of the released 2.7.0 (d0c2996). Requested as section "5ag"; that letter already holds the
+regression audit before 2.6.0, so this audit gets the next free letter. All GUI, window, colour-scheme and stress tests
+ran offscreen or under Xvfb with a temporary `HOME`, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`; nothing touched the real
+desktop or the real settings. Fixes are local commits only (4239b80, 8522feb, 7083dbb, bc30cf9); nothing pushed or tagged.
+
+### Found and fixed
+
+- **The interface could load web content (security, 4239b80).** A QML `Label` in the default `Text.AutoText` mode treats
+  a string with tags as rich text, and the engine then fetches `<img src="http://…">` through its network manager.
+  Drive labels, share names, printer names and similar strings are shown this way, so a crafted name could make
+  DriveDeck contact any host when it was displayed. The QML engine now gets a `QQmlNetworkAccessManagerFactory` whose
+  managers rewrite every request that is not `file:`, `qrc:` or `data:` to an empty `data:` URL. The Python wrappers
+  of the created managers are kept alive (`_NETZ_FABRIK`); otherwise Python collects them and Qt silently falls back to
+  the unfiltered base class. Test `richtext_full`: before the fix a local HTTP server received the image request, after
+  the fix it receives nothing, local images still load.
+- **A damaged QML cache file could stop the start (8522feb).** `qml_datei` only compared the file size, so a cached UI
+  file of the right size with wrong content (disk error, partial copy) was loaded as is and the window never appeared.
+  The cache is now compared by content; if loading the cached file gives no window, DriveDeck deletes the file and its
+  bytecode and loads the QML from memory. A cache directory that cannot be written is used read-only when its content
+  is correct.
+- **Light colour schemes: secondary text below WCAG AA (7083dbb).** Measured on rendered pixels, the hint text (`textTertiary`,
+  opacity 0.66) reached 4.43:1 on the grey tiles of the hardware window in Breeze Light, the green SMART "Good" in the
+  Properties dialog 4.28:1 on white. Hint text now uses opacity 0.70 in light schemes (4.9:1), the SMART status and
+  "✓ Copied to clipboard" use the darker badge text colour (`badgeText`, 6.2:1). Dark schemes are unchanged.
+- Stale comment on the `inspector_width` setting (bc30cf9).
+- README: "no network access" was too broad. `checkupdates` (Arch with pacman-contrib) downloads the package databases
+  from the mirrors at start and every two hours; reachability checks only go to shares and printers the user added.
+
+### Code (phase 1)
+
+pyright 0 (also with strict unused-code rules), qmllint 1582 warnings, all `unqualified`, unchanged since the release;
+`shellcheck` clean, `bash -n` OK. Every `subprocess.run` has a timeout and handles `SubprocessError` and `OSError`;
+`Popen` only in the detached launcher; no `shell=True`, no `eval`. Network: LAN reachability checks, a UDP connect to
+a TEST-NET address for the own address (sends nothing), name lookup for hosts the user entered, and `checkupdates` (see
+above). Worker threads: no in-place change of shared state, no timer calls from threads.
+
+### Splitter, issues 5 and 6, startup, dialogs (phase 2)
+
+- `split2` (561 checks × 3 schemes × 2 frames): window widths 800–2560 px, panes at minimum, middle and maximum,
+  double click, saving, broken start values (-50, "abc"), `settings.json` with 0, -50, 99999, "abc", "300", null, [],
+  {}, true, false, 300.0 and broken files ("", "{", "[1,2]", "null", 1e999, binary data) → standard widths; pressing
+  next to the grip does not resize. 560/561: at 2560 px with both panes at maximum the middle has 1556 px, less than
+  the 1623 px the full ribbon needs, so the compact bar is shown (by design; all hairlines flush). `split` 80/80 in
+  all six combinations and in German.
+- Issue 5/6: `issue5`, `lines4`, `keys`, `issue6` green in both frames and all schemes (hairlines flush at 0 px,
+  Configure button, `ribbonStops`, fallback icons). Model line with 26 DMI profiles (empty DMI, placeholder strings,
+  HTML and special characters, 80-character board name, Unicode, whitespace, VMs, Clevo, Lenovo variants): no wrong
+  or broken line. Samsung shows the full SKU "NP950XED-KA1DE" (accepted).
+- Startup (`startup_audit`, offscreen, machine idle, median of 10 runs): cold 1044 ms to the first frame (QML step
+  759 ms), warm 447 ms (QML step 151 ms). Under Xvfb: cold 1163 ms (QML step 802 ms), warm 546 ms (QML step 188 ms); 5ad measured 458 ms offscreen and 566 ms under Xvfb warm, so 2.7.0 starts as fast as before. Read-only empty cache 3/3 started (1050 ms),
+  read-only valid cache 3/3 (447 ms); random, truncated and empty `.qmlc` files and truncated, same-size garbage and
+  zeroed UI files all start (before 8522feb a same-size damaged UI file failed every start); quit before the first frame returns 0 with
+  no threads left.
+- Lazy dialogs (`dialogs`, 35 checks × 2 frames): repeated open and close of settings, about, Properties, add share,
+  printer and the hardware window; Ctrl+, / Ctrl+I / F5 / Esc; focus returns to the main window.
+
+### Contrast, languages, long run (phase 3)
+
+- Contrast measured on rendered pixels in Breeze Light, Breeze Dark and Vivid Violet Dark, both frames, main window
+  and all dialogs: after 7083dbb no text below 4.5:1. Remaining reports are the placeholder text of input fields (its
+  colour comes from the system style; offscreen it renders on a dark field, so the value is an artefact) and a label
+  of a disabled control (exempt in WCAG).
+- 13 languages: 518 strings each, none missing or fuzzy, placeholders consistent, the `.mo` files match the `.po`
+  files. Overflow scan in all languages with minimum pane widths and the Properties dialog: no real finding (ja/zh
+  "空き/可用 109.9 GB" is reported but shows its full text, the tooltip uses a different word order).
+- Long run `soak3` (90 minutes each, glass frame and system frame in parallel, mixed actions: tabs, hardware window
+  with all tabs, search, settings, Properties, view switches, minimise, window resize, splitter drags and double
+  clicks, Ctrl+I, F5, dialogs, button styles, model line):
+
+  | Run | Actions | RSS start / 25 % / end / max | QML errors | settings writes | writes while dragging | threads / children after exit |
+  |---|---|---|---|---|---|---|
+  | Glass frame | 11,423 | 191 / 227 / 226 / 231 MB | 0 | 2,541 | 0 | none / none |
+  | System frame | 11,420 | 191 / 224 / 220 / 231 MB | 0 | 2,541 | 0 | none / none |
+  | After the fixes (40 min) | 5,123 | 192 / 218 / 221 / 227 MB | 0 | 1,112 | 0 | none / none |
+
+  RSS was logged every 5 minutes; after the first 20 minutes (QML components and image caches loaded) it stays within
+  ±5 MB. No clamp violation of the pane widths. The only messages: "Icon theme Colorful-Dark-Icons not found" (test
+  environment) and Qt's note about synthetic mouse events just outside the window during edge drags (test harness).
+- The colour-scheme switch in the long run did **not** take effect: it set the application palette, but the KDE
+  platform theme takes Kirigami's colours from `kdeglobals`, which it only rereads on a D-Bus signal. All three schemes
+  were tested in separate runs instead (all suites, contrast); switching while running stays in section 6.
+
+### Not verified
+
+The real desktop (KWin, real pointer, real screen contrast), placeholder colours of the real Breeze style, switching
+the colour scheme while DriveDeck runs, and `checkupdates` traffic beyond reading the code.
+
 ## 6. Not verified
 
 These need a real desktop session and were **not** covered by the offscreen tests:

@@ -311,7 +311,12 @@ The window remembers its size, supports 13 languages and uses your own system co
 
 - DriveDeck **does not contact the internet on its own.** The update check inherited from Fenestra was never active
   in this fork and was removed in 2.5.1; new versions are announced on the
-  [releases page](https://github.com/elbecode-dev/DriveDeck/releases).
+  [releases page](https://github.com/elbecode-dev/DriveDeck/releases). Network traffic only happens for things you
+  set up or use: the network shares and printers you added (reachability checks in your local network) and printer
+  discovery (Avahi). One exception: on Arch-based systems with `pacman-contrib` installed, DriveDeck runs
+  `checkupdates` at start and every two hours for the package update count in the toolbar, and `checkupdates`
+  downloads the package databases from your configured mirrors. The interface itself refuses to load
+  anything from the network, so a drive, share or printer name containing web links cannot make it connect anywhere.
 - **All 13 languages are complete again:** the texts added by this fork are translated into German, Spanish, French,
   Italian, Japanese, Dutch, Polish, Brazilian Portuguese, Russian, Turkish and Simplified and Traditional Chinese.
   Apart from German they were translated with AI help and not yet reviewed by native speakers – corrections to the
