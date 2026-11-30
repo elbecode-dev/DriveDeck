@@ -69,6 +69,12 @@ Folders, drives, network shares, printers and a full hardware inspector – in o
 
 ## 🆕 What's new
 
+**2.7.1**
+
+- 🔒 **Security and robustness fixes:** the interface no longer loads anything from the network (a drive, share or
+  printer name with a web link inside could make it connect), a damaged interface cache no longer stops the start, and
+  hint and status text in light colour schemes meet WCAG AA contrast.
+
 **2.7.0**
 
 - ↔️ **Resizable sidebar and inspector:** drag the line next to a side column to make it wider or narrower – a long
@@ -337,9 +343,15 @@ The window remembers its size, supports 13 languages and uses your own system co
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
 
+### 2.7.1 – 2026-11-30
+
+The current release: fixes from an overnight audit of 2.7.0 – the interface refuses to load anything from the network,
+DriveDeck starts even with a damaged interface cache, and hint and status text in light colour schemes reach WCAG AA
+contrast. The README now says exactly when DriveDeck uses the network.
+
 ### 2.7.0 – 2026-11-29
 
-The current release: the sidebar and the inspector can be made wider or narrower by dragging the line next to them
+The sidebar and the inspector can be made wider or narrower by dragging the line next to them
 (double click for the standard width; the widths are remembered, the middle always keeps enough room), and sidebar rows
 with a shortened name show the full name in their tooltip.
 

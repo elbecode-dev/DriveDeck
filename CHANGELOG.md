@@ -10,7 +10,7 @@ hidden and everything else works).
 
 ---
 
-## Unreleased – fixes from the release audit of 2.7.0 (2026-11-30)
+## 2.7.1 – 2026-11-30
 
 ### Security
 - **The interface no longer loads anything from the network.** A label in Qt Quick's default text format treats text
