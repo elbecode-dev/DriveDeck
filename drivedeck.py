@@ -13935,8 +13935,15 @@ def qml_datei(qml):
     eine neue Datei ; ältere Fassungen werden samt Bytecode entfernt. None, wenn der Ordner nicht beschreibbar ist."""
     daten = qml.encode("utf-8")
     pfad = os.path.join(CACHE_DIR, "ui_%s.qml" % hashlib.sha256(daten).hexdigest()[:16])
+
+    def stimmt():   # Inhalt vergleichen, nicht nur die Größe : eine beschädigte Datei gleicher Größe verhinderte sonst jeden Start
+        try:
+            with open(pfad, "rb") as f:
+                return f.read(len(daten) + 1) == daten
+        except OSError:
+            return False
     try:
-        if not (os.path.isfile(pfad) and os.path.getsize(pfad) == len(daten)):
+        if not stimmt():
             os.makedirs(CACHE_DIR, exist_ok=True)
             schreibe_atomar(pfad, qml)
         for alt in glob.glob(os.path.join(CACHE_DIR, "ui_*.qml")):
@@ -13950,7 +13957,7 @@ def qml_datei(qml):
                 pass
     except OSError as e:
         print("[drivedeck] QML-Cache :", e)
-        return pfad if os.path.isfile(pfad) and os.path.getsize(pfad) == len(daten) else None
+        return pfad if stimmt() else None
     return pfad
 
 
@@ -14067,7 +14074,16 @@ def main():
     datei = chemin_qml or qml_datei(qml)   # aus einer Datei geladen, nutzt Qt seinen Bytecode-Cache
     if datei:
         engine.load(QUrl.fromLocalFile(datei))
-    else:
+    if not engine.rootObjects() and not chemin_qml:
+        # ohne Datei, oder die Datei im Cache ließ sich nicht laden (etwa ein kaputter Bytecode, den Qt nicht verwirft) :
+        # die Oberfläche direkt aus dem Speicher übersetzen ; der Start dauert dann nur länger
+        if datei:
+            print("[drivedeck] QML-Cache unbrauchbar, lade ohne Cache")
+            for f in (datei, os.path.join(CACHE_DIR, "qmlcache", hashlib.sha1(datei.encode("utf-8")).hexdigest() + ".qmlc")):
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
         engine.loadData(qml.encode("utf-8"))
     if not engine.rootObjects():
         print("Échec du chargement QML")
