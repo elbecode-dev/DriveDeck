@@ -116,6 +116,11 @@ try:
     from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 except ImportError:   # ohne QtNetwork läuft alles, nur ohne Einzelinstanz
     QLocalServer = QLocalSocket = None
+try:
+    from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkRequest
+    from PyQt6.QtQml import QQmlNetworkAccessManagerFactory
+except ImportError:
+    QNetworkAccessManager = QNetworkRequest = QQmlNetworkAccessManagerFactory = None
 
 # langues : traductions au format gettext (un dossier par langue), l'anglais sert de repli
 import gettext
@@ -13949,6 +13954,38 @@ def qml_datei(qml):
     return pfad
 
 
+_NUR_LOKAL = ("file", "qrc", "data")
+_NETZ_FABRIK = []   # Fabrik und erzeugte Manager leben bis zum Prozessende (Qt hält nur Zeiger)
+
+
+def qml_netz_sperren(engine):
+    """Die Oberfläche lädt nichts aus dem Netz. Ein Label im Standardformat (AutoText) liest Text mit Tags als Rich Text und
+    holt <img src="http://…"> selbst ab : ein Laufwerks-, Drucker- (mDNS aus dem LAN) oder Freigabename mit so einem Tag
+    löste sonst eine ausgehende Verbindung aus. Jede Anfrage der QML-Engine an ein anderes Schema als file/qrc/data wird
+    hier durch eine leere data:-Antwort ersetzt. Liefert die Fabrik oder None ohne QtNetwork."""
+    if QQmlNetworkAccessManagerFactory is None or QNetworkAccessManager is None or QNetworkRequest is None:
+        return None
+    nam_basis, anfrage = QNetworkAccessManager, QNetworkRequest
+
+    class NurLokal(nam_basis):
+        def createRequest(self, op, req, device=None):
+            if req.url().scheme().lower() not in _NUR_LOKAL:
+                req = anfrage(QUrl("data:,"))
+            return super().createRequest(op, req, device)
+
+    class Fabrik(QQmlNetworkAccessManagerFactory):
+        def create(self, parent):   # je Thread der Engine (Bildlader) eine eigene Instanz
+            nam = NurLokal(parent)
+            # Python-Objekt festhalten : sonst räumt Python es weg, Qt ruft dann nur noch das createRequest der Basisklasse
+            _NETZ_FABRIK.append(nam)
+            return nam
+
+    fabrik = Fabrik()
+    _NETZ_FABRIK.append(fabrik)
+    engine.setNetworkAccessManagerFactory(fabrik)
+    return fabrik
+
+
 def main():
     if "--dump-qml" in sys.argv:   # Oberfläche als .qml-Datei ausgeben (Bearbeitung mit Syntaxfarben)
         sys.stdout.write(QML)
@@ -13999,6 +14036,7 @@ def main():
         except OSError as e:
             print("[drivedeck] DRIVEDECK_QML nicht lesbar :", e)
     engine = QQmlApplicationEngine()
+    qml_netz_sperren(engine)
     ctx = engine.rootContext()
     if ctx is None:
         print("Échec du chargement QML")
