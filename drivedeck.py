@@ -1372,7 +1372,7 @@ def lade_einstellungen():
             "hw_window": _hw_fenster(data.get("hw_window")),   # Größe des Systemdaten-Fensters
             # verstellbare Seitenspalten (an der Trennlinie ziehen ; Doppelklick = Standard)
             "sidebar_width": _spaltenbreite(data.get("sidebar_width")),
-            "inspector_width": _spaltenbreite(data.get("inspector_width"))}   # Größe des Systemdaten-Fensters
+            "inspector_width": _spaltenbreite(data.get("inspector_width"))}
 
 
 def kwin_knopf_reihenfolge():
