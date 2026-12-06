@@ -133,6 +133,9 @@ msgstr "CD/DVD sürücüsü"
 msgid "CPU & Board"
 msgstr "İşlemci ve anakart"
 
+msgid "CPU, RAM and network below the toolbar"
+msgstr "Araç çubuğunun altında CPU, RAM ve ağ"
+
 msgid "CPU, RAM and network in the title bar"
 msgstr "Başlık çubuğunda CPU, RAM ve ağ"
 
@@ -714,9 +717,6 @@ msgstr "Sıcaklık veya fan sensörü bulunamadı. Anakartın sensör sürücül
 
 msgid "No terminal program found"
 msgstr "Terminal programı bulunamadı"
-
-msgid "Not available with the system window frame."
-msgstr "Sistem pencere çerçevesiyle kullanılamaz."
 
 msgid "Not connected"
 msgstr "Bağlı değil"

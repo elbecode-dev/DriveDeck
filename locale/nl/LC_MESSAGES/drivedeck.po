@@ -133,6 +133,9 @@ msgstr "Cd/dvd-station"
 msgid "CPU & Board"
 msgstr "Processor en moederbord"
 
+msgid "CPU, RAM and network below the toolbar"
+msgstr "CPU, RAM en netwerk onder de werkbalk"
+
 msgid "CPU, RAM and network in the title bar"
 msgstr "CPU, RAM en netwerk in de titelbalk"
 
@@ -714,9 +717,6 @@ msgstr "Er zijn geen temperatuur- of ventilatorsensoren gevonden. Mogelijk moete
 
 msgid "No terminal program found"
 msgstr "Geen terminalprogramma gevonden"
-
-msgid "Not available with the system window frame."
-msgstr "Niet beschikbaar met de systeemvensterrand."
 
 msgid "Not connected"
 msgstr "Niet verbonden"

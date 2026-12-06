@@ -133,6 +133,9 @@ msgstr "CD/DVD 驱动器"
 msgid "CPU & Board"
 msgstr "CPU 和主板"
 
+msgid "CPU, RAM and network below the toolbar"
+msgstr "工具栏下方的 CPU、内存和网络"
+
 msgid "CPU, RAM and network in the title bar"
 msgstr "标题栏中的 CPU、内存和网络"
 
@@ -714,9 +717,6 @@ msgstr "未找到温度或风扇传感器。可能需要加载主板的传感器
 
 msgid "No terminal program found"
 msgstr "未找到终端程序"
-
-msgid "Not available with the system window frame."
-msgstr "使用系统窗口边框时不可用。"
 
 msgid "Not connected"
 msgstr "未连接"

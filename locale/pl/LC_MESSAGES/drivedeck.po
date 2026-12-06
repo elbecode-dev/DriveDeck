@@ -133,6 +133,9 @@ msgstr "Napęd CD/DVD"
 msgid "CPU & Board"
 msgstr "Procesor i płyta główna"
 
+msgid "CPU, RAM and network below the toolbar"
+msgstr "CPU, RAM i sieć pod paskiem narzędzi"
+
 msgid "CPU, RAM and network in the title bar"
 msgstr "CPU, RAM i sieć na pasku tytułu"
 
@@ -714,9 +717,6 @@ msgstr "Nie znaleziono czujników temperatury ani wentylatorów. Być może trze
 
 msgid "No terminal program found"
 msgstr "Nie znaleziono programu terminala"
-
-msgid "Not available with the system window frame."
-msgstr "Niedostępne z systemową ramką okna."
 
 msgid "Not connected"
 msgstr "Niepołączony"

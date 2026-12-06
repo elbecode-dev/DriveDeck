@@ -5465,7 +5465,7 @@ class Backend(QObject):
 
     @pyqtProperty(bool, notify=displayPrefsChanged)
     def titleMonitor(self):
-        """CPU, RAM und Netz als Text im Titelbalken (nur sichtbar, solange weder Inspector noch Ribbon-Panel sie zeigen)."""
+        """CPU, RAM und Netz als Text im Titelbalken, mit Systemrahmen im Streifen unter der Leiste (nur solange weder Inspector noch Ribbon-Panel sie zeigen)."""
         return self._einst["title_monitor"]
 
     @pyqtSlot(bool)
@@ -6616,12 +6616,16 @@ QQC2.ApplicationWindow {
     }
     // Sparkline der letzten 60 s : Linie mit weich auslaufender Fläche darunter
     // Label, das beim Kürzen (…) den vollen Text als Tooltip zeigt : Titel, Namen und Statuszeilen mit variabler Länge
+    // Namen aus Firmware und Geräten bleiben Text. Labels : textFormat PlainText ; der Tooltip erkennt Markup von selbst,
+    // ein unsichtbares Zeichen nach « < » und « & » verhindert das, ohne etwas Sichtbares zu ändern
+    function tipPlain(s) { return String(s).replace(/([<&])/g, "$1\\u2060") }
     component ElideLabel: QQC2.Label {
+        textFormat: Text.PlainText
         elide: Text.ElideRight
         HoverHandler { id: elideHover }
         QQC2.ToolTip.visible: truncated && elideHover.hovered
         QQC2.ToolTip.delay: 400
-        QQC2.ToolTip.text: text
+        QQC2.ToolTip.text: win.tipPlain(text)
     }
     component Spark: Item {
         id: sp
@@ -8473,11 +8477,25 @@ QQC2.ApplicationWindow {
         else if (r.path)
             backend.openFolder(r.path)
     }
+    property var lastRevealed: null   // zuletzt gewählte Karte (Streifen, Issue #7) ; neu aufgebaut : navSel fehlt dann
+    // Der Streifen nimmt der Liste Höhe : nur nachrücken, wenn er die gewählte Karte unten angeschnitten hat ; wer
+    // weggescrollt hat, bleibt, wo er ist
+    function revealAfterStrip() {
+        const fl = scroll.contentItem as Flickable
+        const it = win.lastRevealed
+        if (!fl || !it || it.navSel !== true || infoStrip.height <= 0)
+            return
+        var y = it.mapToItem(fl.contentItem, 0, 0).y
+        var drueber = y + it.height + 10 - (fl.contentY + fl.height)
+        if (y >= fl.contentY && drueber > 0 && drueber <= infoStrip.height + 10)
+            revealItem(it)
+    }
     // Hält den gewählten Eintrag im sichtbaren Bereich des Hauptfensters (Aufruf aus den Karten, wenn sie gewählt werden)
     function revealItem(it) {
         const fl = scroll.contentItem as Flickable
         if (!fl || fl.contentY === undefined || !fl.contentItem)
             return
+        win.lastRevealed = it
         var y = it.mapToItem(fl.contentItem, 0, 0).y
         var oben = y - 58   // Platz für die Überschrift des Bereichs über der ersten Zeile ; ganz oben bleibt es bei 0
         var unten = y + it.height + 10
@@ -10596,23 +10614,13 @@ QQC2.ApplicationWindow {
                     spacing: 0
                     QQC2.CheckBox {
                         objectName: "setTitleMonitor"
-                        enabled: !win.sysDeko   // mit dem Systemrahmen gibt es kein eigenes Titelband (Issue #5)
-                        text: win.trad("CPU, RAM and network in the title bar")
+                        // mit dem Systemrahmen gibt es kein eigenes Titelband : die Werte stehen dann im Streifen unter der Leiste (Issue #7)
+                        text: win.sysDeko ? win.trad("CPU, RAM and network below the toolbar") : win.trad("CPU, RAM and network in the title bar")
                         checked: backend.titleMonitor
                         onToggled: { backend.setTitleMonitor(checked); checked = Qt.binding(function() { return backend.titleMonitor }) }
                         QQC2.ToolTip.visible: hovered
                         QQC2.ToolTip.delay: 600
                         QQC2.ToolTip.text: win.trad("Shown while neither the inspector nor the toolbar panel shows the live values.")
-                    }
-                    QQC2.Label {   // Hinweis statt Tooltip : ein abgeschaltetes Kästchen bekommt kein Hover
-                        objectName: "setTitleMonitorHint"
-                        visible: win.sysDeko
-                        Layout.fillWidth: true
-                        Layout.leftMargin: Kirigami.Units.gridUnit + Kirigami.Units.smallSpacing
-                        wrapMode: Text.Wrap
-                        font: win.kvLabelFont
-                        color: win.textSecondary
-                        text: win.trad("Not available with the system window frame.")
                     }
                     QQC2.CheckBox {
                         objectName: "setDriveTemp"
@@ -11323,11 +11331,12 @@ QQC2.ApplicationWindow {
                                                 Layout.fillWidth: true
                                                 elide: Text.ElideRight
                                                 font: modelData.m === true ? win.monoBadgeFont : win.badgeFont
+                                                textFormat: Text.PlainText
                                                 text: modelData.t
                                                 HoverHandler { id: infoHover }
                                                 QQC2.ToolTip.visible: infoHover.hovered && infoLabel.truncated
                                                 QQC2.ToolTip.delay: 400
-                                                QQC2.ToolTip.text: modelData.t
+                                                QQC2.ToolTip.text: win.tipPlain(modelData.t)
                                             }
                                         }
                                     }
@@ -11665,12 +11674,117 @@ QQC2.ApplicationWindow {
             }
 
 
+            // PROTOTYP (Issue #7) : schmaler Streifen direkt unter der Leiste, links Live-Werte, rechts Marke und Modell.
+            // Nur das, was sonst nirgends steht ; er liegt unter der Haarlinie der Leiste (Kopfhöhen bleiben) und nimmt
+            // der Leiste keine Breite. Höhe hängt nicht an den Messwerten : beim Start springt nichts.
+            Item {
+                id: infoStrip
+                objectName: "infoStrip"
+                readonly property bool needTele: backend.titleMonitor && win.sysDeko && !win.inspectorShown && !win.showPanel
+                readonly property bool needModel: win.pcModel !== "" && !win.quickShown && !win.inspectorShown && !win.showInfo
+                visible: needTele || needModel
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: visible ? Math.round(28 * win.fontGrow) : 0
+                onHeightChanged: if (height > 0) Qt.callLater(win.revealAfterStrip)
+
+                // Nebentextfarbe, solange sie auf diesem Grund 4,5 : 1 erreicht (WCAG AA) ; sonst volle Textfarbe, notfalls
+                // Richtung Weiß bzw. Schwarz gemischt (manche Fremdschemata kommen sonst nur auf 2,5 : 1)
+                function leuchte(r, g, b) {
+                    const f = function(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+                    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+                }
+                function lesbar(wunsch, voll, grund) {
+                    const lg = leuchte(grund.r, grund.g, grund.b)
+                    const kontrast = function(l) { return (Math.max(l, lg) + 0.05) / (Math.min(l, lg) + 0.05) }
+                    const a = wunsch.a
+                    if (kontrast(leuchte(a * wunsch.r + (1 - a) * grund.r, a * wunsch.g + (1 - a) * grund.g, a * wunsch.b + (1 - a) * grund.b)) >= 4.5)
+                        return wunsch
+                    const ziel = kontrast(1) >= kontrast(0) ? 1 : 0
+                    for (let i = 0; i < 10; i++) {
+                        const t = i / 10
+                        const r = voll.r + (ziel - voll.r) * t, g = voll.g + (ziel - voll.g) * t, b = voll.b + (ziel - voll.b) * t
+                        if (kontrast(leuchte(r, g, b)) >= 4.5)
+                            return Qt.rgba(r, g, b, 1)
+                    }
+                    return Qt.rgba(ziel, ziel, ziel, 1)
+                }
+                readonly property color schrift: lesbar(win.textSecondary, Kirigami.Theme.textColor, Kirigami.Theme.backgroundColor)
+
+                // Mausrad und Touchpad über dem Streifen scrollen die Liste darunter
+                WheelHandler {
+                    target: null
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: function(event) {
+                        const fl = scroll.contentItem as Flickable
+                        if (!fl)
+                            return
+                        const weg = event.pixelDelta.y !== 0 ? event.pixelDelta.y
+                                    : event.angleDelta.y / 120 * Application.styleHints.wheelScrollLines * 20
+                        fl.contentY = Math.max(0, Math.min(Math.max(0, fl.contentHeight - fl.height), fl.contentY - weg))
+                    }
+                }
+
+                readonly property var st: (backend && backend.sysStats) ? backend.sysStats : ({})
+                readonly property real innen: width - 56   // links 32 wie die Pfeile der Abschnittsköpfe, rechts 24
+                // Breiten aus dem längsten möglichen Text : Wahl der Fassung und Platz fürs Modell ändern sich nicht im Sekundentakt
+                TextMetrics { id: stripVollMax; font: win.monoBadgeFont; text: stripKurzMax.text + "   \u25BC 1023.9K \u25B2 1023.9K" }
+                TextMetrics { id: stripKurzMax; font: win.monoBadgeFont; text: "CPU 100 %   RAM 1023.9 " + win.trad("GB") }
+                readonly property bool mitNetz: stripVollMax.advanceWidth + (needModel ? 160 : 0) <= innen
+                readonly property real teleW: needTele ? Math.ceil(mitNetz ? stripVollMax.advanceWidth : stripKurzMax.advanceWidth) : 0
+
+                QQC2.Label {
+                    id: stripTele
+                    objectName: "stripTele"
+                    visible: infoStrip.needTele
+                    anchors.left: parent.left
+                    anchors.leftMargin: 32
+                    anchors.verticalCenter: parent.verticalCenter
+                    font: win.monoBadgeFont
+                    color: infoStrip.schrift
+                    textFormat: Text.PlainText
+                    text: infoStrip.st.cpu === undefined ? ""
+                          : "CPU " + infoStrip.st.cpu + " %   RAM " + win.taille(infoStrip.st.ramUsed)
+                            + (infoStrip.mitNetz ? "   \u25BC " + win.rateMini(infoStrip.st.down) + " \u25B2 " + win.rateMini(infoStrip.st.up) : "")
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
+                QQC2.Label {
+                    id: stripModel
+                    objectName: "stripModel"
+                    visible: infoStrip.needModel
+                    anchors.right: parent.right
+                    anchors.rightMargin: 24
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, Math.max(0, infoStrip.innen - infoStrip.teleW - (infoStrip.needTele ? 24 : 0)))
+                    elide: Text.ElideRight
+                    font: win.badgeFont
+                    color: infoStrip.schrift
+                    textFormat: Text.PlainText
+                    text: win.pcModel
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                    HoverHandler { id: stripModelHover }
+                    QQC2.ToolTip.visible: stripModelHover.hovered && truncated
+                    QQC2.ToolTip.delay: 400
+                    QQC2.ToolTip.text: win.tipPlain(text)
+                }
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: win.dividerW
+                    color: win.hairline
+                }
+            }
+
             QQC2.ScrollView {
                 id: scroll
                 objectName: "mainScroll"
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.top: parent.top
+                anchors.top: infoStrip.bottom
                 anchors.bottom: parent.bottom
                 contentWidth: availableWidth
 
@@ -12921,6 +13035,7 @@ QQC2.ApplicationWindow {
                             objectName: "heroModel"
                             // Issue #6 : Marke und Modell des Rechners statt « This PC · 12 items » ; abgeschaltet oder ohne
                             // DMI-Daten wie früher. Voller Name und Anzahl im Tooltip
+                            textFormat: Text.PlainText
                             text: win.pcModel !== "" ? win.pcModel : (win.title === win.trad("This PC") ? "" : win.trad("This PC") + " · ") + win.itemCountText
                             font: win.kvFont
                             color: win.textSecondary
@@ -12929,7 +13044,7 @@ QQC2.ApplicationWindow {
                             HoverHandler { id: heroSubHover }
                             QQC2.ToolTip.visible: heroSubHover.hovered && (win.pcModel !== "" || truncated)
                             QQC2.ToolTip.delay: 600
-                            QQC2.ToolTip.text: win.pcModel !== "" ? win.pcModel + "\\n" + win.itemCountText : text
+                            QQC2.ToolTip.text: win.tipPlain(win.pcModel !== "" ? win.pcModel + "\\n" + win.itemCountText : text)
                         }
                     }
                 }

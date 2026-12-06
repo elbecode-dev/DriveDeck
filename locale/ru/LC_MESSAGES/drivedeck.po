@@ -133,6 +133,9 @@ msgstr "CD/DVD-дисковод"
 msgid "CPU & Board"
 msgstr "Процессор и плата"
 
+msgid "CPU, RAM and network below the toolbar"
+msgstr "ЦП, ОЗУ и сеть под панелью инструментов"
+
 msgid "CPU, RAM and network in the title bar"
 msgstr "ЦП, ОЗУ и сеть в заголовке окна"
 
@@ -714,9 +717,6 @@ msgstr "Датчики температуры и вентиляторов не �
 
 msgid "No terminal program found"
 msgstr "Программа терминала не найдена"
-
-msgid "Not available with the system window frame."
-msgstr "Недоступно с системной рамкой окна."
 
 msgid "Not connected"
 msgstr "Не подключено"

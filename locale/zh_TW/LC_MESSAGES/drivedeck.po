@@ -133,6 +133,9 @@ msgstr "CD/DVD 光碟機"
 msgid "CPU & Board"
 msgstr "CPU 與主機板"
 
+msgid "CPU, RAM and network below the toolbar"
+msgstr "工具列下方的 CPU、記憶體與網路"
+
 msgid "CPU, RAM and network in the title bar"
 msgstr "標題列中的 CPU、記憶體與網路"
 
@@ -714,9 +717,6 @@ msgstr "找不到溫度或風扇感測器。可能需要載入主機板的感測
 
 msgid "No terminal program found"
 msgstr "找不到終端機程式"
-
-msgid "Not available with the system window frame."
-msgstr "使用系統視窗邊框時無法使用。"
 
 msgid "Not connected"
 msgstr "未連線"

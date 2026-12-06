@@ -133,6 +133,9 @@ msgstr "Unità CD/DVD"
 msgid "CPU & Board"
 msgstr "CPU e scheda madre"
 
+msgid "CPU, RAM and network below the toolbar"
+msgstr "CPU, RAM e rete sotto la barra degli strumenti"
+
 msgid "CPU, RAM and network in the title bar"
 msgstr "CPU, RAM e rete nella barra del titolo"
 
@@ -714,9 +717,6 @@ msgstr "Non sono stati trovati sensori di temperatura o delle ventole. Potrebbe 
 
 msgid "No terminal program found"
 msgstr "Nessun programma terminale trovato"
-
-msgid "Not available with the system window frame."
-msgstr "Non disponibile con la cornice di finestra del sistema."
 
 msgid "Not connected"
 msgstr "Non connesso"

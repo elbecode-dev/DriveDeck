@@ -133,6 +133,9 @@ msgstr "CD/DVD ドライブ"
 msgid "CPU & Board"
 msgstr "CPU とマザーボード"
 
+msgid "CPU, RAM and network below the toolbar"
+msgstr "ツールバーの下に CPU・RAM・ネットワーク"
+
 msgid "CPU, RAM and network in the title bar"
 msgstr "タイトルバーに CPU・RAM・ネットワーク"
 
@@ -714,9 +717,6 @@ msgstr "温度センサーやファンのセンサーが見つかりませんで
 
 msgid "No terminal program found"
 msgstr "ターミナルプログラムが見つかりません"
-
-msgid "Not available with the system window frame."
-msgstr "システムのウィンドウ枠では使用できません。"
 
 msgid "Not connected"
 msgstr "未接続"

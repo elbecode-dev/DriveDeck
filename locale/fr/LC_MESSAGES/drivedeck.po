@@ -133,6 +133,9 @@ msgstr "Lecteur CD/DVD"
 msgid "CPU & Board"
 msgstr "Processeur et carte mère"
 
+msgid "CPU, RAM and network below the toolbar"
+msgstr "Processeur, mémoire et réseau sous la barre d'outils"
+
 msgid "CPU, RAM and network in the title bar"
 msgstr "Processeur, mémoire et réseau dans la barre de titre"
 
@@ -714,9 +717,6 @@ msgstr "Aucun capteur de température ou de ventilateur n'a été trouvé. Il fa
 
 msgid "No terminal program found"
 msgstr "Aucun programme de terminal trouvé"
-
-msgid "Not available with the system window frame."
-msgstr "Indisponible avec le cadre de fenêtre du système."
 
 msgid "Not connected"
 msgstr "Non connecté"
