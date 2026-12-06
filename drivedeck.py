@@ -138,8 +138,8 @@ def _erstes_vorhandenes(*pfade):
     return next((p for p in pfade if os.path.isdir(p)), pfade[0])
 
 
-# Sprachdateien : installiert, sonst direkt neben dem Programm (Start aus dem Projektordner)
-LANG_DIR = _erstes_vorhandenes(os.path.join(DATA_DIR, "locale"), os.path.join(SCRIPT_DIR, "locale"))
+# Sprachdateien : direkt neben dem Programm (Start aus dem Projektordner, passend zu dessen Texten), sonst installiert
+LANG_DIR = _erstes_vorhandenes(os.path.join(SCRIPT_DIR, "locale"), os.path.join(DATA_DIR, "locale"))
 LANG_ALIAS = {"pt": "pt_BR", "pt_PT": "pt_BR", "zh": "zh_CN", "zh_SG": "zh_CN",
               "zh_HK": "zh_TW", "zh_MO": "zh_TW"}
 
@@ -13828,7 +13828,7 @@ QQC2.ApplicationWindow {
 """
 
 
-APP_VERSION = '2.7.1'
+APP_VERSION = '2.7.2'
 APP_AUTEUR = """Original Copyright (C) 2026 naykkalak
 Modified and maintained by Christian (2026), with help from his son Leon"""
 APP_LICENCE = 'GPL-3.0-or-later'

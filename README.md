@@ -69,6 +69,12 @@ Folders, drives, network shares, printers and a full hardware inspector – in o
 
 ## 🆕 What's new
 
+**2.7.2**
+
+- 📊 **Info strip below the toolbar:** live CPU, RAM and network on the left, your PC's brand and model on the right –
+  only what is not visible elsewhere, for example with the system window frame, or with the sidebar and inspector
+  hidden. *(Idea by Sadi58, [#7](https://github.com/elbecode-dev/DriveDeck/issues/7))*
+
 **2.7.1**
 
 - 🔒 **Security and robustness fixes:** the interface no longer loads anything from the network (a drive, share or
@@ -153,7 +159,8 @@ A separate, resizable hardware inspector. Every card leads with the key figures,
 ### 📐 Fits any window size
 
 On narrow windows the ribbon turns into a **compact toolbar** with the same commands, and the live CPU, RAM and network
-values move into the title bar. Prefer it always? One switch in the settings. On wide windows the **inspector** column
+values move into the title bar – with the system window frame into a slim strip below the toolbar. Prefer it always?
+One switch in the settings. On wide windows the **inspector** column
 appears on the right (`Ctrl+I`). **Drag the line** next to the sidebar or the inspector to make it wider or narrower;
 a double click restores the standard width.
 
@@ -237,6 +244,10 @@ The window remembers its size, supports 13 languages and uses your own system co
   item count as before. The item count moved to the tooltip. With the sidebar hidden, the model appears in the system
   card of the toolbar and in the inspector header. Prefer the item count? Turn off *Show the PC model instead of the
   item count* in the settings. *(Idea by Sadi58, [#6](https://github.com/elbecode-dev/DriveDeck/issues/6).)*
+- **Info strip below the toolbar** for what would otherwise be hidden: live CPU, RAM and network on the left (with the
+  system window frame, when neither the inspector nor the toolbar panel shows them) and the PC's brand and model on the
+  right (when the sidebar, the inspector and the toolbar's system card are all not shown). Otherwise it takes no space.
+  *(Idea by Sadi58, [#7](https://github.com/elbecode-dev/DriveDeck/issues/7).)*
 - **Resizable side columns.** Drag the line between the sidebar or the inspector and the middle to make the column
   wider or narrower – handy for long drive names or a long PC model. A double click restores the standard width, and
   DriveDeck remembers your widths. The middle column always keeps enough room.
@@ -246,7 +257,7 @@ The window remembers its size, supports 13 languages and uses your own system co
   (traffic lights or Plasma style, in the order set in KWin) and the **system window frame** (title bar, border and
   buttons from your KWin window decoration; takes effect after *Restart now*; the toolbar then sits directly under the
   KWin title bar, with the inspector toggle at its right end), which sections are shown, the live displays
-  (CPU, RAM and network in the title bar, drive temperature and drive activity on the cards – each can be switched off),
+  (CPU, RAM and network in the title bar or, with the system window frame, below the toolbar; drive temperature and drive activity on the cards – each can be switched off),
   the warning threshold and desktop notifications. `Esc` closes it; every control is reachable with Tab and has a
   screen-reader name.
 - **Desktop notifications (optional).** When switched on in the settings, DriveDeck notifies you once per drive and
@@ -343,9 +354,15 @@ The window remembers its size, supports 13 languages and uses your own system co
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
 
+### 2.7.2 – 2026-12-06
+
+The current release: a slim info strip below the toolbar for live CPU, RAM and network and the PC's brand and model when
+they are not visible elsewhere (thanks to Sadi58, [#7](https://github.com/elbecode-dev/DriveDeck/issues/7)); model names
+are shown literally everywhere.
+
 ### 2.7.1 – 2026-11-30
 
-The current release: fixes from an overnight audit of 2.7.0 – the interface refuses to load anything from the network,
+Fixes from an overnight audit of 2.7.0 – the interface refuses to load anything from the network,
 DriveDeck starts even with a damaged interface cache, and hint and status text in light colour schemes reach WCAG AA
 contrast. The README now says exactly when DriveDeck uses the network.
 
@@ -526,7 +543,7 @@ agree). It can also switch on the CUPS and Avahi services so that printers show 
 
 ```bash
 git clone https://github.com/elbecode-dev/DriveDeck.git
-cd drivedeck
+cd DriveDeck
 bash install.sh
 ```
 
@@ -604,7 +621,7 @@ Quality audits (stress, performance, code and UI) and what they found are summar
   program unless the original project bundles them.
 - DriveDeck (fork changes, new features, name and icon): Christian, 2026
 - Thanks to **3Shadow3S** for the PyQt6 file-name diagnosis behind the installer hint ([#3](https://github.com/elbecode-dev/DriveDeck/issues/3)).
-- Thanks to **Sadi58** for the settings ideas in 2.5.0 – monochrome toolbar icons and switchable live displays ([#4](https://github.com/elbecode-dev/DriveDeck/issues/4)) –, the window button styles, system window frame and *Configure DriveDeck* in the toolbar ([#5](https://github.com/elbecode-dev/DriveDeck/issues/5)), the PC brand and model in the sidebar ([#6](https://github.com/elbecode-dev/DriveDeck/issues/6)), and earlier for the click mode and the warning threshold.
+- Thanks to **Sadi58** for the settings ideas in 2.5.0 – monochrome toolbar icons and switchable live displays ([#4](https://github.com/elbecode-dev/DriveDeck/issues/4)) –, the window button styles, system window frame and *Configure DriveDeck* in the toolbar ([#5](https://github.com/elbecode-dev/DriveDeck/issues/5)), the PC brand and model in the sidebar ([#6](https://github.com/elbecode-dev/DriveDeck/issues/6)), the info strip below the toolbar ([#7](https://github.com/elbecode-dev/DriveDeck/issues/7)), and earlier for the click mode and the warning threshold.
 
 ## 🤖 AI assistance
 

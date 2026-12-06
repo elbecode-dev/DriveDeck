@@ -10,6 +10,30 @@ hidden and everything else works).
 
 ---
 
+## 2.7.2 – 2026-12-06
+
+### Added
+- **Info strip below the toolbar.** A slim strip directly below the toolbar shows what is not visible anywhere else:
+  live CPU, RAM and network values on the left and the computer's brand and model on the right.
+  - The live values appear with the **system window frame** (KWin draws the title bar, so DriveDeck's own title band is
+    missing) when neither the inspector nor the toolbar panel shows them.
+  - The model appears when the sidebar, the inspector and the info card of the toolbar are all not shown, with either
+    window frame.
+  - When there is nothing to show, the strip takes no space. On narrow windows the network values are left out and a
+    long model name is shortened (full name in the tooltip). The mouse wheel over the strip scrolls the list.
+  - Idea by Sadi58 ([#7](https://github.com/elbecode-dev/DriveDeck/issues/7)).
+
+### Changed
+- With the system window frame, the live-values setting is no longer greyed out; it is called *CPU, RAM and network
+  below the toolbar* there.
+
+### Fixed
+- **PC model names are shown literally.** In the info card of the toolbar, the sidebar header and the inspector header,
+  a model string from the firmware containing tags was read as formatted text. Shortened names in tooltips are literal
+  too.
+- A start from the project folder uses the translation files next to `drivedeck.py`, even when an older DriveDeck is
+  installed.
+
 ## 2.7.1 – 2026-11-30
 
 ### Security

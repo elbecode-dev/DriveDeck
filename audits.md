@@ -1434,6 +1434,41 @@ above). Worker threads: no in-place change of shared state, no timer calls from 
 The real desktop (KWin, real pointer, real screen contrast), placeholder colours of the real Breeze style, switching
 the colour scheme while DriveDeck runs, and `checkupdates` traffic beyond reading the code.
 
+## 5aj. Info strip below the toolbar, before 2.7.2 (issue #7, 2026-12-06)
+
+New in 2.7.2: a strip below the toolbar for the live values and the PC model, only for what is not visible elsewhere.
+All tests ran offscreen with a temporary `HOME`; the released 2.7.1 served as the reference.
+
+### Found and fixed
+
+- With the system window frame the live-values setting stayed greyed out although the strip shows those values; it is
+  now enabled there with its own label (12 translations).
+- The mouse wheel did nothing over the strip; a selected card at the bottom could be cut off when the strip appeared;
+  secondary text reached only 2.5 : 1 in some third-party colour schemes.
+- A model string containing tags was read as rich text in the strip tooltip and, already in 2.7.1, in the info card,
+  the sidebar header and the inspector header. Labels are plain text now, tooltips are kept literal.
+- A start from the project folder loaded the translations of the installed older version.
+
+### Checked on the release state
+
+- 171 test runs, 28,494 checks passed, 2 failed: an artificial model name containing a newline makes the strip label
+  1 px taller than the strip, in both frame modes. The firmware value is a single line, so this is left as is. The same
+  scripted test also injects an empty system-information record, which gives one QML warning in the toolbar's logo
+  line (unchanged since 2.7.1, not seen in any normal start).
+- Visibility and geometry at window widths from 800 to 3840 px in both frame modes; never both strip and another place
+  for the same values.
+- Layout and settings dialog in all 13 languages, with large fonts (14, 18, 24 pt) in English, German and Russian.
+- Startup in 20 configurations without jumping.
+- Strip text contrast in 74 colour schemes: lowest 4.52 : 1.
+- Screenshots compared with 2.7.1: apart from the version number, differences only where the inspector shows live
+  values (same as 2.7.1 against itself) and where the scroll bar appears because the strip takes 31 px.
+- 2,000 random actions: idle CPU 0.93 % (2.7.1: 0.95 %), memory 205 MiB (2.7.1: 204 MiB), no QML messages.
+- pyright 0; qmllint three more `unqualified` than 2.7.1, nothing else; 518 strings per language.
+
+### Not verified
+
+The real desktop beyond a short look by Christian (glass, KWin, Wayland), screen readers, runs of several hours.
+
 ## 6. Not verified
 
 These need a real desktop session and were **not** covered by the offscreen tests:
