@@ -1469,6 +1469,54 @@ All tests ran offscreen with a temporary `HOME`; the released 2.7.1 served as th
 
 The real desktop beyond a short look by Christian (glass, KWin, Wayland), screen readers, runs of several hours.
 
+## 5ak. Drive details in Properties, before 2.8.0 (issue #8, 2026-12-10)
+
+New in 2.8.0: kind badge, model, firmware and serial number in the Properties window, temperature shown once, scrolling
+dialog. All tests ran offscreen with a temporary `HOME`; drive data was injected with test values, the real drives were
+only read.
+
+### Decisions
+
+- **No brand row.** No system source reports a brand (udev and `lsblk` give the model string, and for ATA drives the
+  vendor field is just "ATA"; behind a USB adapter it is the adapter's truncated vendor, "FIKWOT F"). Deriving it from the
+  start of the model name would need a table that is wrong for some drives, so only the model is shown. For USB devices
+  the reported vendor is put in front when it says something and the model does not start with it ("Seagate BUP BK").
+- **Source:** `lsblk -d` on the whole drive behind the partition (2 ms, no root), in a worker thread, cached in memory for
+  ten minutes and dropped when the drive leaves the disk list (a different stick under the same device name must not
+  show the old data). Never written to `disques-cache.json` (the disk list is cached there in plain text), settings or logs;
+  a scan of the whole temporary `HOME` after the test found no serial number.
+- **Opening waits for the data** for at most 250 ms, so the window appears complete and does not grow afterwards.
+
+### Found and fixed
+
+- The temperature appeared twice (Properties: drive data and SMART list; inspector too), with different values (32.9 and
+  33 °C). It now comes from one source.
+- In 2.7.2 the Properties window was higher than the smallest main window (800 × 520) for a USB drive: the *Rename* button
+  lay under *Close*. The content scrolls now and the window stays inside the main window.
+- With a ScrollView as content the Plasma style drops the dialog padding (18 px) and the cards behind the dialog drew their
+  icons through the scrolling content; both fixed (explicit padding, opaque background of the scroll area).
+- Two bugs found by the tests before the first release: the type text of a drive made the layout wider than the window
+  with large fonts, and a width rounded down by half a pixel cut "Removable disk".
+
+### Checked
+
+- 42 checks of the data logic: NVMe, SATA SSD and HDD, USB stick, USB SSD and HDD, adapter without serial, virtio, empty
+  records, control characters, markup (`<b>`, `<img src="http://…">`), CJK, 500-character values, useless serial numbers
+  (`0000…`, one repeated character, `0123456789ABCDEF`), hostile device names (`../../etc/passwd`, `/dev/sda; rm -rf /`).
+- 37 checks of the dialog in all 13 languages and, in five of them, at 14, 18 and 24 pt: values and labels, mask and
+  reveal, copy to the clipboard, keyboard focus and names of both buttons, no value wider than the window, long model
+  names shortened and shown as plain text, window sizes 800 × 520, 1000 × 640 and 1400 × 1000, late data.
+- 1,500 random actions (dialog, inspector, window sizes, SMART and temperature updates): no QML message; memory 197 MB
+  (2.7.2: 189 MB), idle CPU 1.1 % (2.7.2: 1.3 %).
+- pyright 0; qmllint only more `unqualified` warnings of the known kind; 533 strings in each of the 12 translations.
+- On this machine's drives (two NVMe, a USB SSD and a USB HDD) the data was read correctly; Christian confirmed the
+  window on his real desktop.
+
+### Not verified
+
+Drives of other makes (SATA behind a RAID controller, SD cards, eMMC, drives behind USB bridges that hide the real model),
+a screen reader, and the translations of the 15 new texts by native speakers.
+
 ## 6. Not verified
 
 These need a real desktop session and were **not** covered by the offscreen tests:

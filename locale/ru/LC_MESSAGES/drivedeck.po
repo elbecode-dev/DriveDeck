@@ -250,6 +250,9 @@ msgstr "Копировать имя"
 msgid "Copy path"
 msgstr "Копировать путь"
 
+msgid "Copy serial number"
+msgstr "Копировать серийный номер"
+
 msgid "Copy specs"
 msgstr "Копировать характеристики"
 
@@ -388,6 +391,12 @@ msgstr "Коррекция ошибок"
 msgid "Export full report…"
 msgstr "Экспортировать полный отчёт…"
 
+msgid "External HDD"
+msgstr "Внешний HDD"
+
+msgid "External SSD"
+msgstr "Внешний SSD"
+
 msgid "Failed"
 msgstr "Сбой"
 
@@ -420,6 +429,9 @@ msgstr "Плёнка"
 
 msgid "Firmware"
 msgstr "Прошивка"
+
+msgid "Firmware:"
+msgstr "Прошивка:"
 
 msgid "Flatbed"
 msgstr "Планшет"
@@ -475,8 +487,14 @@ msgstr "Графический планшет"
 msgid "Gray"
 msgstr "Серый"
 
+msgid "HDD"
+msgstr "HDD"
+
 msgid "Health"
 msgstr "Состояние"
+
+msgid "Hide serial number"
+msgstr "Скрыть серийный номер"
 
 msgid "IPv4 address"
 msgstr "Адрес IPv4"
@@ -631,6 +649,9 @@ msgstr "Свернуть"
 msgid "Model"
 msgstr "Модель"
 
+msgid "Model:"
+msgstr "Модель:"
+
 msgid "Module {n}"
 msgstr "Модуль {n}"
 
@@ -663,6 +684,9 @@ msgstr "Музыка"
 
 msgid "My NAS"
 msgstr "Мой NAS"
+
+msgid "NVMe SSD"
+msgstr "NVMe SSD"
 
 msgid "NVMe controller {slot}"
 msgstr "Контроллер NVMe {slot}"
@@ -961,6 +985,9 @@ msgstr "Сейчас"
 msgid "Running"
 msgstr "Выполняется"
 
+msgid "SATA SSD"
+msgstr "SATA SSD"
+
 msgid "SATA and RAID controllers"
 msgstr "Контроллеры SATA и RAID"
 
@@ -972,6 +999,9 @@ msgstr "Канал SATA {n}"
 
 msgid "SATA links"
 msgstr "Каналы SATA"
+
+msgid "SD card"
+msgstr "SD-карта"
 
 msgid "SMART health"
 msgstr "Состояние SMART"
@@ -1030,6 +1060,9 @@ msgstr "Отправить тестовое уведомление"
 msgid "Sensors & fans"
 msgstr "Датчики и вентиляторы"
 
+msgid "Serial number:"
+msgstr "Серийный номер:"
+
 msgid "Server address:"
 msgstr "Адрес сервера:"
 
@@ -1059,6 +1092,9 @@ msgstr "Податчик листов"
 
 msgid "Show"
 msgstr "Показать"
+
+msgid "Show serial number"
+msgstr "Показать серийный номер"
 
 msgid "Show the PC model instead of the item count"
 msgstr "Показывать модель ПК вместо количества элементов"
@@ -1294,6 +1330,9 @@ msgstr "USB-устройства"
 msgid "USB host controllers"
 msgstr "Хост-контроллеры USB"
 
+msgid "USB stick"
+msgstr "USB-накопитель"
+
 msgid "Uncorrectable sectors"
 msgstr "Неисправимые секторы"
 
@@ -1405,6 +1444,9 @@ msgstr "выключено"
 msgid "driver {name}"
 msgstr "драйвер {name}"
 
+msgid "eMMC"
+msgstr "eMMC"
+
 msgid "empty"
 msgstr "пусто"
 
@@ -1428,6 +1470,9 @@ msgstr "gdbus не найден или превышено время ожида�
 
 msgid "half duplex"
 msgstr "полудуплекс"
+
+msgid "hidden"
+msgstr "скрыт"
 
 msgid "limit {n} %"
 msgstr "порог {n} %"

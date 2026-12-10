@@ -250,6 +250,9 @@ msgstr "复制名称"
 msgid "Copy path"
 msgstr "复制路径"
 
+msgid "Copy serial number"
+msgstr "复制序列号"
+
 msgid "Copy specs"
 msgstr "复制规格"
 
@@ -388,6 +391,12 @@ msgstr "纠错"
 msgid "Export full report…"
 msgstr "导出完整报告…"
 
+msgid "External HDD"
+msgstr "外置 HDD"
+
+msgid "External SSD"
+msgstr "外置 SSD"
+
 msgid "Failed"
 msgstr "失败"
 
@@ -420,6 +429,9 @@ msgstr "胶片"
 
 msgid "Firmware"
 msgstr "固件"
+
+msgid "Firmware:"
+msgstr "固件:"
 
 msgid "Flatbed"
 msgstr "平板"
@@ -475,8 +487,14 @@ msgstr "数位板"
 msgid "Gray"
 msgstr "灰色"
 
+msgid "HDD"
+msgstr "HDD"
+
 msgid "Health"
 msgstr "健康状况"
+
+msgid "Hide serial number"
+msgstr "隐藏序列号"
 
 msgid "IPv4 address"
 msgstr "IPv4 地址"
@@ -631,6 +649,9 @@ msgstr "最小化"
 msgid "Model"
 msgstr "型号"
 
+msgid "Model:"
+msgstr "型号:"
+
 msgid "Module {n}"
 msgstr "模块 {n}"
 
@@ -663,6 +684,9 @@ msgstr "音乐"
 
 msgid "My NAS"
 msgstr "我的 NAS"
+
+msgid "NVMe SSD"
+msgstr "NVMe SSD"
 
 msgid "NVMe controller {slot}"
 msgstr "NVMe 控制器 {slot}"
@@ -961,6 +985,9 @@ msgstr "当前"
 msgid "Running"
 msgstr "运行中"
 
+msgid "SATA SSD"
+msgstr "SATA SSD"
+
 msgid "SATA and RAID controllers"
 msgstr "SATA 和 RAID 控制器"
 
@@ -972,6 +999,9 @@ msgstr "SATA 链路 {n}"
 
 msgid "SATA links"
 msgstr "SATA 链路"
+
+msgid "SD card"
+msgstr "SD 卡"
 
 msgid "SMART health"
 msgstr "SMART 健康状况"
@@ -1030,6 +1060,9 @@ msgstr "发送测试通知"
 msgid "Sensors & fans"
 msgstr "传感器和风扇"
 
+msgid "Serial number:"
+msgstr "序列号:"
+
 msgid "Server address:"
 msgstr "服务器地址:"
 
@@ -1059,6 +1092,9 @@ msgstr "进纸器"
 
 msgid "Show"
 msgstr "显示"
+
+msgid "Show serial number"
+msgstr "显示序列号"
 
 msgid "Show the PC model instead of the item count"
 msgstr "显示电脑型号而非项目数量"
@@ -1294,6 +1330,9 @@ msgstr "USB 设备"
 msgid "USB host controllers"
 msgstr "USB 主机控制器"
 
+msgid "USB stick"
+msgstr "U 盘"
+
 msgid "Uncorrectable sectors"
 msgstr "无法纠正的扇区"
 
@@ -1405,6 +1444,9 @@ msgstr "已禁用"
 msgid "driver {name}"
 msgstr "驱动程序 {name}"
 
+msgid "eMMC"
+msgstr "eMMC"
+
 msgid "empty"
 msgstr "空"
 
@@ -1428,6 +1470,9 @@ msgstr "未找到 gdbus 或已超时。"
 
 msgid "half duplex"
 msgstr "半双工"
+
+msgid "hidden"
+msgstr "已隐藏"
 
 msgid "limit {n} %"
 msgstr "阈值 {n} %"

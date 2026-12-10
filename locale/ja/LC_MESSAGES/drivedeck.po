@@ -250,6 +250,9 @@ msgstr "名前をコピー"
 msgid "Copy path"
 msgstr "パスをコピー"
 
+msgid "Copy serial number"
+msgstr "シリアル番号をコピー"
+
 msgid "Copy specs"
 msgstr "仕様をコピー"
 
@@ -388,6 +391,12 @@ msgstr "エラー訂正"
 msgid "Export full report…"
 msgstr "完全なレポートをエクスポート…"
 
+msgid "External HDD"
+msgstr "外付け HDD"
+
+msgid "External SSD"
+msgstr "外付け SSD"
+
 msgid "Failed"
 msgstr "失敗"
 
@@ -420,6 +429,9 @@ msgstr "フィルム"
 
 msgid "Firmware"
 msgstr "ファームウェア"
+
+msgid "Firmware:"
+msgstr "ファームウェア:"
 
 msgid "Flatbed"
 msgstr "フラットベッド"
@@ -475,8 +487,14 @@ msgstr "ペンタブレット"
 msgid "Gray"
 msgstr "グレー"
 
+msgid "HDD"
+msgstr "HDD"
+
 msgid "Health"
 msgstr "健康状態"
+
+msgid "Hide serial number"
+msgstr "シリアル番号を非表示"
 
 msgid "IPv4 address"
 msgstr "IPv4 アドレス"
@@ -631,6 +649,9 @@ msgstr "最小化"
 msgid "Model"
 msgstr "モデル"
 
+msgid "Model:"
+msgstr "モデル:"
+
 msgid "Module {n}"
 msgstr "モジュール {n}"
 
@@ -663,6 +684,9 @@ msgstr "ミュージック"
 
 msgid "My NAS"
 msgstr "マイ NAS"
+
+msgid "NVMe SSD"
+msgstr "NVMe SSD"
 
 msgid "NVMe controller {slot}"
 msgstr "NVMe コントローラー {slot}"
@@ -961,6 +985,9 @@ msgstr "現在"
 msgid "Running"
 msgstr "実行中"
 
+msgid "SATA SSD"
+msgstr "SATA SSD"
+
 msgid "SATA and RAID controllers"
 msgstr "SATA / RAID コントローラー"
 
@@ -972,6 +999,9 @@ msgstr "SATA リンク {n}"
 
 msgid "SATA links"
 msgstr "SATA リンク"
+
+msgid "SD card"
+msgstr "SD カード"
 
 msgid "SMART health"
 msgstr "SMART の健康状態"
@@ -1030,6 +1060,9 @@ msgstr "テスト通知を送信"
 msgid "Sensors & fans"
 msgstr "センサーとファン"
 
+msgid "Serial number:"
+msgstr "シリアル番号:"
+
 msgid "Server address:"
 msgstr "サーバーのアドレス:"
 
@@ -1059,6 +1092,9 @@ msgstr "シートフィーダー"
 
 msgid "Show"
 msgstr "表示"
+
+msgid "Show serial number"
+msgstr "シリアル番号を表示"
 
 msgid "Show the PC model instead of the item count"
 msgstr "項目数の代わりに PC のモデルを表示する"
@@ -1294,6 +1330,9 @@ msgstr "USB デバイス"
 msgid "USB host controllers"
 msgstr "USB ホストコントローラー"
 
+msgid "USB stick"
+msgstr "USB メモリ"
+
 msgid "Uncorrectable sectors"
 msgstr "訂正不能セクター"
 
@@ -1405,6 +1444,9 @@ msgstr "無効"
 msgid "driver {name}"
 msgstr "ドライバー {name}"
 
+msgid "eMMC"
+msgstr "eMMC"
+
 msgid "empty"
 msgstr "空"
 
@@ -1428,6 +1470,9 @@ msgstr "gdbus が見つからないか、タイムアウトしました。"
 
 msgid "half duplex"
 msgstr "半二重"
+
+msgid "hidden"
+msgstr "非表示"
 
 msgid "limit {n} %"
 msgstr "しきい値 {n} %"

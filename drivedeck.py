@@ -955,6 +955,86 @@ def laufwerk_ist_usb(base):
         return False
 
 
+_HERSTELLER_OHNE_AUSSAGE = {"", "ata", "nvme", "usb", "generic", "unknown", "scsi"}   # Herstellerfeld des Kernels ohne Marke
+_SERIEN_UNBRAUCHBAR = {"unknown", "none", "n/a", "0123456789abcdef", "123456789abcdef"}
+
+
+def _text_rein(wert):
+    """Ein Feld aus lsblk als einzeilige Zeichenkette : ohne Steuerzeichen, ohne doppelte Leerzeichen."""
+    return re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", str(wert or ""))).strip()
+
+
+def seriennummer_brauchbar(wert):
+    """Seriennummer, wenn sie etwas aussagt : viele billige Sticks melden 0000… oder bei jedem Gerät dieselbe Folge."""
+    s = _text_rein(wert)
+    if len(s) < 4 or len(set(s.replace(" ", ""))) < 2 or s.lower() in _SERIEN_UNBRAUCHBAR:
+        return ""
+    return s
+
+
+def laufwerksart(name, tran, rota, rm):
+    """Bauart als Kurzcode : nvme, ssd, hdd, usb-ssd, usb-hdd, usb-stick, sd, emmc ; "" wenn unklar (z. B. virtuelle Platten)."""
+    tran = (tran or "").lower()
+    if name.startswith("mmcblk"):
+        return {"SD": "sd", "MMC": "emmc"}.get(_lese("/sys/block/%s/device/type" % name).upper(), "")
+    if tran == "nvme" or (not tran and name.startswith("nvme")):
+        return "nvme"
+    if tran == "usb":
+        return "usb-hdd" if _vrai(rota) else ("usb-stick" if _vrai(rm) else "usb-ssd")
+    if tran in ("sata", "ata", "sas"):
+        return "hdd" if _vrai(rota) else "ssd"
+    return ""
+
+
+def laufwerk_aus_lsblk(name, e):
+    """{model, firmware, serial, kind} aus einem lsblk-Eintrag der ganzen Platte ; fehlende Werte "" ; None ohne jede Angabe.
+    Das Modell steht so da, wie die Platte es meldet : eine Marke wird nicht geraten. Nur bei USB-Geräten kommt der gemeldete
+    Hersteller davor (Stick, Gehäuse), wenn er nicht schon im Modell steht und etwas aussagt (nicht « ATA »)."""
+    tran = _text_rein(e.get("tran")).lower()
+    modell = _text_rein(e.get("model"))
+    hersteller = _text_rein(e.get("vendor"))
+    if tran == "usb" and modell and hersteller.lower() not in _HERSTELLER_OHNE_AUSSAGE \
+            and not modell.lower().startswith(hersteller.lower()):
+        modell = hersteller + " " + modell
+    res = {"model": modell, "firmware": _text_rein(e.get("rev")), "serial": seriennummer_brauchbar(e.get("serial")),
+           "kind": laufwerksart(name, tran, e.get("rota"), e.get("rm"))}
+    return res if (res["model"] or res["firmware"] or res["serial"]) else None
+
+
+def _hinter_mehreren_platten(name):
+    """True, wenn hinter dem Gerät mehrere Platten stehen (RAID, LVM über mehrere Platten) : ein Modell wäre dann irreführend."""
+    for _ in range(8):
+        slaves = glob.glob("/sys/class/block/%s/slaves/*" % name)
+        if len(slaves) > 1:
+            return True
+        if slaves:
+            name = os.path.basename(slaves[0])
+            continue
+        pfad = os.path.realpath("/sys/class/block/" + name)
+        if os.path.exists(os.path.join(pfad, "partition")):
+            name = os.path.basename(os.path.dirname(pfad))
+            continue
+        break
+    return False
+
+
+def laufwerk_daten(device):
+    """Modell, Firmware, Seriennummer und Bauart der ganzen Platte hinter einem Gerät (/dev/nvme0n1p2 -> nvme0n1), über lsblk
+    ohne Root ; None, wenn es nichts zu zeigen gibt (keine Angaben, mehrere Platten, kein Blockgerät)."""
+    name = os.path.basename(os.path.realpath(device or ""))
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or not os.path.isdir("/sys/class/block/" + name) \
+            or _hinter_mehreren_platten(name):
+        return None
+    basis = basis_platte(name)
+    try:
+        r = subprocess.run(["lsblk", "-d", "-J", "-o", "NAME,MODEL,VENDOR,REV,SERIAL,ROTA,TRAN,RM", "/dev/" + basis],
+                           capture_output=True, text=True, timeout=5)
+        eintrag = json.loads(r.stdout)["blockdevices"][0]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
+        return None
+    return laufwerk_aus_lsblk(basis, eintrag)
+
+
 def smart_ok(r):
     """Hat smartctl brauchbare Daten geliefert? Exit-Bit 0 = Aufruffehler, Bit 1 = Öffnen/Identifizieren fehlgeschlagen ;
     die höheren Bits (einzelner SMART-Befehl, Plattenzustand) liefern trotzdem brauchbare Ausgabe."""
@@ -4609,6 +4689,7 @@ class Backend(QObject):
     sharesError = pyqtSignal(str)
     smartReady = pyqtSignal(str, str)
     smartInfoChanged = pyqtSignal()
+    driveInfoChanged = pyqtSignal()
     compactToolbarChanged = pyqtSignal()
     notificationsChanged = pyqtSignal()
     displayPrefsChanged = pyqtSignal()   # Live-Anzeigen und Symbolstil
@@ -4619,6 +4700,7 @@ class Backend(QObject):
     netLiveChanged = pyqtSignal()
     unmountAdminOffered = pyqtSignal(str, str)   # Einhängepunkt, Name : umount ohne Rechte -> einmal pkexec anbieten
     _smartGelesen = pyqtSignal(str, object)   # Thread -> GUI-Thread (verbunden in __init__)
+    _laufwerkGelesen = pyqtSignal(str, object)   # dito, Modell und Seriennummer
     netUpdated = pyqtSignal(list)
     disksUpdated = pyqtSignal(list)
     printersUpdated = pyqtSignal(list)
@@ -4701,6 +4783,10 @@ class Backend(QObject):
         self._smartLaeuft: set[str] = set()
         self._smartZeit: dict[str, float] = {}
         self._smartGelesen.connect(self._smartSetzen)
+        self._driveInfo: dict[str, dict] = {}   # Gerät -> Modell, Firmware, Seriennummer, Bauart (nur im Speicher, nie auf die Platte)
+        self._driveLaeuft: set[str] = set()
+        self._driveZeit: dict[str, float] = {}
+        self._laufwerkGelesen.connect(self._laufwerkSetzen)
         self._warn = self._einst["warn_threshold_percent"]
         self._gemeldet: set[tuple[str, str]] = set()   # (Anlass, Gerät) : schon gemeldet in dieser Sitzung
         self._sensors: list[Any] = []
@@ -5375,6 +5461,11 @@ class Backend(QObject):
         self._warnungenPruefen(new)
         if self._signature_disques(new) != self._signature_disques(self._disks):
             self._disks = new
+            vorhanden = {d.get("device") for d in new}
+            if any(k not in vorhanden for k in self._driveInfo):   # Stick abgezogen : ein anderer unter demselben Namen zeigt nichts Altes
+                self._driveInfo = {k: v for k, v in self._driveInfo.items() if k in vorhanden}
+                self._driveZeit = {k: v for k, v in self._driveZeit.items() if k in vorhanden}
+                self.driveInfoChanged.emit()
             self.disksChanged.emit()
             self._refreshPins()   # ein Stick wurde ein-/ausgesteckt : Pins ausgrauen bzw. wieder aktivieren
 
@@ -5730,6 +5821,38 @@ class Backend(QObject):
                 except RuntimeError:   # Backend beim Beenden schon gelöscht
                     pass
         threading.Thread(target=lesen, daemon=True).start()
+
+    @pyqtProperty("QVariantMap", notify=driveInfoChanged)
+    def driveInfo(self):
+        return self._driveInfo
+
+    @pyqtSlot(str)
+    def requestDriveInfo(self, device):
+        """Modell, Firmware, Seriennummer und Bauart der Platte im Hintergrund lesen (lsblk, ohne Root). Ergebnis in
+        driveInfo[device] oder {"none": true}. Die Seriennummer bleibt im Speicher : nicht in den Zwischenspeichern, nicht im Protokoll."""
+        if not device.startswith("/dev/") or device in self._driveLaeuft \
+                or time.monotonic() - self._driveZeit.get(device, -1e9) < 600:   # ändert sich nicht : zehn Minuten Ruhe
+            return
+        self._driveLaeuft.add(device)
+
+        def lesen():
+            try:
+                res = laufwerk_daten(device)
+            except Exception:
+                res = None
+            if not _ENDE.is_set():
+                try:
+                    self._laufwerkGelesen.emit(device, res if res is not None else {"none": True})
+                except RuntimeError:   # Backend beim Beenden schon gelöscht
+                    pass
+        threading.Thread(target=lesen, daemon=True).start()
+
+    def _laufwerkSetzen(self, device, res):
+        self._driveLaeuft.discard(device)
+        self._driveZeit[device] = time.monotonic() - (590 if res.get("none") else 0)   # ohne Daten : nach 10 s erneut
+        if self._driveInfo.get(device) != res:
+            self._driveInfo = dict(self._driveInfo, **{device: res})
+            self.driveInfoChanged.emit()
 
     def _smartSetzen(self, device, res):
         self._smartLaeuft.discard(device)
@@ -7865,6 +7988,10 @@ QQC2.ApplicationWindow {
             }
             let t = ((backend && backend.temps) ? backend.temps : ({}))[d.device]
             if (t !== undefined) r.push({ k: trad("Temperature"), v: Math.round(t.c) + " \u00B0C", m: true })
+            else {   // kein Live-Sensor : der Wert aus SMART (steht nicht mehr in der SMART-Liste darunter)
+                const sm = smartFuer(d.device)
+                if (sm && sm.temp !== null && sm.temp !== undefined) r.push({ k: trad("Temperature"), v: sm.temp + " \u00B0C", m: true })
+            }
             let io = ((backend && backend.ioStats) ? backend.ioStats : ({}))[d.device]
             if (io) {
                 r.push({ k: trad("Read"), v: rateText(io.readRate), m: true })
@@ -7888,6 +8015,18 @@ QQC2.ApplicationWindow {
     property bool smartOffen: true   // Inspector : Sektion « SMART-Zustand » auf-/zugeklappt
     function smartFuer(dev) {
         return dev ? ((backend && backend.smartInfo) ? backend.smartInfo : ({}))[dev] : undefined
+    }
+    function driveFuer(dev) {   // Modell, Firmware, Seriennummer, Bauart (backend.driveInfo) oder undefined, solange sie nicht gelesen sind
+        return dev ? ((backend && backend.driveInfo) ? backend.driveInfo : ({}))[dev] : undefined
+    }
+    function artText(kind) {   // Bauart-Kürzel aus dem Backend -> Text für das Abzeichen hinter dem Typ
+        const t = { "nvme": "NVMe SSD", "ssd": "SATA SSD", "hdd": "HDD", "usb-ssd": "External SSD", "usb-hdd": "External HDD",
+                    "usb-stick": "USB stick", "sd": "SD card", "emmc": "eMMC" }
+        return t[kind] !== undefined ? trad(t[kind]) : ""
+    }
+    function seriennummerMaske(s) {   // Anfang und Ende genügen zum Erkennen, der Rest bleibt verdeckt
+        const n = s.length
+        return n <= 6 ? "\u2022".repeat(n) : s.slice(0, 4) + "\u2022".repeat(Math.min(8, n - 6)) + s.slice(n - 2)
     }
     function smartGeeignet(d) {   // nur echte Laufwerke : kein Netzwerkort, kein optisches Laufwerk
         return d !== undefined && d !== null && d.isNetwork !== true && d.isOptical !== true && (d.device || "").indexOf("/dev/") === 0
@@ -7942,8 +8081,6 @@ QQC2.ApplicationWindow {
             r.push({ k: trad("Pending sectors"), v: ganzzahl(info.pending), m: true })
         if (info.uncorrectable !== null && info.uncorrectable !== undefined)
             r.push({ k: trad("Uncorrectable sectors"), v: ganzzahl(info.uncorrectable), m: true })
-        if (info.temp !== null && info.temp !== undefined)
-            r.push({ k: trad("Temperature"), v: info.temp + " \u00B0C", m: true })
         if (info.selftest)
             r.push({ k: trad("Self-test"), v: info.selftest === "success" ? trad("Passed")
                                              : (info.selftest === "inprogress" ? trad("Running") : trad("Failed")), m: false })
@@ -7951,7 +8088,7 @@ QQC2.ApplicationWindow {
     }
     // Laufwerk im Inspector gewählt : SMART im Hintergrund anfordern (Backend drosselt auf einmal pro Minute)
     onInspectorItemChanged: if (inspectorShown && inspectorItem !== null && inspectorItem.kind === "disk" && smartGeeignet(inspectorItem.d))
-                                backend.requestSmart(inspectorItem.d.device)
+                                { backend.requestSmart(inspectorItem.d.device); backend.requestDriveInfo(inspectorItem.d.device) }
     function inspActions(it) {
         if (!it)
             return []
@@ -8627,12 +8764,34 @@ QQC2.ApplicationWindow {
     }
     function showProps(d) {
         propsDisk = d
-        if (smartGeeignet(d))
+        const echt = smartGeeignet(d)
+        if (echt) {
             backend.requestSmart(d.device)
+            backend.requestDriveInfo(d.device)
+        }
         const dlg = lazy(propsDialogLoader)
         if (d.isUsb === true)
             dlg.umbenennenVorbereiten(d.rawLabel || "")
-        dlg.open()
+        // Modell und Seriennummer sind meist schon da (Auswahl im Inspector) ; sonst höchstens 250 ms warten : der Dialog
+        // erscheint so fertig und wächst nicht nachträglich um den Kasten « Drive »
+        if (echt && driveFuer(d.device) === undefined)
+            propsWarten.restart()
+        else
+            dlg.open()
+    }
+    Timer {
+        id: propsWarten
+        interval: 250
+        onTriggered: lazy(propsDialogLoader).open()
+    }
+    Connections {
+        target: backend
+        function onDriveInfoChanged() {
+            if (propsWarten.running && win.driveFuer(win.propsDisk.device || "") !== undefined) {
+                propsWarten.stop()
+                lazy(propsDialogLoader).open()
+            }
+        }
     }
 
     Loader {   // Eigenschaften eines Laufwerks : entsteht erst beim ersten Öffnen (schnellerer Start), bleibt danach erhalten
@@ -8649,237 +8808,371 @@ QQC2.ApplicationWindow {
             modal: true
             anchors.centerIn: QQC2.Overlay.overlay
             title: win.trad("Properties of {name}").replace("{name}", win.propsDisk.label || "")
-            width: 460
+            width: Math.min(Math.round(460 * win.fontGrow), win.width - 2 * Kirigami.Units.gridUnit)   // wächst mit der Schrift wie die Einstellungen
+            // höher als das Fenster wird der Dialog nie : der Inhalt scrollt (kleinstes Fenster 800 × 520)
+            height: Math.min(implicitHeight, win.height - 2 * Kirigami.Units.gridUnit)
+            padding: Kirigami.Units.gridUnit   // mit einem ScrollView als Inhalt lässt der Stil den Rand weg : so breit wie vorher
             standardButtons: QQC2.Dialog.Close
+            property bool serieZeigen: false   // Seriennummer sichtbar : bei jedem Öffnen wieder verdeckt
+            onAboutToShow: serieZeigen = false
+            // Laufwerksdaten (Modell, Firmware, Seriennummer, Bauart) ; undefined, solange sie nicht gelesen sind
+            readonly property var drive: win.driveFuer(win.propsDisk.device || "")
+            readonly property bool driveDa: win.smartGeeignet(win.propsDisk) && drive !== undefined && drive.none !== true
+            // Temperatur einmal : der Live-Wert wie auf der Karte, sonst der aus SMART
+            readonly property var tempC: {
+                const t = ((backend && backend.temps) ? backend.temps : ({}))[win.propsDisk.device || ""]
+                if (t !== undefined)
+                    return t.c
+                const sm = win.smartFuer(win.propsDisk.device || "")
+                return (sm && sm.temp !== null && sm.temp !== undefined) ? sm.temp : undefined
+            }
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.largeSpacing * 2
+            contentItem: QQC2.ScrollView {
+                id: propsScroll
+                // deckender Grund : sonst zeichnen die Karten dahinter ihre Symbole durch den scrollenden Inhalt
+                background: Rectangle { color: Kirigami.Theme.backgroundColor }
+                contentWidth: availableWidth
+                QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
+                ColumnLayout {
+                    width: propsScroll.availableWidth
+                    spacing: Kirigami.Units.largeSpacing * 2
 
-                GridLayout {
-                    columns: 2
-                    columnSpacing: Kirigami.Units.largeSpacing * 2
-                    rowSpacing: Kirigami.Units.largeSpacing
-                    Layout.fillWidth: true
-
-                    QQC2.Label { text: win.trad("Type:"); opacity: 0.75 }
-                    QQC2.Label {
-                        text: win.propsDisk.isNetwork ? win.trad("Network location") : (win.propsDisk.isOptical === true ? win.trad("CD/DVD Drive") : (win.propsDisk.isUsb ? win.trad("Removable disk") : win.trad("Local Disk")))
-                        Layout.fillWidth: true
-                    }
-                    QQC2.Label { text: win.trad("File system:"); opacity: 0.75 }
-                    QQC2.Label {
-                        text: win.propsDisk.fstype || ""
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        HoverHandler { id: fsHover }
-                        QQC2.ToolTip.visible: fsHover.hovered && truncated
-                        QQC2.ToolTip.text: text
-                    }
-                    QQC2.Label { text: win.trad("Mount point:"); opacity: 0.75 }
-                    QQC2.Label {
-                        text: win.propsDisk.mountpoint || ""
-                        Layout.fillWidth: true
-                        elide: Text.ElideMiddle
-                        HoverHandler { id: mpHover }
-                        QQC2.ToolTip.visible: mpHover.hovered && truncated
-                        QQC2.ToolTip.text: text
-                    }
-                    QQC2.Label { text: win.trad("Device:"); opacity: 0.75 }
-                    QQC2.Label {
-                        text: win.propsDisk.device || ""
-                        Layout.fillWidth: true
-                        elide: Text.ElideMiddle
-                        HoverHandler { id: devHover }
-                        QQC2.ToolTip.visible: devHover.hovered && truncated
-                        QQC2.ToolTip.text: text
-                    }
-                    QQC2.Label {
-                        visible: ((backend && backend.temps) ? backend.temps : ({}))[win.propsDisk.device || ""] !== undefined
-                        text: win.trad("Temperature:")
-                        opacity: 0.75
-                    }
-                    QQC2.Label {
-                        visible: ((backend && backend.temps) ? backend.temps : ({}))[win.propsDisk.device || ""] !== undefined
-                        text: visible ? ((backend && backend.temps) ? backend.temps : ({}))[win.propsDisk.device].c.toFixed(1).replace(".", trDecimal) + " °C" : ""
-                        font.features: { "tnum": 1 }
-                        Layout.fillWidth: true
-                    }
-                }
-
-                Kirigami.Separator { Layout.fillWidth: true }
-
-                RowLayout {
-                    spacing: 20
-                    Layout.alignment: Qt.AlignHCenter
-
-                    Item {
-                        id: pie
-                        Layout.preferredWidth: 100
-                        Layout.preferredHeight: 100
-                        property real frac: win.propsDisk.total > 0
-                                            ? win.propsDisk.used / win.propsDisk.total : 0
-                        property color usedColor: frac >= win.alertFrac ? win.gaugeRed
-                                                                        : win.gaugeBlue
-                        property color freeColor: Kirigami.Theme.alternateBackgroundColor
-                        property color lineColor: Qt.rgba(Kirigami.Theme.textColor.r,
-                                                          Kirigami.Theme.textColor.g,
-                                                          Kirigami.Theme.textColor.b, 0.35)
-                        // donutAnim : der Ring läuft beim Öffnen und bei Änderungen sanft auf den Wert
-                        property real shownFrac: 0
-                        onFracChanged: shownFrac = frac
-                        Component.onCompleted: shownFrac = frac
-                        Behavior on shownFrac { NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
-                        Behavior on usedColor { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-
-                        Shape {
-                            anchors.fill: parent
-                            preferredRendererType: Shape.CurveRenderer
-                            ShapePath {   // Spur (freier Platz)
-                                strokeColor: pie.freeColor
-                                strokeWidth: 12
-                                fillColor: "transparent"
-                                capStyle: ShapePath.FlatCap
-                                PathAngleArc {
-                                    centerX: pie.width / 2; centerY: pie.height / 2
-                                    radiusX: 44; radiusY: 44
-                                    startAngle: -90; sweepAngle: 359.99
-                                }
-                            }
-                            ShapePath {   // belegter Anteil
-                                strokeColor: pie.usedColor
-                                strokeWidth: 12
-                                fillColor: "transparent"
-                                capStyle: ShapePath.RoundCap
-                                PathAngleArc {
-                                    centerX: pie.width / 2; centerY: pie.height / 2
-                                    radiusX: 44; radiusY: 44
-                                    startAngle: -90; sweepAngle: 359.99 * pie.shownFrac
-                                }
-                            }
-                        }
-                        QQC2.Label {   // Prozentwert in der Mitte
-                            anchors.centerIn: parent
-                            text: Math.round(pie.shownFrac * 100) + " %"
-                            font.features: { "tnum": 1 }
-                            font.pointSize: Kirigami.Theme.defaultFont.pointSize + 2
-                            font.weight: Font.DemiBold
-                        }
-                    }
-
-                    ColumnLayout {
-                        spacing: Kirigami.Units.largeSpacing
-                        RowLayout {
-                            spacing: 8
-                            Rectangle { Layout.preferredWidth: 10; Layout.preferredHeight: 10; color: pie.usedColor }
-                            QQC2.Label { text: win.trad("Used: {size}").replace("{size}", win.taille(win.propsDisk.used || 0)) }
-                        }
-                        RowLayout {
-                            spacing: 8
-                            Rectangle {
-                                Layout.preferredWidth: 10; Layout.preferredHeight: 10
-                                color: Kirigami.Theme.alternateBackgroundColor
-                                border.width: 1
-                                border.color: pie.lineColor
-                            }
-                            QQC2.Label { text: win.trad("Free: {size}").replace("{size}", win.taille(win.propsDisk.free || 0)) }
-                        }
-                        RowLayout {
-                            spacing: 8
-                            Rectangle {
-                                Layout.preferredWidth: 10; Layout.preferredHeight: 10
-                                color: Kirigami.Theme.backgroundColor
-                                border.width: 1
-                                border.color: pie.lineColor
-                            }
-                            QQC2.Label { text: win.trad("Capacity: {size}").replace("{size}", win.taille(win.propsDisk.total || 0)) }
-                        }
-                    }
-                }
-
-                Kirigami.Separator {
-                    Layout.fillWidth: true
-                    visible: propsSmart.visible
-                }
-                ColumnLayout {   // SMART-Zustand über udisks2 (ohne Passwort) ; der Knopf darunter zeigt den vollen smartctl-Bericht
-                    id: propsSmart
-                    readonly property var info: win.smartFuer(win.propsDisk.device || "")
-                    // flache Liste für das zweispaltige Raster : Name, Wert, Name, Wert …
-                    readonly property var zellen: {
-                        const z = []
-                        const rs = win.smartRows(info)
-                        for (let i = 0; i < rs.length; i++) {
-                            z.push({ t: rs[i].k, schluessel: true })
-                            z.push({ t: rs[i].v, schluessel: false })
-                        }
-                        return z
-                    }
-                    visible: win.smartGeeignet(win.propsDisk)
-                    Layout.fillWidth: true
-                    spacing: 4
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: win.trad("SMART health") + ": " + (propsSmart.info === undefined ? win.trad("Reading SMART data\u2026") : win.smartZustand(propsSmart.info))
-                        QQC2.Label { text: win.trad("SMART health"); font.bold: true; Layout.fillWidth: true }
-                        QQC2.Label {
-                            text: propsSmart.info === undefined ? win.trad("Reading SMART data\u2026") : win.smartZustand(propsSmart.info)
-                            // Statusfarbe als Text : im Hellen eine Stufe dunkler (Grün auf Weiß sonst 4,3 : 1)
-                            color: propsSmart.info === undefined ? win.textSecondary : win.badgeText(win.smartFarbe(propsSmart.info))
-                            font.weight: Font.DemiBold
-                        }
-                    }
-                    QQC2.Label {
-                        visible: propsSmart.info !== undefined && propsSmart.info.none === true
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        opacity: 0.75
-                        text: win.trad("No SMART data without an administrator password (e.g. a disk in a USB enclosure). The button below shows the full report.")
-                    }
                     GridLayout {
                         columns: 2
-                        columnSpacing: 12
-                        rowSpacing: 2
+                        columnSpacing: Kirigami.Units.largeSpacing * 2
+                        rowSpacing: Kirigami.Units.largeSpacing
                         Layout.fillWidth: true
-                        Repeater {
-                            model: propsSmart.zellen
-                            delegate: QQC2.Label {
-                                text: modelData.t
-                                opacity: modelData.schluessel ? 0.75 : 1
-                                font.features: { "tnum": 1 }
-                                Layout.fillWidth: !modelData.schluessel
+
+                        QQC2.Label { text: win.trad("Type:"); opacity: 0.75 }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Kirigami.Units.smallSpacing * 2
+                            QQC2.Label {
+                                text: win.propsDisk.isNetwork ? win.trad("Network location") : (win.propsDisk.isOptical === true ? win.trad("CD/DVD Drive") : (win.propsDisk.isUsb ? win.trad("Removable disk") : win.trad("Local Disk")))
+                                elide: Text.ElideRight   // bei großer Schrift gibt der Text nach, das Abzeichen behält seine Breite
+                                Layout.fillWidth: true
+                                Layout.maximumWidth: Math.ceil(implicitWidth) + 1   // aufgerundet : sonst kürzt ein halber Pixel den Text ; sonst sitzt das Abzeichen am rechten Rand statt hinter dem Text
+                            }
+                            Rectangle {   // Bauart : NVMe SSD, SATA SSD, HDD, USB-Stick … (Kapsel wie der Temperatur-Chip der Karten)
+                                objectName: "propsKind"
+                                readonly property string art: propsDialog.driveDa ? win.artText(propsDialog.drive.kind) : ""
+                                visible: art !== ""
+                                radius: height / 2
+                                implicitHeight: artText.implicitHeight + 4
+                                implicitWidth: artText.implicitWidth + 16
+                                color: Qt.alpha(Kirigami.Theme.textColor, 0.07)
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: art
+                                QQC2.Label {
+                                    id: artText
+                                    anchors.centerIn: parent
+                                    text: parent.art
+                                    font: win.badgeFont
+                                    color: win.textSecondary
+                                }
+                            }
+                            Item { Layout.fillWidth: true }
+                        }
+                        QQC2.Label { text: win.trad("File system:"); opacity: 0.75 }
+                        QQC2.Label {
+                            text: win.propsDisk.fstype || ""
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            HoverHandler { id: fsHover }
+                            QQC2.ToolTip.visible: fsHover.hovered && truncated
+                            QQC2.ToolTip.text: text
+                        }
+                        QQC2.Label { text: win.trad("Mount point:"); opacity: 0.75 }
+                        QQC2.Label {
+                            text: win.propsDisk.mountpoint || ""
+                            Layout.fillWidth: true
+                            elide: Text.ElideMiddle
+                            HoverHandler { id: mpHover }
+                            QQC2.ToolTip.visible: mpHover.hovered && truncated
+                            QQC2.ToolTip.text: text
+                        }
+                        QQC2.Label { text: win.trad("Device:"); opacity: 0.75 }
+                        QQC2.Label {
+                            text: win.propsDisk.device || ""
+                            Layout.fillWidth: true
+                            elide: Text.ElideMiddle
+                            HoverHandler { id: devHover }
+                            QQC2.ToolTip.visible: devHover.hovered && truncated
+                            QQC2.ToolTip.text: text
+                        }
+                        QQC2.Label {
+                            visible: propsDialog.tempC !== undefined
+                            text: win.trad("Temperature:")
+                            opacity: 0.75
+                        }
+                        QQC2.Label {
+                            visible: propsDialog.tempC !== undefined
+                            text: visible ? propsDialog.tempC.toFixed(1).replace(".", trDecimal) + " \u00B0C" : ""
+                            font.features: { "tnum": 1 }
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    Kirigami.Separator { Layout.fillWidth: true; visible: propsDialog.driveDa }
+                    ColumnLayout {   // Das Laufwerk selbst : Modell so, wie die Platte es meldet, Firmware, Seriennummer (verdeckt)
+                        id: propsDrive
+                        objectName: "propsDrive"
+                        visible: propsDialog.driveDa
+                        Layout.fillWidth: true
+                        spacing: 4
+                        QQC2.Label { text: win.trad("Drive"); font.bold: true; Layout.fillWidth: true }
+                        GridLayout {
+                            columns: 2
+                            columnSpacing: Kirigami.Units.largeSpacing * 2
+                            rowSpacing: Kirigami.Units.largeSpacing
+                            Layout.fillWidth: true
+                            QQC2.Label { visible: propsDialog.driveDa && propsDialog.drive.model !== ""; text: win.trad("Model:"); opacity: 0.75 }
+                            ElideLabel {
+                                objectName: "propsModel"
+                                visible: propsDialog.driveDa && propsDialog.drive.model !== ""
+                                text: propsDialog.driveDa ? propsDialog.drive.model : ""
+                                Layout.fillWidth: true
                                 elide: Text.ElideRight
+                            }
+                            QQC2.Label { visible: propsDialog.driveDa && propsDialog.drive.firmware !== ""; text: win.trad("Firmware:"); opacity: 0.75 }
+                            ElideLabel {
+                                objectName: "propsFirmware"
+                                visible: propsDialog.driveDa && propsDialog.drive.firmware !== ""
+                                text: propsDialog.driveDa ? propsDialog.drive.firmware : ""
+                                font.family: win.monoFont
+                                Layout.fillWidth: true
+                            }
+                            QQC2.Label { visible: propsDialog.driveDa && propsDialog.drive.serial !== ""; text: win.trad("Serial number:"); opacity: 0.75 }
+                            RowLayout {
+                                id: serieZeile
+                                objectName: "propsSerial"
+                                visible: propsDialog.driveDa && propsDialog.drive.serial !== ""
+                                Layout.fillWidth: true
+                                spacing: 2
+                                property bool kopiert: false
+                                readonly property int knopf: Math.round(propsSerialText.implicitHeight + 6)   // Knöpfe so hoch wie die Zeile
+                                Timer { id: serieKopiert; interval: 1800; onTriggered: serieZeile.kopiert = false }
+                                ElideLabel {
+                                    id: propsSerialText
+                                    objectName: "propsSerialText"
+                                    text: !serieZeile.visible ? "" : (propsDialog.serieZeigen ? propsDialog.drive.serial : win.seriennummerMaske(propsDialog.drive.serial))
+                                    font.family: win.monoFont
+                                    Layout.fillWidth: true
+                                    // verdeckt : auch ein Screenreader liest die Nummer nicht vor
+                                    Accessible.role: Accessible.StaticText
+                                    Accessible.name: win.trad("Serial number:") + " " + (propsDialog.serieZeigen ? text : win.trad("hidden"))
+                                }
+                                QQC2.ToolButton {
+                                    objectName: "propsSerialEye"
+                                    padding: 0
+                                    icon.width: serieZeile.knopf - 8   // 16 px bei normaler Schrift, wächst mit ihr
+                                    icon.height: serieZeile.knopf - 8
+                                    Layout.preferredWidth: serieZeile.knopf
+                                    Layout.preferredHeight: serieZeile.knopf
+                                    icon.name: propsDialog.serieZeigen ? "view-hidden" : "view-visible"
+                                    flat: true
+                                    text: propsDialog.serieZeigen ? win.trad("Hide serial number") : win.trad("Show serial number")
+                                    display: QQC2.AbstractButton.IconOnly
+                                    onClicked: propsDialog.serieZeigen = !propsDialog.serieZeigen
+                                    QQC2.ToolTip.visible: hovered || visualFocus
+                                    QQC2.ToolTip.delay: 400
+                                    QQC2.ToolTip.text: text
+                                }
+                                QQC2.ToolButton {
+                                    objectName: "propsSerialCopy"
+                                    padding: 0
+                                    icon.width: serieZeile.knopf - 8   // 16 px bei normaler Schrift, wächst mit ihr
+                                    icon.height: serieZeile.knopf - 8
+                                    Layout.preferredWidth: serieZeile.knopf
+                                    Layout.preferredHeight: serieZeile.knopf
+                                    icon.name: "edit-copy"
+                                    flat: true
+                                    text: win.trad("Copy serial number")
+                                    display: QQC2.AbstractButton.IconOnly
+                                    onClicked: { backend.copyText(propsDialog.drive.serial); serieZeile.kopiert = true; serieKopiert.restart() }
+                                    QQC2.ToolTip.visible: hovered || visualFocus
+                                    QQC2.ToolTip.delay: serieZeile.kopiert ? 0 : 400
+                                    QQC2.ToolTip.text: serieZeile.kopiert ? "\u2713 " + win.trad("Copied to clipboard") : text
+                                }
                             }
                         }
                     }
-                }
 
-                QQC2.Button {
-                    text: win.trad("SMART status…")
-                    visible: !win.propsDisk.isNetwork && win.propsDisk.isOptical !== true
-                    Layout.alignment: Qt.AlignHCenter
-                    onClicked: backend.showSmart(win.propsDisk.device)
-                }
+                    Kirigami.Separator { Layout.fillWidth: true }
 
-                RowLayout {
-                    visible: win.propsDisk.isUsb === true && win.propsDisk.mountpoint !== "/"
-                             && !win.propsDisk.isNetwork
-                    Layout.fillWidth: true
-                    spacing: 8
+                    RowLayout {
+                        spacing: 20
+                        Layout.alignment: Qt.AlignHCenter
 
-                    QQC2.TextField {
-                        id: renameField
-                        Layout.fillWidth: true
-                        placeholderText: win.trad("Volume name")
-                        property string initial: ""
+                        Item {
+                            id: pie
+                            Layout.preferredWidth: 100
+                            Layout.preferredHeight: 100
+                            property real frac: win.propsDisk.total > 0
+                                                ? win.propsDisk.used / win.propsDisk.total : 0
+                            property color usedColor: frac >= win.alertFrac ? win.gaugeRed
+                                                                            : win.gaugeBlue
+                            property color freeColor: Kirigami.Theme.alternateBackgroundColor
+                            property color lineColor: Qt.rgba(Kirigami.Theme.textColor.r,
+                                                              Kirigami.Theme.textColor.g,
+                                                              Kirigami.Theme.textColor.b, 0.35)
+                            // donutAnim : der Ring läuft beim Öffnen und bei Änderungen sanft auf den Wert
+                            property real shownFrac: 0
+                            onFracChanged: shownFrac = frac
+                            Component.onCompleted: shownFrac = frac
+                            Behavior on shownFrac { NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
+                            Behavior on usedColor { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
+
+                            Shape {
+                                anchors.fill: parent
+                                preferredRendererType: Shape.CurveRenderer
+                                ShapePath {   // Spur (freier Platz)
+                                    strokeColor: pie.freeColor
+                                    strokeWidth: 12
+                                    fillColor: "transparent"
+                                    capStyle: ShapePath.FlatCap
+                                    PathAngleArc {
+                                        centerX: pie.width / 2; centerY: pie.height / 2
+                                        radiusX: 44; radiusY: 44
+                                        startAngle: -90; sweepAngle: 359.99
+                                    }
+                                }
+                                ShapePath {   // belegter Anteil
+                                    strokeColor: pie.usedColor
+                                    strokeWidth: 12
+                                    fillColor: "transparent"
+                                    capStyle: ShapePath.RoundCap
+                                    PathAngleArc {
+                                        centerX: pie.width / 2; centerY: pie.height / 2
+                                        radiusX: 44; radiusY: 44
+                                        startAngle: -90; sweepAngle: 359.99 * pie.shownFrac
+                                    }
+                                }
+                            }
+                            QQC2.Label {   // Prozentwert in der Mitte
+                                anchors.centerIn: parent
+                                text: Math.round(pie.shownFrac * 100) + " %"
+                                font.features: { "tnum": 1 }
+                                font.pointSize: Kirigami.Theme.defaultFont.pointSize + 2
+                                font.weight: Font.DemiBold
+                            }
+                        }
+
+                        ColumnLayout {
+                            spacing: Kirigami.Units.largeSpacing
+                            RowLayout {
+                                spacing: 8
+                                Rectangle { Layout.preferredWidth: 10; Layout.preferredHeight: 10; color: pie.usedColor }
+                                QQC2.Label { text: win.trad("Used: {size}").replace("{size}", win.taille(win.propsDisk.used || 0)) }
+                            }
+                            RowLayout {
+                                spacing: 8
+                                Rectangle {
+                                    Layout.preferredWidth: 10; Layout.preferredHeight: 10
+                                    color: Kirigami.Theme.alternateBackgroundColor
+                                    border.width: 1
+                                    border.color: pie.lineColor
+                                }
+                                QQC2.Label { text: win.trad("Free: {size}").replace("{size}", win.taille(win.propsDisk.free || 0)) }
+                            }
+                            RowLayout {
+                                spacing: 8
+                                Rectangle {
+                                    Layout.preferredWidth: 10; Layout.preferredHeight: 10
+                                    color: Kirigami.Theme.backgroundColor
+                                    border.width: 1
+                                    border.color: pie.lineColor
+                                }
+                                QQC2.Label { text: win.trad("Capacity: {size}").replace("{size}", win.taille(win.propsDisk.total || 0)) }
+                            }
+                        }
                     }
+
+                    Kirigami.Separator {
+                        Layout.fillWidth: true
+                        visible: propsSmart.visible
+                    }
+                    ColumnLayout {   // SMART-Zustand über udisks2 (ohne Passwort) ; der Knopf darunter zeigt den vollen smartctl-Bericht
+                        id: propsSmart
+                        readonly property var info: win.smartFuer(win.propsDisk.device || "")
+                        // flache Liste für das zweispaltige Raster : Name, Wert, Name, Wert …
+                        readonly property var zellen: {
+                            const z = []
+                            const rs = win.smartRows(info)
+                            for (let i = 0; i < rs.length; i++) {
+                                z.push({ t: rs[i].k, schluessel: true })
+                                z.push({ t: rs[i].v, schluessel: false })
+                            }
+                            return z
+                        }
+                        visible: win.smartGeeignet(win.propsDisk)
+                        Layout.fillWidth: true
+                        spacing: 4
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: win.trad("SMART health") + ": " + (propsSmart.info === undefined ? win.trad("Reading SMART data\u2026") : win.smartZustand(propsSmart.info))
+                            QQC2.Label { text: win.trad("SMART health"); font.bold: true; Layout.fillWidth: true }
+                            QQC2.Label {
+                                text: propsSmart.info === undefined ? win.trad("Reading SMART data\u2026") : win.smartZustand(propsSmart.info)
+                                // Statusfarbe als Text : im Hellen eine Stufe dunkler (Grün auf Weiß sonst 4,3 : 1)
+                                color: propsSmart.info === undefined ? win.textSecondary : win.badgeText(win.smartFarbe(propsSmart.info))
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                        QQC2.Label {
+                            visible: propsSmart.info !== undefined && propsSmart.info.none === true
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            opacity: 0.75
+                            text: win.trad("No SMART data without an administrator password (e.g. a disk in a USB enclosure). The button below shows the full report.")
+                        }
+                        GridLayout {
+                            columns: 2
+                            columnSpacing: 12
+                            rowSpacing: 2
+                            Layout.fillWidth: true
+                            Repeater {
+                                model: propsSmart.zellen
+                                delegate: QQC2.Label {
+                                    text: modelData.t
+                                    opacity: modelData.schluessel ? 0.75 : 1
+                                    font.features: { "tnum": 1 }
+                                    Layout.fillWidth: !modelData.schluessel
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
+                    }
+
                     QQC2.Button {
-                        text: win.trad("Rename")
-                        enabled: renameField.text.trim() !== "" && renameField.text !== renameField.initial
-                        onClicked: {
-                            backend.renameDevice(win.propsDisk.device, win.propsDisk.fstype,
-                                                 renameField.text)
-                            propsDialog.close()
+                        text: win.trad("SMART status…")
+                        visible: !win.propsDisk.isNetwork && win.propsDisk.isOptical !== true
+                        Layout.alignment: Qt.AlignHCenter
+                        onClicked: backend.showSmart(win.propsDisk.device)
+                    }
+
+                    RowLayout {
+                        visible: win.propsDisk.isUsb === true && win.propsDisk.mountpoint !== "/"
+                                 && !win.propsDisk.isNetwork
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        QQC2.TextField {
+                            id: renameField
+                            Layout.fillWidth: true
+                            placeholderText: win.trad("Volume name")
+                            property string initial: ""
+                        }
+                        QQC2.Button {
+                            text: win.trad("Rename")
+                            enabled: renameField.text.trim() !== "" && renameField.text !== renameField.initial
+                            onClicked: {
+                                backend.renameDevice(win.propsDisk.device, win.propsDisk.fstype,
+                                                     renameField.text)
+                                propsDialog.close()
+                            }
                         }
                     }
                 }
@@ -13828,7 +14121,7 @@ QQC2.ApplicationWindow {
 """
 
 
-APP_VERSION = '2.7.2'
+APP_VERSION = '2.8.0'
 APP_AUTEUR = """Original Copyright (C) 2026 naykkalak
 Modified and maintained by Christian (2026), with help from his son Leon"""
 APP_LICENCE = 'GPL-3.0-or-later'

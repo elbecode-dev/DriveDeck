@@ -250,6 +250,9 @@ msgstr "Kopiuj nazwę"
 msgid "Copy path"
 msgstr "Kopiuj ścieżkę"
 
+msgid "Copy serial number"
+msgstr "Kopiuj numer seryjny"
+
 msgid "Copy specs"
 msgstr "Kopiuj specyfikację"
 
@@ -388,6 +391,12 @@ msgstr "Korekcja błędów"
 msgid "Export full report…"
 msgstr "Eksportuj pełny raport…"
 
+msgid "External HDD"
+msgstr "Zewnętrzny dysk HDD"
+
+msgid "External SSD"
+msgstr "Zewnętrzny dysk SSD"
+
 msgid "Failed"
 msgstr "Niepowodzenie"
 
@@ -420,6 +429,9 @@ msgstr "Film"
 
 msgid "Firmware"
 msgstr "Oprogramowanie układowe"
+
+msgid "Firmware:"
+msgstr "Oprogramowanie układowe:"
 
 msgid "Flatbed"
 msgstr "Płyta"
@@ -475,8 +487,14 @@ msgstr "Tablet graficzny"
 msgid "Gray"
 msgstr "Szary"
 
+msgid "HDD"
+msgstr "HDD"
+
 msgid "Health"
 msgstr "Kondycja"
+
+msgid "Hide serial number"
+msgstr "Ukryj numer seryjny"
 
 msgid "IPv4 address"
 msgstr "Adres IPv4"
@@ -631,6 +649,9 @@ msgstr "Minimalizuj"
 msgid "Model"
 msgstr "Model"
 
+msgid "Model:"
+msgstr "Model:"
+
 msgid "Module {n}"
 msgstr "Moduł {n}"
 
@@ -663,6 +684,9 @@ msgstr "Muzyka"
 
 msgid "My NAS"
 msgstr "Mój NAS"
+
+msgid "NVMe SSD"
+msgstr "NVMe SSD"
 
 msgid "NVMe controller {slot}"
 msgstr "Kontroler NVMe {slot}"
@@ -961,6 +985,9 @@ msgstr "W tej chwili"
 msgid "Running"
 msgstr "Uruchomiony"
 
+msgid "SATA SSD"
+msgstr "SATA SSD"
+
 msgid "SATA and RAID controllers"
 msgstr "Kontrolery SATA i RAID"
 
@@ -972,6 +999,9 @@ msgstr "Łącze SATA {n}"
 
 msgid "SATA links"
 msgstr "Łącza SATA"
+
+msgid "SD card"
+msgstr "Karta SD"
 
 msgid "SMART health"
 msgstr "Kondycja SMART"
@@ -1030,6 +1060,9 @@ msgstr "Wyślij powiadomienie testowe"
 msgid "Sensors & fans"
 msgstr "Czujniki i wentylatory"
 
+msgid "Serial number:"
+msgstr "Numer seryjny:"
+
 msgid "Server address:"
 msgstr "Adres serwera:"
 
@@ -1059,6 +1092,9 @@ msgstr "Podajnik arkuszy"
 
 msgid "Show"
 msgstr "Pokaż"
+
+msgid "Show serial number"
+msgstr "Pokaż numer seryjny"
 
 msgid "Show the PC model instead of the item count"
 msgstr "Pokaż model komputera zamiast liczby elementów"
@@ -1294,6 +1330,9 @@ msgstr "Urządzenia USB"
 msgid "USB host controllers"
 msgstr "Kontrolery hosta USB"
 
+msgid "USB stick"
+msgstr "Pendrive USB"
+
 msgid "Uncorrectable sectors"
 msgstr "Nieskorygowane sektory"
 
@@ -1405,6 +1444,9 @@ msgstr "wyłączone"
 msgid "driver {name}"
 msgstr "sterownik {name}"
 
+msgid "eMMC"
+msgstr "eMMC"
+
 msgid "empty"
 msgstr "pusty"
 
@@ -1428,6 +1470,9 @@ msgstr "Nie znaleziono gdbus lub przekroczono limit czasu."
 
 msgid "half duplex"
 msgstr "półdupleks"
+
+msgid "hidden"
+msgstr "ukryty"
 
 msgid "limit {n} %"
 msgstr "limit {n} %"

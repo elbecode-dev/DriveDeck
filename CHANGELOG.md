@@ -10,6 +10,34 @@ hidden and everything else works).
 
 ---
 
+## 2.8.0 – 2026-12-10
+
+### Added
+- **Drive details in Properties.** The Properties window of a drive now shows what kind of drive it is and which one:
+  - a small badge behind the type: *NVMe SSD*, *SATA SSD*, *HDD*, *External SSD*, *External HDD*, *USB stick*,
+    *SD card* or *eMMC* (nothing when the kind is unclear, for example on virtual disks);
+  - a new block **Drive** with **Model**, **Firmware** and **Serial number**. The serial number is hidden by default
+    (`2252••••••34`); an eye button shows it, a second button copies it. It is hidden again every time the window opens,
+    and a screen reader does not read it while it is hidden.
+  - The model is shown exactly as the drive reports it, for example "WD_BLACK SN850X 1000GB". There is no separate
+    brand row on purpose: no system source names the brand, and guessing it from the start of the model name would be
+    wrong for some drives. Only for USB devices the vendor reported by the device is put in front when it says
+    something and is not already part of the model ("Seagate BUP BK").
+  - Fields a drive does not report are left out, and so is the whole block when there is nothing to show. Useless
+    serial numbers such as `000000000000` are not shown. Volumes spread over several drives (RAID, LVM) get no block
+    instead of the data of one member.
+  - The data comes from `lsblk` without root, is read in the background when a drive is selected or Properties is
+    opened, and is kept in memory only: the serial number is never written to the cache, the settings or any log.
+  - Idea by Sadi58 ([#8](https://github.com/elbecode-dev/DriveDeck/issues/8)).
+
+### Fixed
+- **The temperature was shown twice** in Properties and in the inspector (once with the drive data, once in the SMART
+  list, often with slightly different values). It appears once now, with the same live value as the chip on the card;
+  without a live sensor the SMART value is used.
+- **Properties did not fit small windows.** In the smallest window (800 × 520 px) the buttons at the bottom of the
+  window overlapped. The window now stays inside the main window and its content scrolls. It also grows with the system
+  font size, like the settings window.
+
 ## 2.7.2 – 2026-12-06
 
 ### Added

@@ -69,6 +69,13 @@ Folders, drives, network shares, printers and a full hardware inspector – in o
 
 ## 🆕 What's new
 
+**2.8.0**
+
+- 🔍 **Drive details in Properties:** a badge for the kind of drive (*NVMe SSD*, *HDD*, *USB stick* …) and a new block
+  with the drive's **model, firmware and serial number** – the serial number hidden until you click the eye. The
+  duplicate temperature is gone, and the window now fits small screens.
+  *(Idea by Sadi58, [#8](https://github.com/elbecode-dev/DriveDeck/issues/8))*
+
 **2.7.2**
 
 - 📊 **Info strip below the toolbar:** live CPU, RAM and network on the left, your PC's brand and model on the right –
@@ -105,7 +112,7 @@ Every version in short: [release history](#-release-history) · every change in 
 
 Your personal folders, every drive with its fill level, temperature and a live read/write graph, network locations,
 printers with their ink levels and input devices. Select a drive and the **inspector** on the right shows its details
-and **SMART health**; **Properties** shows the same in a dialog. Unmounted partitions appear too – a double click
+and **SMART health**; **Properties** shows the same in a dialog, together with the drive's model, firmware and serial number. Unmounted partitions appear too – a double click
 mounts and opens them.
 
 <p align="center">
@@ -354,9 +361,15 @@ The window remembers its size, supports 13 languages and uses your own system co
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
 
+### 2.8.0 – 2026-12-10
+
+The current release: **Properties** shows what kind of drive it is (*NVMe SSD*, *HDD*, *USB stick* …) and its model,
+firmware and serial number (hidden until you click the eye). The duplicate temperature is gone and the window fits small
+screens (thanks to Sadi58, [#8](https://github.com/elbecode-dev/DriveDeck/issues/8)).
+
 ### 2.7.2 – 2026-12-06
 
-The current release: a slim info strip below the toolbar for live CPU, RAM and network and the PC's brand and model when
+A slim info strip below the toolbar for live CPU, RAM and network and the PC's brand and model when
 they are not visible elsewhere (thanks to Sadi58, [#7](https://github.com/elbecode-dev/DriveDeck/issues/7)); model names
 are shown literally everywhere.
 
@@ -439,6 +452,11 @@ contains two versions that were not published on their own:
   reallocated/pending sectors, temperature and the last self-test, with an overall "Good / Warning / Critical". They appear
   in a collapsible *SMART health* section of the inspector and in the Properties window. Drives in a USB enclosure still
   use the full `smartctl` report with the existing bridge fallbacks (administrator password).
+- **Which drive is it?** *Properties* shows a badge for the kind of drive (NVMe SSD, SATA SSD, HDD, external SSD or HDD,
+  USB stick, SD card, eMMC) and the block *Drive* with model, firmware and serial number, read with `lsblk` without root.
+  The model is shown as the drive reports it; DriveDeck does not guess a brand. The serial number is hidden until you click
+  the eye (a second button copies it) and is never stored. The window scrolls in small windows and shows the temperature only
+  once. *(Idea by Sadi58, [#8](https://github.com/elbecode-dev/DriveDeck/issues/8).)*
 - **One card per scanner.** A network scanner seen by several drivers (eSCL, airscan, epson2 …) is merged by IP address
   or model name; the more descriptive entry ("Epson WF-4830 (Flatbed & ADF)") wins.
 - **Wi-Fi printers no longer flicker.** A printer turns grey only after three failed checks in a row; during a short
@@ -621,7 +639,7 @@ Quality audits (stress, performance, code and UI) and what they found are summar
   program unless the original project bundles them.
 - DriveDeck (fork changes, new features, name and icon): Christian, 2026
 - Thanks to **3Shadow3S** for the PyQt6 file-name diagnosis behind the installer hint ([#3](https://github.com/elbecode-dev/DriveDeck/issues/3)).
-- Thanks to **Sadi58** for the settings ideas in 2.5.0 – monochrome toolbar icons and switchable live displays ([#4](https://github.com/elbecode-dev/DriveDeck/issues/4)) –, the window button styles, system window frame and *Configure DriveDeck* in the toolbar ([#5](https://github.com/elbecode-dev/DriveDeck/issues/5)), the PC brand and model in the sidebar ([#6](https://github.com/elbecode-dev/DriveDeck/issues/6)), the info strip below the toolbar ([#7](https://github.com/elbecode-dev/DriveDeck/issues/7)), and earlier for the click mode and the warning threshold.
+- Thanks to **Sadi58** for the settings ideas in 2.5.0 – monochrome toolbar icons and switchable live displays ([#4](https://github.com/elbecode-dev/DriveDeck/issues/4)) –, the window button styles, system window frame and *Configure DriveDeck* in the toolbar ([#5](https://github.com/elbecode-dev/DriveDeck/issues/5)), the PC brand and model in the sidebar ([#6](https://github.com/elbecode-dev/DriveDeck/issues/6)), the info strip below the toolbar ([#7](https://github.com/elbecode-dev/DriveDeck/issues/7)), the drive details in Properties ([#8](https://github.com/elbecode-dev/DriveDeck/issues/8)), and earlier for the click mode and the warning threshold.
 
 ## 🤖 AI assistance
 
