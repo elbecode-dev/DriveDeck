@@ -16,8 +16,8 @@ done
 
 DATA="$HOME/.local/share/drivedeck"
 rm -f "$HOME/.local/bin/drivedeck.py"
-rm -rf "$DATA/icons" "$DATA/locale" "$DATA/drivedeck.png"
-find "$HOME/.local/share/icons/hicolor" -name drivedeck.png -delete 2>/dev/null || true
+rm -rf "$DATA/icons" "$DATA/locale" "$DATA/drivedeck.png" "$DATA/drivedeck.svg"
+find "$HOME/.local/share/icons/hicolor" \( -name drivedeck.png -o -name drivedeck.svg \) -delete 2>/dev/null || true
 rm -f "$HOME/.local/share/applications/drivedeck.desktop"
 DESK="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
 [ -n "$DESK" ] && [ "$DESK" != "$HOME" ] || DESK="$HOME/Desktop"

@@ -1,0 +1,42 @@
+# Installs DriveDeck with its own installer on three distributions and runs the tests there.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["archlinux:latest", "fedora:latest", "debian:stable"]
+    container: ${{ matrix.image }}
+    steps:
+      - name: Prepare the package manager
+        run: |
+          if command -v pacman >/dev/null; then pacman -Syu --noconfirm; fi
+          if command -v apt-get >/dev/null; then apt-get update; fi
+
+      - uses: actions/checkout@v4
+
+      - name: Install with install.sh (this also checks the package names)
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          bash install.sh --yes --no-extras --no-desktop-icon 2>&1 | tee install.log
+          if grep -q "could not install" install.log; then
+            echo "::error::install.sh names a package that does not exist on ${{ matrix.image }}"
+            exit 1
+          fi
+
+      - name: Run the tests
+        run: python3 -m unittest discover -s tests -v

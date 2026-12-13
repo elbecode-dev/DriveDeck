@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 22" width="22" height="22">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#39a9ea"/><stop offset="1" stop-color="#14528f"/></linearGradient></defs>
+<rect x="0" y="0" width="22" height="22" rx="5" fill="url(#bg)"/>
+<rect x="2" y="2" width="7" height="4" rx="1" fill="#0d426e"/>
+<rect x="2" y="4" width="17" height="16" rx="1" fill="#0d426e"/>
+<rect x="4" y="5" width="13" height="4" rx="1" fill="#bfe3fa"/>
+<polygon points="5,7 21,7 18,20 2,20" fill="#ffffff"/>
+<rect x="6" y="9" width="2" height="2" rx="0.5" fill="#27ae60"/>
+<rect x="9" y="9" width="9" height="2" rx="0" fill="#c2cfdc"/>
+<rect x="9" y="9" width="4" height="2" rx="0" fill="#2390d6"/>
+<rect x="5" y="13" width="2" height="2" rx="0.5" fill="#27ae60"/>
+<rect x="8" y="13" width="9" height="2" rx="0" fill="#c2cfdc"/>
+<rect x="8" y="13" width="6" height="2" rx="0" fill="#2390d6"/>
+<rect x="4" y="17" width="2" height="2" rx="0.5" fill="#27ae60"/>
+<rect x="7" y="17" width="9" height="2" rx="0" fill="#c2cfdc"/>
+<rect x="7" y="17" width="7" height="2" rx="0" fill="#f67400"/>
+</svg>

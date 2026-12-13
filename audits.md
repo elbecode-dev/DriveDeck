@@ -1517,6 +1517,35 @@ only read.
 Drives of other makes (SATA behind a RAID controller, SD cards, eMMC, drives behind USB bridges that hide the real model),
 a screen reader, and the translations of the 15 new texts by native speakers.
 
+## 5al. New application icon, before 2.8.1 (2026-12-13)
+
+The neon cube was replaced by an open folder with three drives. Changed: the icon files, `assets/make_icons.py` (now
+renders from SVG), `install.sh` and `uninstall.sh` (the SVG), `app_icon_pfad()` and the two images that show the icon.
+
+- Small sizes (16, 22, 24, 32 px) looked at enlarged; all sizes on a light and a dark background.
+- Offscreen start with `QT_SCALE_FACTOR` 1 and 2, main window and *About*: no QML warnings (only the offscreen message
+  "Could not find any platform plugin").
+- `uninstall.sh` in a throwaway home removes all ten installed icon files.
+- README screenshots: only the 28 px logo was replaced; no pixel outside it changed.
+- `pyright` 0 errors.
+- Not verified: the icon in a real Plasma panel, application menu and task switcher.
+
+**Tests and other distributions (same release).** `tests/` now holds the checks: 35 tests, run offscreen against an
+invented computer (`tests/fake_system.py`).
+
+- Fedora 45 and Debian 13 containers: `install.sh --yes` and the tests pass on both; with only the packages the
+  installer marks as required, the window starts and the dialogs open without QML warnings.
+- Found there and fixed: `QtQuick.Effects` was not checked (lean Debian: the program did not start) and three Debian
+  package names were wrong.
+- Found while writing the tests and fixed: the inspector stayed on *Reading SMART data…* when it appeared after the
+  selection. The test for it fails without the fix.
+- README screenshots retaken with `tools/make_screenshots.py` (offscreen, OpenGL, invented drives; CPU, board, kernel
+  and memory figures are those of the maintainer's computer).
+- Not verified: the GitHub Actions workflow has not run yet (it runs after the push), its Arch Linux job was not tried
+  in a container; Fedora and Debian on a real desktop; Ubuntu.
+
+---
+
 ## 6. Not verified
 
 These need a real desktop session and were **not** covered by the offscreen tests:

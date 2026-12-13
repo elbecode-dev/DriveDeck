@@ -59,7 +59,7 @@ from PyQt6.QtWidgets import QApplication
 # Startzeit-Messung : mit DRIVEDECK_PROFILE=1 erscheint nach dem ersten gezeichneten Bild eine Aufschlüsselung im Terminal
 # (je Abschnitt die Dauer und der Zeitpunkt ab Prozessstart). Ohne die Variable kostet sie nur einen Funktionsaufruf je Marke.
 _PROFIL = bool(os.environ.get("DRIVEDECK_PROFILE"))
-_PROFIL_MARKEN: list[tuple[str, float]] = [("Python-Imports (Standardbibliothek)", _T_START)]
+_PROFIL_MARKEN: list[tuple[str, float]] = [("Python imports (standard library)", _T_START)]
 
 
 def _profil(name: str) -> None:
@@ -84,14 +84,14 @@ def _profil_ausgeben(titel: str) -> None:
     if not _PROFIL:
         return
     vorlauf = _profil_vorlauf()
-    print("[drivedeck] Startzeit (%s), ms : Abschnitt / ab Prozessstart" % titel)
-    print("    %-52s %7.0f %7.0f" % ("Interpreter-Start", vorlauf * 1000, vorlauf * 1000))
+    print("[drivedeck] start-up time (%s), ms: section / since process start" % titel)
+    print("    %-52s %7.0f %7.0f" % ("interpreter start", vorlauf * 1000, vorlauf * 1000))
     for (name, t), (_, t_vor) in zip(_PROFIL_MARKEN[1:], _PROFIL_MARKEN):
         print("    %-52s %7.0f %7.0f" % (name, (t - t_vor) * 1000, (vorlauf + t - _T_START) * 1000))
     sys.stdout.flush()
 
 
-_profil("Imports (Standardbibliothek, PyQt6)")
+_profil("imports (standard library, PyQt6)")
 # NumPy (nur für den I/O-Verlauf) wird erst im Hintergrund geladen, siehe numpy_laden : spart ~30 ms beim Start.
 # Hier nur nachsehen, ob das Paket da ist (ohne es zu importieren).
 np: Any = None
@@ -1164,7 +1164,7 @@ def _sync_places(locs):
             shutil.copy2(PLACES, bak)
         schreibe_atomar(PLACES, nouveau)
     except OSError as e:
-        print("[drivedeck] favoris Dolphin :", e)
+        print("[drivedeck] Dolphin places:", e)
 
 
 _PLACES_LOCK = threading.Lock()
@@ -1487,7 +1487,7 @@ def speichere_einstellungen(einst):
         os.makedirs(CONFIG_DIR, exist_ok=True)
         schreibe_atomar(PREFS_CONFIG, json.dumps(einst, indent=2))
     except OSError as e:
-        print("[drivedeck] Einstellungen :", e)
+        print("[drivedeck] settings:", e)
 
 
 DESKTOP_DATEI = os.path.expanduser("~/.local/share/applications/drivedeck.desktop")   # legt install.sh an
@@ -1529,7 +1529,7 @@ def update_desktop_entry_name(neuer_name, datei):
     except FileNotFoundError:
         return False   # nicht installiert (z. B. Start aus dem Projektordner) : nichts zu tun
     except (OSError, UnicodeError) as e:
-        print("[drivedeck] Startereintrag :", e)
+        print("[drivedeck] launcher entry:", e)
         return False
 
 
@@ -1564,7 +1564,7 @@ def _system_starter_uebernehmen():
                 os.makedirs(os.path.dirname(DESKTOP_DATEI), exist_ok=True)
                 shutil.copyfile(quelle, DESKTOP_DATEI)
             except OSError as e:
-                print("[drivedeck] Startereintrag :", e)
+                print("[drivedeck] launcher entry:", e)
             return
 
 
@@ -1689,7 +1689,7 @@ def save_pins(pins):
         os.makedirs(CONFIG_DIR, exist_ok=True)
         schreibe_atomar(PINS_CONFIG, json.dumps(pins, ensure_ascii=False))
     except OSError as e:
-        print("[drivedeck] schnellzugriff :", e)
+        print("[drivedeck] quick access:", e)
 
 
 def hat_unterordner(pfad, max_eintraege=5000):
@@ -4467,7 +4467,7 @@ class NetzZaehler:
                                                    "days": self.tage}))
             self.gespeichert = time.monotonic()
         except OSError as e:
-            print("[drivedeck] net_usage :", e)
+            print("[drivedeck] data usage:", e)
 
     def summen(self):
         """{heute, woche, monat} als [empfangen, gesendet] ; Woche ab Montag, Monat ab dem 1."""
@@ -4628,7 +4628,7 @@ def _sicher(fn):
     try:
         return [g for g in fn() if g]
     except Exception as e:   # ein ungewohntes Format darf nur seinen Abschnitt kosten, nicht den ganzen Bericht
-        print("[drivedeck] systemdaten %s :" % fn.__name__, e)
+        print("[drivedeck] system data %s:" % fn.__name__, e)
         return []
 
 
@@ -4748,7 +4748,7 @@ class Backend(QObject):
         try:   # Standard-Dateimanager (inode/directory) : nur Dateien lesen, einmal beim Start
             self._dateimanager = standard_dateimanager()
         except Exception as e:
-            print("[drivedeck] Dateimanager :", e)
+            print("[drivedeck] file manager:", e)
             self._dateimanager = None
         self._tools = None
         self._privLaeuft = False
@@ -4805,7 +4805,7 @@ class Backend(QObject):
                 try:
                     self._netZaehler.stichprobe()
                 except Exception as e:
-                    print("[drivedeck] net_usage :", e)
+                    print("[drivedeck] data usage:", e)
                 if _ENDE.wait(60):
                     return
         self._los(threading.Thread(target=zaehlen, daemon=True))
@@ -4835,11 +4835,11 @@ class Backend(QObject):
                     try:
                         hw[schluessel] = funktion()
                     except Exception as e:   # ein exotisches System darf nur diesen Wert kosten
-                        print("[drivedeck] %s :" % schluessel, e)
+                        print("[drivedeck] %s:" % schluessel, e)
                 self._sysInfo = dict(self._sysInfo, **hw)
                 self.sysInfoChanged.emit()
             except Exception as e:
-                print("[drivedeck] Systeminfo :", e)
+                print("[drivedeck] system information:", e)
         self._los(threading.Thread(target=nachladen, daemon=True))
         self._updates = {}
         self._starten(self._updateLoop)
@@ -4869,7 +4869,7 @@ class Backend(QObject):
         symbole_vorwaermen()   # vor den Threads : sie lesen nur noch den Cache
         for t in liste:
             t.start()
-        _profil("Hintergrund-Scans gestartet")
+        _profil("background scans started")
 
     def _verzoegert(self, schluessel, funktion):
         """Schreibvorgang vormerken : je Schlüssel zählt nur der letzte, ausgeführt wird er 300 ms nach der letzten Änderung."""
@@ -4885,7 +4885,7 @@ class Backend(QObject):
             try:
                 funktion()
             except Exception as e:   # ein Schreibfehler darf weder den Timer noch das Beenden stören
-                print("[drivedeck] speichern :", e)
+                print("[drivedeck] saving:", e)
 
     def shutdown(self, warte=0.6):
         """Programmende : alle Schleifen wecken und stoppen, höchstens « warte » Sekunden auf sie warten. Danach fasst kein
@@ -4894,7 +4894,7 @@ class Backend(QObject):
         try:
             self._netZaehler.stichprobe(speichern=True)   # Datenverbrauch bis zum Ende mitzählen
         except Exception as e:
-            print("[drivedeck] net_usage :", e)
+            print("[drivedeck] data usage:", e)
         _ENDE.set()
         self._aktivEvent.set()
         for ev in (self._diskWake, self._netWake, self._prnWake, self._scanWake, self._trashWake):
@@ -4934,7 +4934,7 @@ class Backend(QObject):
             try:
                 self.specsReady.emit(lire_specs())
             except Exception as e:   # ein unerwartetes Format darf nur den Dialog betreffen, nicht das Programm
-                print("[drivedeck] systemdaten :", e)
+                print("[drivedeck] system data:", e)
                 self.specsReady.emit([{"key": "error", "en": "Error", "title": tr("Cannot read hardware details"),
                                        "icon": "dialog-warning", "lines": [str(e)]}])
         threading.Thread(target=arbeit, daemon=True).start()
@@ -4970,7 +4970,7 @@ class Backend(QObject):
                 self.reportReady.emit(lade_bericht())
                 self.trimMemory(2.0)   # die großen lspci-/dmidecode-Texte sind jetzt geparst
             except Exception as e:
-                print("[drivedeck] bericht :", e)
+                print("[drivedeck] report:", e)
                 self.reportReady.emit({"categories": [{"id": "error", "en": "Error", "title": tr("Cannot read hardware details"),
                                                        "icon": "dialog-warning",
                                                        "groups": [{"title": "Error", "items": [{"k": "Details", "v": str(e)}]}]}],
@@ -5079,7 +5079,7 @@ class Backend(QObject):
                     extra["ip"] = lokale_ip()
             except Exception as e:   # Zusatzwerte dürfen die Telemetrie nie anhalten
                 if not _ENDE.is_set():
-                    print("[drivedeck] Systemwerte :", e)
+                    print("[drivedeck] system values:", e)
             takt += 1
             try:
                 t = time.monotonic()
@@ -5113,7 +5113,7 @@ class Backend(QObject):
                         self.updatesChanged.emit()
             except (OSError, subprocess.SubprocessError) as e:
                 if not _ENDE.is_set():
-                    print("[drivedeck] checkupdates :", e)
+                    print("[drivedeck] checkupdates:", e)
             _ENDE.wait(7200)
 
     @pyqtProperty("QVariantMap", notify=updatesChanged)
@@ -5133,7 +5133,7 @@ class Backend(QObject):
                     self._trash = neu
                     self.trashChanged.emit()
             except Exception as e:
-                print("[drivedeck] Papierkorb :", e)
+                print("[drivedeck] trash:", e)
             self._trashWake.wait(60)
             self._trashWake.clear()
 
@@ -5302,7 +5302,7 @@ class Backend(QObject):
                     self.tempUpdated.emit(res)
             except Exception as e:
                 if not _ENDE.is_set():   # beim Beenden kann das Backend schon abgebaut sein : dann still enden
-                    print("[drivedeck] température (boucle) :", e)
+                    print("[drivedeck] temperature (loop):", e)
             _ENDE.wait(5)
 
     @pyqtProperty("QVariantList", notify=pinsChanged)
@@ -5437,7 +5437,7 @@ class Backend(QObject):
                     self.ioUpdated.emit(resultat)
             except Exception as e:   # ein Ausreißer (Gerät verschwunden, seltsamer Zähler) darf den Verlauf nicht dauerhaft beenden
                 if not _ENDE.is_set():   # beim Beenden kann das Backend schon abgebaut sein : dann still enden
-                    print("[drivedeck] io-verlauf :", e)
+                    print("[drivedeck] I/O history:", e)
                 verlauf.clear()
                 stand = None
             _ENDE.wait(1)
@@ -5490,11 +5490,11 @@ class Backend(QObject):
                         self.disksUpdated.emit(liste)
                     except Exception as e:
                         if not _ENDE.is_set():   # beim Beenden kann das Backend schon abgebaut sein : dann still enden
-                            print("[drivedeck] disques :", e)
+                            print("[drivedeck] drives:", e)
                     derniere, dernier = etat, time.monotonic()
             except Exception as e:   # die Schleife darf nie enden : sonst bleibt die Laufwerksliste für immer stehen
                 if not _ENDE.is_set():   # beim Beenden kann das Backend schon abgebaut sein : dann still enden
-                    print("[drivedeck] disques (boucle) :", e)
+                    print("[drivedeck] drives (loop):", e)
             forcer = self._diskWake.wait(1)
             self._diskWake.clear()
 
@@ -5510,7 +5510,7 @@ class Backend(QObject):
                 self.netUpdated.emit(liste)
             except Exception as e:
                 if not _ENDE.is_set():   # beim Beenden kann das Backend schon abgebaut sein : dann still enden
-                    print("[drivedeck] réseau :", e)
+                    print("[drivedeck] network locations:", e)
             self._netWake.wait(3)
             self._netWake.clear()
 
@@ -5527,7 +5527,7 @@ class Backend(QObject):
                 self.printersUpdated.emit(imprimantes)
             except Exception as e:
                 if not _ENDE.is_set():   # beim Beenden kann das Backend schon abgebaut sein : dann still enden
-                    print("[drivedeck] imprimantes :", e)
+                    print("[drivedeck] printers:", e)
             self._prnWake.wait(3)
             self._prnWake.clear()
 
@@ -5724,7 +5724,7 @@ class Backend(QObject):
                 try:
                     self.sensorsUpdated.emit(self._sensorGruppen(hwmon_lesen()))
                 except Exception as e:
-                    print("[drivedeck] sensoren :", e)
+                    print("[drivedeck] sensors:", e)
                 try:   # Netzwerk-Reiter : Verbindung und Verbrauch live
                     self._netZaehler.stichprobe()
                     bericht = _BERICHT[0]
@@ -5732,7 +5732,7 @@ class Backend(QObject):
                     gruppen, self._netMessung = netz_live(self._netZaehler, self._netMessung, netz)
                     self.netLiveUpdated.emit(gruppen)
                 except Exception as e:
-                    print("[drivedeck] netz :", e)
+                    print("[drivedeck] network:", e)
                 _ENDE.wait(2.0)
         self._sensorThread = threading.Thread(target=schleife, daemon=True)
         self._sensorThread.start()
@@ -5963,7 +5963,7 @@ class Backend(QObject):
                     enregistrer_cache_scanners(self._scanners)
                     self._prnWake.set()
             except Exception as e:
-                print("[drivedeck] scanners :", e)
+                print("[drivedeck] scanners:", e)
             if self._scanWake.wait(delai):
                 essais_rapides = 0   # « Actualiser » : on repart pour une série d'essais rapides
             self._scanWake.clear()
@@ -5991,7 +5991,7 @@ class Backend(QObject):
             etat = {k: {"collapsed": bool(data[k]["collapsed"]), "shown": bool(data[k]["shown"])}
                     for k in SECTIONS}
         except (ValueError, TypeError, KeyError) as e:
-            print("[drivedeck] rubriques :", e)
+            print("[drivedeck] sections:", e)
             return
 
         def schreiben():
@@ -5999,7 +5999,7 @@ class Backend(QObject):
                 os.makedirs(CONFIG_DIR, exist_ok=True)
                 schreibe_atomar(SECT_CONFIG, json.dumps(etat))
             except OSError as e:
-                print("[drivedeck] rubriques :", e)
+                print("[drivedeck] sections:", e)
         self._verzoegert("sections", schreiben)
 
     @pyqtSlot(int, int, bool)
@@ -6014,7 +6014,7 @@ class Backend(QObject):
                 os.makedirs(CONFIG_DIR, exist_ok=True)
                 schreibe_atomar(WIN_CONFIG, json.dumps(etat))
             except OSError as e:
-                print("[drivedeck] taille de la fenêtre :", e)
+                print("[drivedeck] window size:", e)
         self._verzoegert("window", schreiben)
 
     @pyqtSlot(str)
@@ -6650,7 +6650,7 @@ class Backend(QObject):
             try:
                 lancer(["xdg-open", path])
             except Exception:
-                print(f"Impossible d'ouvrir {path}")
+                print(f"[drivedeck] could not open {path}")
 
 
 QML = """
@@ -8087,8 +8087,16 @@ QQC2.ApplicationWindow {
         return r
     }
     // Laufwerk im Inspector gewählt : SMART im Hintergrund anfordern (Backend drosselt auf einmal pro Minute)
-    onInspectorItemChanged: if (inspectorShown && inspectorItem !== null && inspectorItem.kind === "disk" && smartGeeignet(inspectorItem.d))
-                                { backend.requestSmart(inspectorItem.d.device); backend.requestDriveInfo(inspectorItem.d.device) }
+    // SMART- und Laufwerksdaten holen, sobald der Inspector ein Laufwerk zeigt : bei neuer Auswahl und ebenso, wenn er erst
+    // danach erscheint (Strg+I, breiter gezogenes Fenster) ; sonst bliebe « Reading SMART data… » stehen
+    function inspectorLesen() {
+        if (inspectorShown && inspectorItem !== null && inspectorItem.kind === "disk" && smartGeeignet(inspectorItem.d)) {
+            backend.requestSmart(inspectorItem.d.device)
+            backend.requestDriveInfo(inspectorItem.d.device)
+        }
+    }
+    onInspectorItemChanged: inspectorLesen()
+    onInspectorShownChanged: inspectorLesen()
     function inspActions(it) {
         if (!it)
             return []
@@ -10661,13 +10669,14 @@ QQC2.ApplicationWindow {
                     Image {
                         visible: aboutInfo.icon !== ""
                         source: aboutInfo.icon
+                        readonly property bool vektor: aboutInfo.icon.endsWith(".svg")
                         Layout.preferredWidth: 56
                         Layout.preferredHeight: 56
-                        sourceSize.width: 112
-                        sourceSize.height: 112
+                        sourceSize.width: vektor ? 56 : 112
+                        sourceSize.height: vektor ? 56 : 112
                         fillMode: Image.PreserveAspectFit
                         smooth: true
-                        mipmap: true
+                        mipmap: !vektor
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
@@ -13279,10 +13288,11 @@ QQC2.ApplicationWindow {
                     Layout.preferredHeight: 28
                     Layout.alignment: Qt.AlignVCenter
                     source: appIconUrl
-                    sourceSize.width: 56
-                    sourceSize.height: 56
+                    readonly property bool vektor: appIconUrl.endsWith(".svg")   // Qt rechnet bei SVG die Bildschirmskalierung selbst ein
+                    sourceSize.width: vektor ? 28 : 56
+                    sourceSize.height: vektor ? 28 : 56
                     smooth: true
-                    mipmap: true
+                    mipmap: !vektor
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -14121,15 +14131,18 @@ QQC2.ApplicationWindow {
 """
 
 
-APP_VERSION = '2.8.0'
+APP_VERSION = '2.8.1'
 APP_AUTEUR = """Original Copyright (C) 2026 naykkalak
 Modified and maintained by Christian (2026), with help from his son Leon"""
 APP_LICENCE = 'GPL-3.0-or-later'
 
 
 def app_icon_pfad():
-    """Das DriveDeck-Symbol : installiert, sonst aus dem Projektordner, zuletzt ein eigenes app-icon.png des Benutzers."""
-    for p in (os.path.join(DATA_DIR, "drivedeck.png"),
+    """Das DriveDeck-Symbol : installiert, sonst aus dem Projektordner, zuletzt ein eigenes app-icon.png des Benutzers.
+    Das SVG kommt zuerst : im Fensterkopf wird es in der angezeigten Größe gezeichnet und bleibt scharf."""
+    for p in (os.path.join(DATA_DIR, "drivedeck.svg"),
+              os.path.join(DATA_DIR, "drivedeck.png"),
+              os.path.join(SCRIPT_DIR, "assets", "hicolor", "scalable", "apps", "drivedeck.svg"),
               os.path.join(SCRIPT_DIR, "assets", "hicolor", "256x256", "apps", "drivedeck.png"),
               os.path.join(ICON_CACHE_DIR, "app-icon.png")):
         if os.path.isfile(p):
@@ -14170,7 +14183,7 @@ def blur_setup():
                 region = QRegion()   # leer = das ganze Fenster
             blur(sip.unwrapinstance(fenster), True, sip.unwrapinstance(region))
         except Exception as e:   # nie wegen eines Effekts abstürzen
-            print("[drivedeck] Blur nicht aktivierbar :", e)
+            print("[drivedeck] blur not available:", e)
     return (lambda: bool(verfuegbar(7))), enable   # 7 = KWindowEffects::BlurBehind
 
 
@@ -14365,7 +14378,7 @@ def qml_datei(qml):
             except FileNotFoundError:
                 pass
     except OSError as e:
-        print("[drivedeck] QML-Cache :", e)
+        print("[drivedeck] QML cache:", e)
         return pfad if stimmt() else None
     return pfad
 
@@ -14407,7 +14420,7 @@ def main():
         sys.stdout.write(QML)
         return 0
     def thread_fehler(args):   # ein Hintergrund-Thread endet : eine Zeile statt eines Tracebacks, das Programm läuft weiter
-        print("[drivedeck] Thread %s beendet : %s: %s" % (args.thread.name if args.thread else "?", args.exc_type.__name__, args.exc_value))
+        print("[drivedeck] thread %s ended: %s: %s" % (args.thread.name if args.thread else "?", args.exc_type.__name__, args.exc_value))
     threading.excepthook = thread_fehler
     app = QApplication(sys.argv)
     app.setApplicationName(APP_ID)
@@ -14422,10 +14435,10 @@ def main():
         app.setFont(grundschrift)
     app.setDesktopFileName(APP_ID)   # Plasma ordnet das Fenster über drivedeck.desktop dem Symbol und dem Namen zu
     nom_instance = "%s-%d" % (APP_ID, os.getuid())
-    _profil("Schriften")
+    _profil("fonts")
     if not os.environ.get("DRIVEDECK_MULTI") and instance_existante(nom_instance):
         return 0
-    _profil("Einzelinstanz-Prüfung")
+    _profil("single-instance check")
     alte_temp_dateien_entfernen(CONFIG_DIR)   # Reste eines harten Abbruchs mitten im Schreiben
     theme = get_icon_theme_name()
     QIcon.setThemeName(theme)
@@ -14435,13 +14448,13 @@ def main():
         app.setWindowIcon(QIcon(app_icon))
 
     folders = list_user_folders()
-    print(f"[drivedeck] thème d'icônes : {theme}")
-    print("[drivedeck] icônes dossiers :",
+    print(f"[drivedeck] icon theme: {theme}")
+    print("[drivedeck] folder icons:",
           {f["label"]: f["icon"] for f in folders})
 
-    _profil("Symbolthema, Ordner")
+    _profil("icon theme, folders")
     backend = Backend(verzoegert=True)   # zeigt die Caches ; die Abfragen starten erst nach dem ersten Bild (siehe unten)
-    _profil("Backend (Caches)")
+    _profil("backend (caches)")
     serveur = None if os.environ.get("DRIVEDECK_MULTI") else serveur_instance(nom_instance, backend)   # Referenz halten
     qml = QML
     chemin_qml = os.environ.get("DRIVEDECK_QML")   # Entwicklung: QML aus Datei laden (siehe --dump-qml)
@@ -14450,12 +14463,12 @@ def main():
             with open(chemin_qml, encoding="utf-8") as f:
                 qml = f.read()
         except OSError as e:
-            print("[drivedeck] DRIVEDECK_QML nicht lesbar :", e)
+            print("[drivedeck] cannot read DRIVEDECK_QML:", e)
     engine = QQmlApplicationEngine()
     qml_netz_sperren(engine)
     ctx = engine.rootContext()
     if ctx is None:
-        print("Échec du chargement QML")
+        print("[drivedeck] loading the QML interface failed")
         return 1
     ctx.setContextProperty("foldersModel", folders)
     ctx.setContextProperty("backend", backend)
@@ -14474,12 +14487,12 @@ def main():
     ctx.setContextProperty("badgeHealth", badge_health())
     ctx.setContextProperty("liveIcons", live_icons())
     backend.trimmed.connect(engine.trimComponentCache)   # queued : läuft im GUI-Thread
-    _profil("QML-Engine, Kontext-Eigenschaften")
+    _profil("QML engine, context properties")
     blur = blur_setup()
     glass = GlassFx()
     ctx.setContextProperty("glassFx", glass)   # QML macht die Flächen nur dann durchscheinend
     ctx.setContextProperty("appIconUrl", QUrl.fromLocalFile(app_icon).toString() if app_icon else "")
-    _profil("Blur, Glas")
+    _profil("blur, glass")
     datei = chemin_qml or qml_datei(qml)   # aus einer Datei geladen, nutzt Qt seinen Bytecode-Cache
     if datei:
         engine.load(QUrl.fromLocalFile(datei))
@@ -14487,7 +14500,7 @@ def main():
         # ohne Datei, oder die Datei im Cache ließ sich nicht laden (etwa ein kaputter Bytecode, den Qt nicht verwirft) :
         # die Oberfläche direkt aus dem Speicher übersetzen ; der Start dauert dann nur länger
         if datei:
-            print("[drivedeck] QML-Cache unbrauchbar, lade ohne Cache")
+            print("[drivedeck] QML cache unusable, loading without it")
             for f in (datei, os.path.join(CACHE_DIR, "qmlcache", hashlib.sha1(datei.encode("utf-8")).hexdigest() + ".qmlc")):
                 try:
                     os.remove(f)
@@ -14495,9 +14508,9 @@ def main():
                     pass
         engine.loadData(qml.encode("utf-8"))
     if not engine.rootObjects():
-        print("Échec du chargement QML")
+        print("[drivedeck] loading the QML interface failed")
         return 1
-    _profil("QML laden (Bytecode-Cache) und erzeugen")
+    _profil("load QML (bytecode cache) and create")
     # Erst nach dem ersten gezeichneten Bild starten die Abfragen (lsblk, lpstat, nvidia-smi, Sensoren …) : bis dahin gehören
     # Prozessor und Python-Interpreter dem Fensteraufbau. Ein Sicherheits-Timer startet sie auch, falls kein Bild kommt
     # (Fenster minimiert gestartet, kein Compositor) ; hintergrundStarten wirkt nur einmal.
@@ -14506,7 +14519,7 @@ def main():
 
     def bild_fertig():
         erstes_bild.frameSwapped.disconnect(bild_fertig)
-        _profil("Erstes Bild (frameSwapped)")
+        _profil("first frame (frameSwapped)")
         QTimer.singleShot(0, backend.hintergrundStarten)
         for schritt in nach_erstem_bild:
             QTimer.singleShot(0, schritt)
@@ -14528,7 +14541,7 @@ def main():
             if fenster.isVisible() and verfuegbar():
                 blur_an(fenster)
                 glass.setActive(True)
-                print("[drivedeck] Blur hinter dem Fenster aktiv")
+                print("[drivedeck] blur behind the window is active")
             elif versuche[0] < 20:   # Compositor-Fähigkeiten und Plattformfenster kommen erst kurz nach dem Start
                 versuche[0] += 1
                 QTimer.singleShot(250, blur_versuchen)
@@ -14575,7 +14588,7 @@ def main():
 
 
 if __name__ == "__main__":
-    _profil("Modul (Funktionen, QML-Text, Übersetzungen)")
+    _profil("module (functions, QML text, translations)")
     code = main()
     # Fertig aufgeräumt : sofort beenden. Sonst wartet Python beim Verlassen auf die Arbeiter der ThreadPoolExecutor (Drucker-
     # und Hardware-Abfragen mit eigenen Zeitgrenzen) und das Fenster ist zwar weg, der Prozess läuft aber noch Sekunden weiter.
@@ -14588,5 +14601,5 @@ if __name__ == "__main__":
         try:
             os.execv(sys.executable, [sys.executable] + _START_ARGV)
         except OSError as e:
-            print("[drivedeck] Neustart :", e)
+            print("[drivedeck] restart:", e)
     os._exit(code or 0)

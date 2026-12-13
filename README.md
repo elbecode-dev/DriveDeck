@@ -69,6 +69,14 @@ Folders, drives, network shares, printers and a full hardware inspector – in o
 
 ## 🆕 What's new
 
+**2.8.1**
+
+- 🎨 **New application icon:** an open folder with three drives and their usage bars, drawn separately for the small
+  sizes so it stays sharp in the panel. If you still see the old cube after the update, log out and in once.
+- 🔧 **Fixes:** the installer now brings everything DriveDeck needs on Debian (on a lean system it did not start), and
+  *Reading SMART data…* no longer gets stuck when the inspector is shown later.
+- 🧪 **Automated tests** on Arch Linux, Fedora and Debian, English terminal messages and new screenshots.
+
 **2.8.0**
 
 - 🔍 **Drive details in Properties:** a badge for the kind of drive (*NVMe SSD*, *HDD*, *USB stick* …) and a new block
@@ -361,9 +369,14 @@ The window remembers its size, supports 13 languages and uses your own system co
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
 
+### 2.8.1 – 2026-12-13
+
+The current release: a new application icon (an open folder with three drives and their usage bars), an installer
+fixed for Debian, a fix for SMART data that could stay on *Reading…*, automated tests and English terminal messages.
+
 ### 2.8.0 – 2026-12-10
 
-The current release: **Properties** shows what kind of drive it is (*NVMe SSD*, *HDD*, *USB stick* …) and its model,
+**Properties** shows what kind of drive it is (*NVMe SSD*, *HDD*, *USB stick* …) and its model,
 firmware and serial number (hidden until you click the eye). The duplicate temperature is gone and the window fits small
 screens (thanks to Sadi58, [#8](https://github.com/elbecode-dev/DriveDeck/issues/8)).
 
@@ -533,6 +546,8 @@ Based on Fenestra "This PC" 1.1 by naykkalak. **Problems that are fixed** compar
 
 - **KDE Plasma 6** (Wayland, same as the original)
 - **Python 3** with **PyQt6** (QtQml, QtQuick) and **Kirigami** and `qqc2-desktop-style`
+- the Qt Quick modules Controls, Layouts, Shapes, Effects and Dialogs (on Debian and Ubuntu these are separate
+  `qml6-module-…` packages; the installer checks them)
 - `lsblk` and `udevadm` (almost every Linux system has them)
 
 Optional tools switch on extra features:
@@ -598,12 +613,12 @@ PyQt6 from your distribution (for example `sudo apt install --reinstall python3-
 - Drive temperature of USB enclosures needs administrator rights (see *Disk temperature* under *All features in detail*), so those cards show no
   temperature chip. *Read SMART…* in the inspector (one password prompt) shows their temperature and SMART values.
 - Tested on KDE Plasma 6 (CachyOS) with a Btrfs system disk and an NVIDIA GPU. Other setups should work, but have not been
-  tested by the fork maintainer. This includes AMD/Intel graphics and Wi-Fi details in the *System information* window, the
-  administrator prompt for the RAM slot details, and the package installation on Fedora. A Debian-based installation has
-  been reported to work once PyQt6 loaded correctly ([#3](https://github.com/elbecode-dev/DriveDeck/issues/3)).
-- There is no automated test suite in the repository. Changes are checked with `pyright`, `qmllint`, scripted offscreen
-  runs of the window (layout, contrast, keyboard, a 60-second stress run) and by hand on KDE Plasma; see
-  [audits.md](audits.md).
+  tested by the fork maintainer. This includes AMD/Intel graphics and Wi-Fi details in the *System information* window
+  and the administrator prompt for the RAM slot details.
+- Installation and start on Fedora and Debian were checked in containers, offscreen and with invented drives, not on a
+  real desktop there. Ubuntu was not checked.
+- The automated tests cover the functions, the translations, the installer and an offscreen start of the window. Layout,
+  contrast and behaviour on a real KDE Plasma desktop are still checked by hand; see [audits.md](audits.md).
 
 ---
 
@@ -622,6 +637,12 @@ DRIVEDECK_MULTI=1 python3 drivedeck.py
 
 # Print how long each startup step took (after the first frame)
 DRIVEDECK_PROFILE=1 python3 drivedeck.py
+
+# Run the tests (offscreen, nothing real is read or started; see tests/README.md)
+python3 -m unittest discover -s tests
+
+# Take the README screenshots again (invented drives, offscreen)
+python3 tools/make_screenshots.py
 ```
 
 Bug reports and pull requests are welcome. If you find a problem, please include the terminal output of

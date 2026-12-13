@@ -10,6 +10,38 @@ hidden and everything else works).
 
 ---
 
+## 2.8.1 – 2026-12-13
+
+### Changed
+- **New application icon:** an open folder with three drives and their usage bars, on a blue tile. It replaces the
+  neon cube. The sizes 16, 22, 24 and 32 px are drawn separately on the pixel grid, so they stay sharp in menus and
+  panels, and a scalable SVG is installed as well (`~/.local/share/icons/hicolor/scalable/apps/drivedeck.svg`).
+  `assets/make_icons.py` now renders all PNG sizes from these SVG files.
+- The icon in the window header and in *About DriveDeck* is drawn from the SVG at the size it is shown.
+- Messages in the terminal are in English (they were a mix of French and German), which makes bug reports easier.
+- All README screenshots of the main window and its dialogs are new and show the current version. They are taken
+  offscreen with invented drives, so no real serial number or network address appears
+  (`tools/make_screenshots.py`).
+
+### Fixed
+- **Installation on a lean Debian did not start.** `install.sh` did not check the Qt Quick module *Effects*, so on a
+  system where nothing else had installed it, the program ended with `module "QtQuick.Effects" is not installed`. The
+  installer now checks every Qt Quick module the program imports.
+- **Three wrong package names for Debian** in `install.sh`: the Plasma Qt Quick style is `qml6-module-org-kde-desktop`,
+  `kwallet-query` comes with `kwallet6`, and QtNetwork is part of `python3-pyqt6`.
+- **“Reading SMART data…” could stay forever** in the inspector when it appeared after a drive had already been
+  selected (`Ctrl+I`, or a window made wider).
+
+### Added
+- **Automated tests** (`python3 -m unittest discover -s tests`): functions, translation catalogs, icons, install and
+  uninstall, and the whole window offscreen against an invented computer. Nothing real is read or started.
+- A GitHub Actions workflow runs `install.sh` and these tests on Arch Linux, Fedora and Debian.
+
+If the panel or the application menu still shows the old icon after the update, log out and in once: Plasma caches
+icons.
+
+---
+
 ## 2.8.0 – 2026-12-10
 
 ### Added
