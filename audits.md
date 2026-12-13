@@ -1541,8 +1541,8 @@ invented computer (`tests/fake_system.py`).
   selection. The test for it fails without the fix.
 - README screenshots retaken with `tools/make_screenshots.py` (offscreen, OpenGL, invented drives; CPU, board, kernel
   and memory figures are those of the maintainer's computer).
-- Not verified: the GitHub Actions workflow has not run yet (it runs after the push), its Arch Linux job was not tried
-  in a container; Fedora and Debian on a real desktop; Ubuntu.
+- GitHub Actions, first run (commit `7b6133b`): all 35 tests pass on Arch Linux, Fedora and Debian, none skipped.
+- Not verified: Fedora and Debian on a real desktop; Ubuntu.
 
 ---
 

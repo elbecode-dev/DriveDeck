@@ -25,7 +25,7 @@ jobs:
           if command -v pacman >/dev/null; then pacman -Syu --noconfirm; fi
           if command -v apt-get >/dev/null; then apt-get update; fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install with install.sh (this also checks the package names)
         shell: bash
