@@ -10,6 +10,31 @@ hidden and everything else works).
 
 ---
 
+## 2.8.2 – 2026-12-21
+
+A performance and bug-fix release. Nothing looks different; live values cost less and no longer disturb the window.
+
+### Changed
+- **Cards and rows are updated instead of rebuilt.** A change of free space (for example while copying), a new
+  reading or a printer status used to destroy and create every card of that list, and the rows of the inspector were
+  created again every second. They now stay; only their texts and bars change. Hover and open menus survive an update.
+  Measured offscreen: an update of the free space takes 4.9 ms instead of 26 ms and creates no new items.
+- **Less work per second:** I/O history, system values, temperatures and pins are converted once per reading instead
+  of once per card and row. With a selected drive the window thread uses about a third less CPU time.
+- Network locations are only redrawn when something visible changes, not for every changed byte.
+- The 200 ms timer that was only there for `SIGTERM` / `Ctrl+C` is gone: a signal now wakes the program directly.
+
+### Fixed
+- **The sidebar jumped to the top** when a drive was unplugged while it was scrolled down.
+- **SMART values could be inherited:** after unplugging a USB drive, another one that got the same device name could
+  show the health of the first.
+- The window could freeze for up to 5 seconds while looking for a scan program (`flatpak info`).
+
+### Added
+- Four tests for these fixes (39 in total).
+
+---
+
 ## 2.8.1 – 2026-12-13
 
 ### Changed

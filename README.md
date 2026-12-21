@@ -69,6 +69,13 @@ Folders, drives, network shares, printers and a full hardware inspector – in o
 
 ## 🆕 What's new
 
+**2.8.2**
+
+- ⚡ **Smoother live display:** cards and inspector rows are updated instead of rebuilt, so hover and open menus stay
+  while a copy changes the free space, and DriveDeck needs less CPU.
+- 🔧 **Fixes:** the sidebar no longer jumps to the top when a drive is unplugged, a new USB drive never shows the SMART
+  values of the previous one, and looking for a scan program can no longer freeze the window.
+
 **2.8.1**
 
 - 🎨 **New application icon:** an open folder with three drives and their usage bars, drawn separately for the small
@@ -368,6 +375,10 @@ The window remembers its size, supports 13 languages and uses your own system co
 <br>
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
+
+### 2.8.2 – 2026-12-21
+
+Cards and rows are updated instead of rebuilt (smoother, less CPU); fixes for the sidebar jumping on unplug, inherited SMART values and a possible freeze while looking for a scan program.
 
 ### 2.8.1 – 2026-12-13
 

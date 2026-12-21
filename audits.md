@@ -1546,6 +1546,21 @@ invented computer (`tests/fake_system.py`).
 
 ---
 
+## 5am. Performance and bug audit, before 2.8.2 (2026-12-21)
+
+Scope: UI-thread blockers, QML rendering, polling and signals, races and leaks in `drivedeck.py`.
+
+- Fixed: array models rebuilt all delegates (cards, inspector rows, ribbon lines, sidebar) → `StabilesModell`;
+  live dicts converted once per card → shared properties; network list compared with exact bytes; SMART cache kept
+  after unplugging; `hasScanApp` could run `flatpak info` in the window thread; 200 ms signal timer.
+- Measured offscreen before → after: change of free space 26 ms / 243 new items → 4.9 ms / 0; window thread with a
+  selected drive 17.6 → 11.5 ms per second; overview 13.9 → 10.0; time to first frame unchanged (about 350 ms).
+- Checked: 39 tests, `pyright` 0 errors, 150 random list changes without a QML warning, `SIGTERM` / `SIGINT` save the
+  window size, screenshots old and new differ only in the pulsing warning bar.
+- Tried by the maintainer on a real Plasma desktop before the release: works.
+
+---
+
 ## 6. Not verified
 
 These need a real desktop session and were **not** covered by the offscreen tests:

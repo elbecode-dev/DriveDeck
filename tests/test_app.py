@@ -37,6 +37,24 @@ class Window(unittest.TestCase):
         self.check(report)
         self.assertEqual(report["smart"], "good", "the inspector would stay on “Reading SMART data…”")
 
+    def test_new_free_space_keeps_the_cards(self):
+        """A copy running changes the free space all the time: the cards must be updated, not built again."""
+        os.environ["DD_DEBUG"] = """(function() {
+            const before = disksModell.kennungen
+            const list = JSON.parse(JSON.stringify(disksModell.daten))
+            list[0].freeText = "1 GB free"
+            disksModell.quelle = list
+            const kept = disksModell.kennungen === before && disksModell.daten[0].freeText === "1 GB free"
+            disksModell.quelle = list.slice(1)
+            return kept && disksModell.kennungen.length === list.length - 1
+        })()"""
+        try:
+            report = start()
+        finally:
+            del os.environ["DD_DEBUG"]
+        self.check(report)
+        self.assertIs(report["debug"], True)
+
     def test_dialogs(self):
         for dialog in ("properties", "settings", "about"):
             with self.subTest(dialog=dialog):

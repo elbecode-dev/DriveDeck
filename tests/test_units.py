@@ -121,6 +121,48 @@ class Smart(unittest.TestCase):
         self.assertIsNone(app.smartctl_werte("smartctl: Unknown USB bridge"))
 
 
+class LiveLists(unittest.TestCase):
+    """The lists and values the window keeps between two readings."""
+    @classmethod
+    def setUpClass(cls):
+        cls.qt = app.QApplication.instance() or app.QApplication([])
+        cls.backend = app.Backend(verzoegert=True)   # no thread is started
+
+    def test_exact_bytes_of_a_share_do_not_rebuild_the_cards(self):
+        changes = []
+        self.backend.networksChanged.connect(lambda: changes.append(1))
+        share = {"mountpoint": "smb://nas/x", "freeText": "10 GB free", "total": 100, "used": 50, "free": 50}
+        self.backend._setNetworks([share])
+        self.backend._setNetworks([dict(share, used=51, free=49)])
+        self.assertEqual(len(changes), 1)
+        self.backend._setNetworks([dict(share, freeText="9 GB free")])
+        self.assertEqual(len(changes), 2)
+
+    def test_smart_values_leave_with_the_drive(self):
+        drive = {"device": "/dev/sdw1", "mountpoint": "/x"}
+        other = {"device": "/dev/sdx1", "mountpoint": "/y"}
+        self.backend._setDisks([drive, other])
+        for device in ("/dev/sdw1", "/dev/sdx1"):
+            self.backend._smartSetzen(device, {"state": "good"})
+            app._SMART_BERICHT[device[:-1]] = (0.0, "report", {"state": "good"})
+        self.backend._setDisks([other])
+        self.assertEqual(list(self.backend.smartInfo), ["/dev/sdx1"])
+        self.assertEqual(list(app._SMART_BERICHT), ["/dev/sdx"])
+        self.assertNotIn("/dev/sdw1", self.backend._smartZeit)   # the next drive with this name is read at once
+        app._SMART_BERICHT.clear()
+
+    def test_scan_program_is_never_searched_in_the_window_thread(self):
+        threads = []
+        app.Backend._SCAN_APP[:] = [0.0, False]
+        with mock.patch.object(app, "befehl_fuer", lambda name: threads.append(app.threading.current_thread())), \
+                mock.patch.object(app.time, "monotonic", lambda: 1000.0):
+            self.backend.hasScanApp()
+            for thread in app.threading.enumerate():
+                if thread is not app.threading.current_thread() and "_scanAppPruefen" in thread.name:
+                    thread.join(5)
+        self.assertNotIn(app.threading.main_thread(), threads)
+
+
 class SettingsAndNetwork(unittest.TestCase):
     def test_damaged_settings_fall_back_to_the_defaults(self):
         os.makedirs(app.CONFIG_DIR, exist_ok=True)

@@ -47,7 +47,7 @@ _HASH_SEED_EIGEN = "QT_HASH_SEED" not in os.environ
 if _HASH_SEED_EIGEN:
     os.environ["QT_HASH_SEED"] = "0"
 
-from PyQt6.QtCore import QEvent, QFileSystemWatcher, QObject, QTimer, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QEvent, QFileSystemWatcher, QObject, QSocketNotifier, QTimer, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
 # Die Typdateien von PyQt6 6.12.1 verlangen bei pyqtSignal(...) fälschlich das Schlüsselwort « arguments » (zur Laufzeit optional) :
 # für pyright als Any behandeln, sonst meldet es jede Signal-Deklaration. Kein Laufzeiteffekt.
 pyqtSignal = cast(Any, pyqtSignal)
@@ -5462,12 +5462,27 @@ class Backend(QObject):
         if self._signature_disques(new) != self._signature_disques(self._disks):
             self._disks = new
             vorhanden = {d.get("device") for d in new}
+            self._smartVergessen(vorhanden)
             if any(k not in vorhanden for k in self._driveInfo):   # Stick abgezogen : ein anderer unter demselben Namen zeigt nichts Altes
                 self._driveInfo = {k: v for k, v in self._driveInfo.items() if k in vorhanden}
                 self._driveZeit = {k: v for k, v in self._driveZeit.items() if k in vorhanden}
                 self.driveInfoChanged.emit()
             self.disksChanged.emit()
             self._refreshPins()   # ein Stick wurde ein-/ausgesteckt : Pins ausgrauen bzw. wieder aktivieren
+
+    def _smartVergessen(self, vorhanden):
+        """Laufwerk abgezogen : seine SMART-Werte und den 60-s-Bericht verwerfen. Ein anderer Stick unter demselben Gerätenamen
+        zeigte sonst Zustand und Bericht seines Vorgängers."""
+        weg = [k for k in {*self._smartInfo, *self._smartZeit} if k not in vorhanden]
+        with _SMART_SPERRE:
+            for basis in list(_SMART_BERICHT):
+                if not any(d and d.startswith(basis) for d in vorhanden) and any(k.startswith(basis) for k in weg):
+                    del _SMART_BERICHT[basis]
+        for k in weg:
+            self._smartZeit.pop(k, None)
+        if any(k in self._smartInfo for k in weg):
+            self._smartInfo = {k: v for k, v in self._smartInfo.items() if k in vorhanden}
+            self.smartInfoChanged.emit()
 
     def _diskLoop(self):
         # lsblk, udevadm et busctl (santé SMART) bloquent : hors du fil de l'interface, comme le réseau.
@@ -5520,6 +5535,8 @@ class Backend(QObject):
             if _ENDE.is_set():
                 break
             try:
+                if self._scanners and not Backend._SCAN_APP[0]:
+                    self._scanAppPruefen()
                 imprimantes = list_printers()
                 imprimantes = imprimantes + cartes_scanners(self._scanners, self._scanTrouves, imprimantes) \
                     + list_peripheriques()
@@ -5970,7 +5987,8 @@ class Backend(QObject):
 
     def _setNetworks(self, new_net):
         self._warnungenPruefen(new_net)
-        if new_net != self._networks:
+        # wie bei den Laufwerken ohne die genauen Bytes : sie ändern sich bei jedem Zugriff, die Anzeige aber nicht
+        if self._signature_disques(new_net) != self._signature_disques(self._networks):
             self._networks = new_net
             self.networksChanged.emit()
 
@@ -6341,11 +6359,16 @@ class Backend(QObject):
 
     @pyqtSlot(result=bool)   # pyright: ignore[reportArgumentType]  (PyQt6 akzeptiert Typen, die Stubs nicht)
     def hasScanApp(self):
-        """Gibt es ein Scan-Programm ? 30 s gemerkt ; nur der erste Aufruf kann « flatpak info » starten (höchstens 5 s)."""
-        jetzt = time.monotonic()
-        if jetzt - Backend._SCAN_APP[0] > 30:
-            Backend._SCAN_APP[:] = [jetzt, befehl_fuer("skanpage") is not None]
+        """Gibt es ein Scan-Programm ? Antwortet sofort mit dem letzten Stand ; älter als 30 s wird er im Hintergrund erneuert
+        (« flatpak info » kann Sekunden dauern). Den ersten Stand holt die Druckerschleife, bevor eine Scannerkarte erscheint."""
+        if time.monotonic() - Backend._SCAN_APP[0] > 30:
+            threading.Thread(target=self._scanAppPruefen, daemon=True).start()
         return Backend._SCAN_APP[1]
+
+    @staticmethod
+    def _scanAppPruefen():
+        Backend._SCAN_APP[0] = time.monotonic()   # zuerst : weitere Fragen starten keine zweite Prüfung
+        Backend._SCAN_APP[1] = befehl_fuer("skanpage") is not None
 
     @pyqtSlot(str)
     def copyPath(self, path):
@@ -6827,6 +6850,39 @@ QQC2.ApplicationWindow {
     }
     // Zeile im Inspector-Raster : Label rechtsbündig in fester Spalte (gedämpft), Wert linksbündig daneben (Tabellenziffern) ;
     // fester 20-px-Takt (4-px-Raster), die Spalten darüber ohne zusätzlichen Abstand
+    // Listenmodell, das seine Delegates behält : ein Array als Modell baut bei jeder neuen Messung alle Zeilen bzw. Karten neu
+    // (Hover weg, offenes Menü zu, Ruckler). Hier ist das Modell die Liste der Kennungen und wechselt nur, wenn Einträge dazukommen,
+    // wegfallen oder die Reihenfolge ändern ; sonst ändern sich nur die Daten, die die Delegates über daten[index] lesen.
+    component StabilesModell: QtObject {
+        id: sm
+        property var quelle: []
+        property string felder: "k"   // Felder, die einen Eintrag eindeutig machen, durch Komma getrennt
+        property var daten: []
+        property var kennungen: []
+        signal vorUmbau()
+        onQuelleChanged: {
+            const f = sm.felder.split(",")
+            const q = sm.quelle || []
+            const neu = []
+            for (let i = 0; i < q.length; i++) {
+                let k = ""
+                for (let j = 0; j < f.length; j++)
+                    k += "|" + q[i][f[j]]
+                neu.push(k)
+            }
+            let gleich = neu.length === sm.kennungen.length
+            for (let i = 0; gleich && i < neu.length; i++)
+                gleich = neu[i] === sm.kennungen[i]
+            if (gleich) {
+                sm.daten = q
+                return
+            }
+            sm.vorUmbau()
+            sm.kennungen = []   // erst die alten Delegates weg : keiner zeigt kurz die Daten eines anderen Eintrags
+            sm.daten = q
+            sm.kennungen = neu
+        }
+    }
     component KvRow: RowLayout {
         id: kvr
         property string k: ""
@@ -7352,6 +7408,15 @@ QQC2.ApplicationWindow {
     readonly property var fDisks: (backend && backend.disks) ? backend.disks : []
     readonly property var fNets: (backend && backend.networks) ? backend.networks : []
     readonly property var fPrinters: (backend && backend.printers) ? backend.printers : []
+    StabilesModell { id: disksModell; quelle: win.fDisks; felder: "mountpoint,device" }
+    StabilesModell { id: netsModell; quelle: win.fNets; felder: "mountpoint" }
+    StabilesModell { id: printersModell; quelle: win.fPrinters; felder: "key,kind" }
+    // Live-Werte : jeder Zugriff auf backend.… wandelt das ganze Python-Dict um (ioStats : 120 Zahlen je Laufwerk). Deshalb
+    // einmal je Messung hier, alle Bindungen lesen diese Kopie
+    readonly property var ioNow: (backend && backend.ioStats) ? backend.ioStats : ({})
+    readonly property var statsNow: (backend && backend.sysStats) ? backend.sysStats : ({})
+    readonly property var tempsNow: (backend && backend.temps) ? backend.temps : ({})
+    readonly property var pinsNow: (backend && backend.pins) ? backend.pins : []
     // Verstellbare Seitenspalten : an der Trennlinie ziehen, Doppelklick = Standardbreite (gespeichert in settings.json).
     // Standard und Grenzen wachsen mit der Schrift ; die Mitte behält immer middleMin. Ein schmales Fenster verkleinert nur
     // eine gespeicherte Übergröße, nie unter die Standardbreite (so verhält sich ohne eigene Breite alles wie bisher).
@@ -7765,12 +7830,12 @@ QQC2.ApplicationWindow {
         var k = selectedKey
         if (k === "")
             return null
-        for (let i = 0; i < ((backend && backend.disks) ? backend.disks : []).length; i++)
-            if (((backend && backend.disks) ? backend.disks : [])[i].mountpoint === k)
-                return ((backend && backend.disks) ? backend.disks : [])[i]
-        for (let j = 0; j < ((backend && backend.networks) ? backend.networks : []).length; j++)
-            if (((backend && backend.networks) ? backend.networks : [])[j].mountpoint === k)
-                return ((backend && backend.networks) ? backend.networks : [])[j]
+        for (let i = 0; i < fDisks.length; i++)
+            if (fDisks[i].mountpoint === k)
+                return fDisks[i]
+        for (let j = 0; j < fNets.length; j++)
+            if (fNets[j].mountpoint === k)
+                return fNets[j]
         return null
     }
 
@@ -7860,7 +7925,7 @@ QQC2.ApplicationWindow {
         return b
     }
     function ioRates() {
-        var s = (backend && backend.ioStats) ? backend.ioStats : ({}), r = 0, w = 0
+        var s = win.ioNow, r = 0, w = 0
         for (let k in s) {
             r += s[k].readRate || 0
             w += s[k].writeRate || 0
@@ -7885,7 +7950,7 @@ QQC2.ApplicationWindow {
     function liveTitle(i) { return i === 0 ? "CPU" : (i === 1 ? "RAM" : (i === 2 ? trad("Storage I/O") : trad("Network"))) }
     function liveIcon(i) { return i === 0 ? liveIcons.cpu : (i === 1 ? liveIcons.ram : (i === 2 ? liveIcons.disk : liveIcons.net)) }
     function liveText(i) {
-        var st = (backend && backend.sysStats) ? backend.sysStats : ({})
+        var st = win.statsNow
         if (st.cpu === undefined)
             return "\u2013"
         if (i === 0)
@@ -7912,7 +7977,7 @@ QQC2.ApplicationWindow {
     // Systemzeilen der Kopfkarte im Inspector
     readonly property var sysRows: {
         var si = sysInfoNow
-        var st = (backend && backend.sysStats) ? backend.sysStats : ({})
+        var st = win.statsNow
         var r = []
         if (si.cpuName || st.cpuTemp != null)
             r.push({ k: "CPU", v: (si.cpuName || "") + (st.cpuTemp != null ? (si.cpuName ? " \u00B7 " : "") + Math.round(st.cpuTemp) + " \u00B0C" : "") })
@@ -7931,6 +7996,8 @@ QQC2.ApplicationWindow {
         }
         return r
     }
+    StabilesModell { id: sysModell; quelle: win.sysRows }
+    StabilesModell { id: detModell; quelle: win.inspRows(win.inspectorItem) }
     // Gewähltes Element für den Inspector : { kind, d } oder null (dann Systemübersicht)
     readonly property var inspectorItem: {
         var k = selectedKey
@@ -7943,15 +8010,15 @@ QQC2.ApplicationWindow {
                     return { kind: "folder", d: foldersModel[i] }
             return null
         }
-        var ds = (backend && backend.disks) ? backend.disks : []
+        var ds = fDisks
         for (i = 0; i < ds.length; i++)
             if (ds[i].mountpoint === k)
                 return { kind: "disk", d: ds[i] }
-        var ns = (backend && backend.networks) ? backend.networks : []
+        var ns = fNets
         for (i = 0; i < ns.length; i++)
             if (ns[i].mountpoint === k)
                 return { kind: "net", d: ns[i] }
-        var ps = (backend && backend.printers) ? backend.printers : []
+        var ps = fPrinters
         for (i = 0; i < ps.length; i++)
             if (ps[i].key === k)
                 return { kind: "printer", d: ps[i] }
@@ -7986,13 +8053,13 @@ QQC2.ApplicationWindow {
                     r.push({ k: trad("Used"), v: Math.round(100 * d.used / d.total) + " %", m: true })
                 }
             }
-            let t = ((backend && backend.temps) ? backend.temps : ({}))[d.device]
+            let t = win.tempsNow[d.device]
             if (t !== undefined) r.push({ k: trad("Temperature"), v: Math.round(t.c) + " \u00B0C", m: true })
             else {   // kein Live-Sensor : der Wert aus SMART (steht nicht mehr in der SMART-Liste darunter)
                 const sm = smartFuer(d.device)
                 if (sm && sm.temp !== null && sm.temp !== undefined) r.push({ k: trad("Temperature"), v: sm.temp + " \u00B0C", m: true })
             }
-            let io = ((backend && backend.ioStats) ? backend.ioStats : ({}))[d.device]
+            let io = win.ioNow[d.device]
             if (io) {
                 r.push({ k: trad("Read"), v: rateText(io.readRate), m: true })
                 r.push({ k: trad("Write"), v: rateText(io.writeRate), m: true })
@@ -8179,7 +8246,7 @@ QQC2.ApplicationWindow {
         var rows = []
         rows.push({ type: "head", key: "quick", selKey: "head:quick", label: trad("Quick access"), icon: "starred-symbolic",
                     collapsed: quickCollapsed, canAdd: true })
-        var ps = ((backend && backend.pins) ? backend.pins : [])
+        var ps = win.pinsNow
         if (!quickCollapsed) {
             for (let i = 0; i < ps.length; i++)
                 rows.push({ type: "pin", selKey: "pin:" + ps[i].path, path: ps[i].path, label: ps[i].label, icon: ps[i].icon,
@@ -8189,7 +8256,7 @@ QQC2.ApplicationWindow {
         }
         rows.push({ type: "head", key: "pc", selKey: "head:pc", label: customName !== "" ? customName : trad("This PC"), icon: "computer", collapsed: pcCollapsed })
         if (!pcCollapsed) {
-            let ds = ((backend && backend.disks) ? backend.disks : [])
+            let ds = fDisks
             for (let j = 0; j < ds.length; j++) {
                 let d = ds[j]
                 if (d.mountpoint.charAt(0) !== "/" || d.isUnmounted === true || d.isOptical === true) {
@@ -8207,6 +8274,12 @@ QQC2.ApplicationWindow {
             }
         }
         return rows
+    }
+    StabilesModell {
+        id: seitenModell
+        quelle: win.sidebarRows
+        felder: "type,selKey"
+        onVorUmbau: if (sideList.contentY > 0) win.keepSideScroll(function() {})   // Laufwerk ein-/ausgesteckt : nicht nach oben springen
     }
     // hasKids : Antwort der Vorabprüfung des Elternordners (true = hat Unterordner oder unbekannt). Ist der Ordner selbst
     // schon gelesen, gilt dessen Liste ; so zeigt nur ein Ordner mit echten Unterordnern den Pfeil.
@@ -8232,10 +8305,10 @@ QQC2.ApplicationWindow {
                 backend.listDirs(pth)
         }
     }
-    // schnellzugriff : ist dieser Pfad angeheftet? (liest ((backend && backend.pins) ? backend.pins : []), daher reagieren Menütexte sofort)
+    // schnellzugriff : ist dieser Pfad angeheftet? (liest pinsNow, daher reagieren Menütexte sofort)
     function isPinned(path) {
         var k = path.length > 1 ? path.replace(/[/]+$/, "") : path
-        var ps = ((backend && backend.pins) ? backend.pins : [])
+        var ps = win.pinsNow
         for (let i = 0; i < ps.length; i++) {
             let q = ps[i].path
             if ((q.length > 1 ? q.replace(/[/]+$/, "") : q) === k)
@@ -8828,7 +8901,7 @@ QQC2.ApplicationWindow {
             readonly property bool driveDa: win.smartGeeignet(win.propsDisk) && drive !== undefined && drive.none !== true
             // Temperatur einmal : der Live-Wert wie auf der Karte, sonst der aus SMART
             readonly property var tempC: {
-                const t = ((backend && backend.temps) ? backend.temps : ({}))[win.propsDisk.device || ""]
+                const t = win.tempsNow[win.propsDisk.device || ""]
                 if (t !== undefined)
                     return t.c
                 const sm = win.smartFuer(win.propsDisk.device || "")
@@ -11195,7 +11268,7 @@ QQC2.ApplicationWindow {
                 // Kompakte Telemetrie, solange weder Inspector noch Ribbon sie zeigen : sie verschwindet nie ganz
                 QQC2.Label {
                     id: miniTele
-                    readonly property var st: (backend && backend.sysStats) ? backend.sysStats : ({})
+                    readonly property var st: win.statsNow
                     readonly property var si: (backend && backend.sysInfo) ? backend.sysInfo : ({})
                     visible: backend.titleMonitor && !win.sysDeko && !win.inspectorShown && !win.showPanel && st.cpu !== undefined
                     Layout.maximumWidth: Math.max(0, parent.width / 2 - (win.sysDeko ? 0 : titleLabel.implicitWidth / 2) - 60)
@@ -11609,22 +11682,29 @@ QQC2.ApplicationWindow {
                                     Layout.alignment: Qt.AlignVCenter
                                 }
                                 ColumnLayout {
+                                    id: infoSpalte
                                     Layout.fillWidth: true
                                     Layout.alignment: Qt.AlignVCenter
                                     spacing: Kirigami.Units.smallSpacing
                                     readonly property var si: (backend && backend.sysInfo) ? backend.sysInfo : ({})
-                                    Repeater {
-                                        model: [
-                                            { i: "chronometer", m: true, t: win.trad("Uptime") + ": " + win.uptimeText((backend && backend.sysStats) ? backend.sysStats.uptime : 0) },
-                                            { i: "view-calendar", m: true, t: (parent.si.installed > 0)
-                                                ? (win.trad("Installed") + ": " + new Date(parent.si.installed * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat)
-                                                   + " · " + Math.floor((Date.now() / 1000 - parent.si.installed) / 86400) + " "
-                                                   + (Math.floor((Date.now() / 1000 - parent.si.installed) / 86400) === 1 ? win.trad("day") : win.trad("days"))) : "" },
+                                    StabilesModell {
+                                        id: infoModell
+                                        felder: "i"
+                                        quelle: [
+                                            { i: "chronometer", m: true, t: win.trad("Uptime") + ": " + win.uptimeText(win.statsNow.uptime || 0) },
+                                            { i: "view-calendar", m: true, t: (infoSpalte.si.installed > 0)
+                                                ? (win.trad("Installed") + ": " + new Date(infoSpalte.si.installed * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat)
+                                                   + " · " + Math.floor((Date.now() / 1000 - infoSpalte.si.installed) / 86400) + " "
+                                                   + (Math.floor((Date.now() / 1000 - infoSpalte.si.installed) / 86400) === 1 ? win.trad("day") : win.trad("days"))) : "" },
                                             // ohne Seitenleiste vorn Marke und Modell (Issue #6) ; gekürzt : alles im Tooltip
-                                            { i: "computer", t: parent.si.host ? ((!win.quickShown && win.pcModel !== "" ? win.pcModel + " · " : "") + parent.si.host + " · " + parent.si.os + (parent.si.osVersion ? " " + parent.si.osVersion : "")) : "" },
-                                            { i: "applications-system", m: true, t: parent.si.kernel ? ("Kernel " + parent.si.kernel + (parent.si.plasma ? " · Plasma " + parent.si.plasma : "")) : "" }
+                                            { i: "computer", t: infoSpalte.si.host ? ((!win.quickShown && win.pcModel !== "" ? win.pcModel + " · " : "") + infoSpalte.si.host + " · " + infoSpalte.si.os + (infoSpalte.si.osVersion ? " " + infoSpalte.si.osVersion : "")) : "" },
+                                            { i: "applications-system", m: true, t: infoSpalte.si.kernel ? ("Kernel " + infoSpalte.si.kernel + (infoSpalte.si.plasma ? " · Plasma " + infoSpalte.si.plasma : "")) : "" }
                                         ]
+                                    }
+                                    Repeater {
+                                        model: infoModell.kennungen
                                         delegate: RowLayout {
+                                            readonly property var modelData: infoModell.daten[index] || ({ i: "", t: "" })
                                             visible: modelData.t !== ""
                                             spacing: Kirigami.Units.smallSpacing
                                             Kirigami.Icon { source: modelData.i; Layout.preferredWidth: Kirigami.Units.iconSizes.small; Layout.preferredHeight: Kirigami.Units.iconSizes.small }
@@ -11654,7 +11734,7 @@ QQC2.ApplicationWindow {
                                     Layout.minimumWidth: win.panelMinW
                                     Layout.maximumWidth: 100000   // dehnbar : füllt den Platz rechts neben den Schaltflächen
                                     spacing: 0
-                                    readonly property var st: ((backend && backend.sysStats) ? backend.sysStats : ({}))
+                                    readonly property var st: win.statsNow
                                     readonly property bool ready: st !== null && st !== undefined && st.cpu !== undefined
                                     readonly property bool roomy: width >= win.panelMinW
                                     // « 4,2 / 32,0 GB » : die Einheit des ersten Werts entfällt, wenn sie gleich ist
@@ -12028,7 +12108,7 @@ QQC2.ApplicationWindow {
                     }
                 }
 
-                readonly property var st: (backend && backend.sysStats) ? backend.sysStats : ({})
+                readonly property var st: win.statsNow
                 readonly property real innen: width - 56   // links 32 wie die Pfeile der Abschnittsköpfe, rechts 24
                 // Breiten aus dem längsten möglichen Text : Wahl der Fassung und Platz fürs Modell ändern sich nicht im Sekundentakt
                 TextMetrics { id: stripVollMax; font: win.monoBadgeFont; text: stripKurzMax.text + "   \u25BC 1023.9K \u25B2 1023.9K" }
@@ -12275,13 +12355,14 @@ QQC2.ApplicationWindow {
                         uniformCellWidths: true
 
                         Repeater {
-                            model: win.fDisks
+                            model: disksModell.kennungen
                             delegate: Item {
                                 Layout.fillWidth: false
                                 Layout.preferredWidth: win.cardWidth
                                 Layout.preferredHeight: 88
                                 property real frac: modelData.total > 0 ? modelData.used / modelData.total : 0
                                 id: diskRoot
+                                readonly property var modelData: disksModell.daten[index] || ({})
                                 // Hover : seidenweiche Vergrößerung (±5 px bei 340 px Breite, die Lücke im Raster beträgt 8 px : keine Überlappung)
                                 scale: cardMouse.containsMouse ? 1.03 : 1.0
                                 z: cardMouse.containsMouse ? 2 : 0
@@ -12339,7 +12420,7 @@ QQC2.ApplicationWindow {
                                             // festplattenTemperatur : Chip, nur wenn ein Sensor einen Wert liefert (NVMe, SATA mit drivetemp, SMART über udisks)
                                             Rectangle {
                                                 id: tempChip
-                                                readonly property var t: ((backend && backend.temps) ? backend.temps : ({}))[modelData.device]
+                                                readonly property var t: win.tempsNow[modelData.device]
                                                 readonly property color tone: t === undefined ? "transparent"
                                                         : (t.level === "hot" ? win.sysRed : (t.level === "warn" ? win.sysOrange : Kirigami.Theme.textColor))
                                                 readonly property bool auffaellig: t !== undefined && t.level !== "ok"
@@ -12486,7 +12567,7 @@ QQC2.ApplicationWindow {
                                     // wird weder neu gesetzt noch neu gelayoutet (feste Breite, Festbreitschrift, rechtsbündig : kein Springen).
                                     ColumnLayout {
                                         id: ioArea
-                                        readonly property var stats: ((backend && backend.ioStats) ? backend.ioStats : ({}))
+                                        readonly property var stats: win.ioNow
                                         readonly property var io: stats[modelData.device]
                                         readonly property bool anyIo: Object.keys(stats).length > 0   // ohne NumPy gibt es gar keine Werte : dann nichts zeigen
                                         readonly property string readText: io ? win.rateShort(io.readRate) : "-"
@@ -12724,13 +12805,14 @@ QQC2.ApplicationWindow {
                         uniformCellWidths: true
 
                         Repeater {
-                            model: win.fNets
+                            model: netsModell.kennungen
                             delegate: Item {
                                 Layout.fillWidth: false
                                 Layout.preferredWidth: win.cardWidth
                                 Layout.preferredHeight: 88
                                 property real frac: modelData.total > 0 ? modelData.used / modelData.total : 0
                                 id: netRoot
+                                readonly property var modelData: netsModell.daten[index] || ({})
                                 // Hover : seidenweiche Vergrößerung (±5 px bei 340 px Breite, die Lücke im Raster beträgt 8 px : keine Überlappung)
                                 scale: netCardMouse.containsMouse ? 1.03 : 1.0
                                 z: netCardMouse.containsMouse ? 2 : 0
@@ -13000,13 +13082,14 @@ QQC2.ApplicationWindow {
                         uniformCellWidths: true
 
                         Repeater {
-                            model: win.fPrinters
+                            model: printersModell.kennungen
                             delegate: Item {
                                 Layout.fillWidth: false
                                 Layout.preferredWidth: win.cardWidth
                                 Layout.preferredHeight: 72
                                 opacity: modelData.offline ? 0.5 : 1.0
                                 id: printerRoot
+                                readonly property var modelData: printersModell.daten[index] || ({})
                                 readonly property bool navSel: win.selectedKey === modelData.key
                                 onNavSelChanged: if (navSel) win.revealItem(printerRoot)
                                 Accessible.role: Accessible.Button
@@ -13439,14 +13522,14 @@ QQC2.ApplicationWindow {
             anchors.bottomMargin: 8
             anchors.rightMargin: win.dividerW   // Spaltenlinie frei lassen
             clip: true
-            model: win.sidebarRows
+            model: seitenModell.kennungen
             cacheBuffer: 0   // keine Vorab-Erzeugung außerhalb des Sichtbereichs : beim Beenden bleiben so keine halb erzeugten Zeilen zurück
             spacing: 0   // 32-px-Takt ; die Pillen sind oben und unten 1 px eingerückt (2 px Luft zwischen zwei Pillen)
             QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
             displaced: Transition { NumberAnimation { properties: "y"; duration: 160; easing.type: Easing.OutCubic } }
             delegate: Item {
                 id: row
-                readonly property var r: modelData
+                readonly property var r: seitenModell.daten[index] || ({ type: "hint" })
                 readonly property bool isHead: r.type === "head"
                 readonly property bool isNode: r.type === "node"
                 readonly property bool isPinRow: r.type === "pin"
@@ -13862,8 +13945,12 @@ QQC2.ApplicationWindow {
                         Layout.fillWidth: true
                         spacing: 0   // KvRow : fester 20-px-Takt
                         Repeater {
-                            model: win.sysRows
-                            delegate: KvRow { k: modelData.k; v: modelData.v }
+                            model: sysModell.kennungen
+                            delegate: KvRow {
+                                readonly property var zeile: sysModell.daten[index] || ({ k: "", v: "" })
+                                k: zeile.k
+                                v: zeile.v
+                            }
                         }
                     }
                     Hairline {}
@@ -13889,8 +13976,12 @@ QQC2.ApplicationWindow {
                         spacing: 0
                         Repeater {
                             id: kvRep
-                            model: win.inspRows(detCol.it)
-                            delegate: KvRow { k: modelData.k; v: modelData.v }
+                            model: detModell.kennungen
+                            delegate: KvRow {
+                                readonly property var zeile: detModell.daten[index] || ({ k: "", v: "" })
+                                k: zeile.k
+                                v: zeile.v
+                            }
                         }
                     }
                     // SMART-Zustand (udisks2, ohne Passwort ; USB-Gehäuse : smartctl) : einklappbar
@@ -14131,7 +14222,7 @@ QQC2.ApplicationWindow {
 """
 
 
-APP_VERSION = '2.8.1'
+APP_VERSION = '2.8.2'
 APP_AUTEUR = """Original Copyright (C) 2026 naykkalak
 Modified and maintained by Christian (2026), with help from his son Leon"""
 APP_LICENCE = 'GPL-3.0-or-later'
@@ -14557,19 +14648,29 @@ def main():
         QTimer.singleShot(250, blur_versuchen)
         nach_erstem_bild.append(blur_versuchen)   # das Fenster steht : sofort versuchen, nicht erst nach 250 ms
     # SIGTERM (kill, Abmelden) und SIGINT (Strg+C) wie das Schließen-Kreuz behandeln : das Fenster schließt, onClosing speichert
-    # Größe und Zustand, danach läuft der geordnete Abbau unten. Der leere Timer lässt Python seine Handler zwischen den
-    # Qt-Ereignissen ausführen.
+    # Größe und Zustand, danach läuft der geordnete Abbau unten. Python führt seine Handler erst im nächsten Python-Aufruf aus :
+    # ein Socket, in den es jedes Signal schreibt, weckt dafür die Ereignisschleife (kein Timer, im Leerlauf kein Aufwachen).
     hauptfenster = cast(QWindow, engine.rootObjects()[0])
 
     def beenden(*_):
         QTimer.singleShot(0, hauptfenster.close)
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, beenden)
-    signal_timer = QTimer()
-    signal_timer.start(200)
-    signal_timer.timeout.connect(lambda: None)
+    sig_lesen, sig_schreiben = socket.socketpair()
+    sig_lesen.setblocking(False)
+    sig_schreiben.setblocking(False)
+
+    def signal_da(*_):
+        try:
+            sig_lesen.recv(64)
+        except OSError:
+            pass
+    wecker = QSocketNotifier(cast(Any, sig_lesen.fileno()), QSocketNotifier.Type.Read)
+    wecker.activated.connect(signal_da)
+    signal.set_wakeup_fd(sig_schreiben.fileno(), warn_on_full_buffer=False)
     code = app.exec()
-    signal_timer.stop()
+    signal.set_wakeup_fd(-1)
+    wecker.setEnabled(False)
     for sig in (signal.SIGTERM, signal.SIGINT):   # ab hier gibt es kein Fenster mehr : Standardverhalten zurück
         signal.signal(sig, signal.SIG_DFL)
     # Abbau in der richtigen Reihenfolge : erst die Engine (und mit ihr alle Bindings), dann das Backend, auf das sie zugreifen.
