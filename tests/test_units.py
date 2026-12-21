@@ -125,7 +125,8 @@ class LiveLists(unittest.TestCase):
     """The lists and values the window keeps between two readings."""
     @classmethod
     def setUpClass(cls):
-        cls.qt = app.QApplication.instance() or app.QApplication([])
+        with mock.patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):   # a test runner has no display
+            cls.qt = app.QApplication.instance() or app.QApplication([])
         cls.backend = app.Backend(verzoegert=True)   # no thread is started
 
     def test_exact_bytes_of_a_share_do_not_rebuild_the_cards(self):
