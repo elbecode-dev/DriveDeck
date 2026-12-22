@@ -10,6 +10,24 @@ hidden and everything else works).
 
 ---
 
+## 2.8.3 – 2026-12-22
+
+A smoothness release. Nothing looks different; DriveDeck draws far fewer frames while you are not touching it.
+
+### Changed
+- **Warning pulses** (a drive above the warning threshold, a load tile at 90 % or more, low ink) follow one shared clock
+  with 30 steps per second. The endless animations they replace repainted the whole window at the refresh rate of the
+  screen. Curve and duration are the same; several warnings now pulse together.
+- The bars of the load tiles move for 150 ms instead of 400 ms, jump for changes below 3 px and follow a resize at once.
+- The fill bars of drive and network cards are not animated for changes below 1 px. Measured offscreen, while the free
+  space changes every second: 3 frames per second instead of 40.
+- `concurrent.futures` is imported when it is first used: about 13 ms less at start.
+
+Measured on a 164 Hz screen with one drive above the warning threshold, idle: 32 frames per second instead of 164 and
+about 30 ms of CPU time per second instead of 110.
+
+---
+
 ## 2.8.2 – 2026-12-21
 
 A performance and bug-fix release. Nothing looks different; live values cost less and no longer disturb the window.

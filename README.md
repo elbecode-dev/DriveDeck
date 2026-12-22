@@ -69,6 +69,12 @@ Folders, drives, network shares, printers and a full hardware inspector – in o
 
 ## 🆕 What's new
 
+**2.8.3**
+
+- ⚡ **Calmer when idle:** an almost full drive no longer makes the window repaint at your screen's full refresh rate,
+  and DriveDeck needs much less CPU. The warning still pulses as before.
+- 🚀 **Smoother bars and a slightly faster start:** the load bars react quicker and follow a resize at once.
+
 **2.8.2**
 
 - ⚡ **Smoother live display:** cards and inspector rows are updated instead of rebuilt, so hover and open menus stay
@@ -375,6 +381,10 @@ The window remembers its size, supports 13 languages and uses your own system co
 <br>
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
+
+### 2.8.3 – 2026-12-22
+
+Far fewer frames and much less CPU while idle (warning pulses and bar animations), quicker load bars and a slightly faster start.
 
 ### 2.8.2 – 2026-12-21
 

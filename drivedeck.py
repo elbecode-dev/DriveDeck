@@ -29,7 +29,6 @@ import tempfile
 import threading
 from typing import Any, cast
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
 os.environ["QT_QUICK_CONTROLS_STYLE"] = "org.kde.desktop"
@@ -2324,6 +2323,7 @@ def build_network_list():
     locs = load_net_locations()
     result = []
     if locs:
+        from concurrent.futures import ThreadPoolExecutor   # lädt logging/inspect mit (~12 ms) : nicht beim Start
         with ThreadPoolExecutor(max_workers=min(8, len(locs))) as pool:
             result = list(pool.map(entree, locs))
     used = {e["mountpoint"] for e in result if e["mounted"]}
@@ -2727,6 +2727,7 @@ def list_printers():
         return nom, fiche, carte
 
     if ordre:
+        from concurrent.futures import ThreadPoolExecutor   # lädt logging/inspect mit (~12 ms) : nicht beim Start
         with ThreadPoolExecutor(max_workers=min(6, len(ordre))) as pool:
             for nom, fiche, carte in pool.map(sonde, ordre):
                 connues[nom] = fiche
@@ -4645,6 +4646,7 @@ def lade_bericht(neu=False):
             _dmi_ohne_root()
         namen = ("cpu", "board", "gpu", "display", "ram", "system", "net", "busse")
         funktionen = (sammle_cpu, sammle_board, sammle_gpu, sammle_display, sammle_ram, sammle_system, sammle_netz, sammle_busse)
+        from concurrent.futures import ThreadPoolExecutor   # lädt logging/inspect mit (~12 ms) : nicht beim Start
         with ThreadPoolExecutor(max_workers=8) as pool:
             ergebnis = dict(zip(namen, pool.map(_sicher, funktionen)))
         kat = lambda i, en, ic, gr: {"id": i, "en": en, "title": tr(en), "icon": disk_icon(ic), "groups": gr}
@@ -7470,6 +7472,33 @@ QQC2.ApplicationWindow {
     readonly property int rCard: 8
     readonly property int rPanel: 12
     readonly property int animMs: 150   // alle Zustandswechsel : 150 ms OutCubic
+    // Warn-Pulse (voller Balken, Auslastungs-Chip ab 90 %, leere Tinte) : ein gemeinsamer Takt mit 30 Schritten je Sekunde.
+    // Eine Endlos-Animation zeichnet dagegen das ganze Fenster mit der Bildschirmfrequenz neu (bei 164 Hz 164-mal je Sekunde).
+    property int pulsNutzer: 0   // Zahl der pulsierenden Elemente : ohne sie steht der Takt
+    property real puls: 0        // 0 → 1 → 0 in 1,8 s, an beiden Enden weich (InOutQuad)
+    Timer {
+        interval: 33
+        repeat: true
+        running: win.fensterAktiv && win.pulsNutzer > 0
+        onTriggered: {
+            const t = (Date.now() % 1800) / 900, x = t < 1 ? t : 2 - t
+            win.puls = x < 0.5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x)
+        }
+    }
+    component PulsTakt: QtObject {
+        property bool an: false
+        readonly property real wert: an ? win.puls : 0
+        property bool gezaehlt: false
+        function zaehlen(neu) {
+            if (neu !== gezaehlt) {
+                gezaehlt = neu
+                win.pulsNutzer += neu ? 1 : -1
+            }
+        }
+        onAnChanged: zaehlen(an)
+        Component.onCompleted: zaehlen(an)
+        Component.onDestruction: zaehlen(false)
+    }
     readonly property int px11: Math.round(11 * fontGrow)
     readonly property int px12: Math.round(12 * fontGrow)
     readonly property int px13: Math.round(13 * fontGrow)
@@ -11809,13 +11838,8 @@ QQC2.ApplicationWindow {
                                                     border.width: 1
                                                     // Kritisch (≥ 90 %, bei Storage also < 10 % frei) : der Rand pulsiert rot, dazu ein weicher Halo.
                                                     // Die Animation läuft nur im kritischen Zustand.
-                                                    property real pulse: 0
-                                                    SequentialAnimation on pulse {
-                                                        running: win.fensterAktiv && chip.hot && !chip.isNet && liveGrp.ready
-                                                        loops: Animation.Infinite
-                                                        NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutQuad }
-                                                        NumberAnimation { to: 0; duration: 900; easing.type: Easing.InOutQuad }
-                                                    }
+                                                    readonly property real pulse: chipTakt.wert
+                                                    PulsTakt { id: chipTakt; an: chip.hot && !chip.isNet && liveGrp.ready }
                                                     border.color: (chip.hot && !chip.isNet)
                                                         ? Qt.rgba(win.gaugeRed.r, win.gaugeRed.g, win.gaugeRed.b, 0.45 + 0.5 * chip.pulse)
                                                         : win.hairline
@@ -11870,10 +11894,21 @@ QQC2.ApplicationWindow {
                                                         radius: 2
                                                         color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
                                                         Rectangle {
-                                                            width: parent.width * chip.f
+                                                            // Nur der Anteil gleitet, nicht die Breite (beim Ziehen am Fenster folgt der Balken sofort) ; Zittern unter 3 px springt,
+                                                            // sonst würden jede Sekunde Dutzende Bilder für eine kaum sichtbare Änderung gezeichnet
+                                                            id: chipBalken
+                                                            property real anteil: 0
+                                                            property bool gleiten: false
+                                                            readonly property real ziel: chip.f
+                                                            onZielChanged: {
+                                                                gleiten = Math.abs(ziel - anteil) * parent.width >= 3
+                                                                anteil = ziel
+                                                            }
+                                                            Component.onCompleted: anteil = ziel
+                                                            Behavior on anteil { enabled: chipBalken.gleiten; NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
+                                                            width: parent.width * anteil
                                                             height: parent.height
                                                             radius: parent.radius
-                                                            Behavior on width { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
                                                             color: chip.hot ? win.gaugeRed : (chip.warm ? win.warnColor : win.gaugeBlue)
                                                         }
                                                     }
@@ -12466,18 +12501,17 @@ QQC2.ApplicationWindow {
                                                 id: gaugeFill
                                                 // Kritisch (Warnschwelle erreicht) : der Balken atmet sanft
                                                 readonly property bool crit: !(frac < win.alertFrac || modelData.isOptical === true)
-                                                SequentialAnimation on opacity {
-                                                    running: win.fensterAktiv && gaugeFill.crit
-                                                    loops: Animation.Infinite
-                                                    NumberAnimation { to: 0.55; duration: 900; easing.type: Easing.InOutQuad }
-                                                    NumberAnimation { to: 1.0; duration: 900; easing.type: Easing.InOutQuad }
-                                                }
-                                                onCritChanged: if (!gaugeFill.crit) opacity = 1
+                                                opacity: 1 - 0.45 * gaugeFillTakt.wert
+                                                PulsTakt { id: gaugeFillTakt; an: gaugeFill.crit }
                                                 property real shownFrac: 0
                                                 readonly property real target: frac
-                                                onTargetChanged: shownFrac = target
+                                                property bool gleiten: true   // unter 1 px springt der Balken : sonst 600 ms neu zeichnen für nichts Sichtbares
+                                                onTargetChanged: {
+                                                    gleiten = Math.abs(target - shownFrac) * parent.width >= 1
+                                                    shownFrac = target
+                                                }
                                                 Component.onCompleted: shownFrac = target
-                                                Behavior on shownFrac { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
+                                                Behavior on shownFrac { enabled: gaugeFill.gleiten; NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
                                                 width: parent.width * shownFrac
                                                 height: parent.height
                                                 radius: height / 2
@@ -12883,18 +12917,17 @@ QQC2.ApplicationWindow {
                                                 id: netGaugeFill
                                                 // Kritisch (Warnschwelle erreicht) : der Balken atmet sanft
                                                 readonly property bool crit: !(frac < win.alertFrac || modelData.isOptical === true)
-                                                SequentialAnimation on opacity {
-                                                    running: win.fensterAktiv && netGaugeFill.crit
-                                                    loops: Animation.Infinite
-                                                    NumberAnimation { to: 0.55; duration: 900; easing.type: Easing.InOutQuad }
-                                                    NumberAnimation { to: 1.0; duration: 900; easing.type: Easing.InOutQuad }
-                                                }
-                                                onCritChanged: if (!netGaugeFill.crit) opacity = 1
+                                                opacity: 1 - 0.45 * netGaugeFillTakt.wert
+                                                PulsTakt { id: netGaugeFillTakt; an: netGaugeFill.crit }
                                                 property real shownFrac: 0
                                                 readonly property real target: frac
-                                                onTargetChanged: shownFrac = target
+                                                property bool gleiten: true   // unter 1 px springt der Balken : sonst 600 ms neu zeichnen für nichts Sichtbares
+                                                onTargetChanged: {
+                                                    gleiten = Math.abs(target - shownFrac) * parent.width >= 1
+                                                    shownFrac = target
+                                                }
                                                 Component.onCompleted: shownFrac = target
-                                                Behavior on shownFrac { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
+                                                Behavior on shownFrac { enabled: netGaugeFill.gleiten; NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
                                                 width: parent.width * shownFrac
                                                 height: parent.height
                                                 radius: height / 2
@@ -13156,13 +13189,8 @@ QQC2.ApplicationWindow {
                                                     readonly property bool dark: farbe.hslLightness < 0.2
                                                     // Niedrigstand (Schwelle des Druckers, sonst 10 % : modelData.low) : rote Kontur, sie pulsiert sanft (nur bei sichtbarem Fenster)
                                                     readonly property bool low: modelData.low === true
-                                                    property real pulse: 0
-                                                    SequentialAnimation on pulse {
-                                                        running: win.fensterAktiv && inkBox.visible && modelData.low === true
-                                                        loops: Animation.Infinite
-                                                        NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutQuad }
-                                                        NumberAnimation { to: 0; duration: 900; easing.type: Easing.InOutQuad }
-                                                    }
+                                                    readonly property real pulse: tintenTakt.wert
+                                                    PulsTakt { id: tintenTakt; an: inkBox.visible && modelData.low === true }
                                                     Rectangle {   // Slot : 100-%-Skala, die Füllung zeigt den Stand relativ zur vollen Höhe
                                                         anchors.fill: parent
                                                         radius: win.rSmall
@@ -14222,7 +14250,7 @@ QQC2.ApplicationWindow {
 """
 
 
-APP_VERSION = '2.8.2'
+APP_VERSION = '2.8.3'
 APP_AUTEUR = """Original Copyright (C) 2026 naykkalak
 Modified and maintained by Christian (2026), with help from his son Leon"""
 APP_LICENCE = 'GPL-3.0-or-later'
