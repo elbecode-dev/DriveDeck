@@ -1559,6 +1559,68 @@ Scope: UI-thread blockers, QML rendering, polling and signals, races and leaks i
   window size, screenshots old and new differ only in the pulsing warning bar.
 - Tried by the maintainer on a real Plasma desktop before the release: works.
 
+## 5an. Smoothness audit, before 2.8.3 (2026-12-22)
+
+Scope: frame pacing, animations, splitter drag and resize, click latency, per-second work in Python and QML, start-up,
+memory after dialogs and view changes. No redesign and no new features.
+
+### Found
+
+- **Endless warning pulses repainted the whole window at the refresh rate of the screen.** With one drive above the
+  warning threshold, an idle window drew 164 frames per second on a 164 Hz screen.
+- **The 400 ms animation of the load tile bars** ran after nearly every reading: 68 frames per second without any pulse,
+  2 without the pulse and this animation.
+- **The 600 ms animation of the card fill bars** ran for changes far below one pixel, for example during a copy.
+- `concurrent.futures` (with `logging` and `inspect`) was imported at start, although only used after the first frame.
+
+### Fixed
+
+- One shared clock for all pulses (`PulsTakt`, a 33 ms timer): same curve and duration, 30 steps per second. It stops
+  when nothing is critical or the window is minimised. Several warnings now pulse in step.
+- Load tile bars: 150 ms, no animation below 3 px; only the fraction glides, so the bar follows a resize at once.
+- Card fill bars: no animation below 1 px.
+- `concurrent.futures` is imported in the three functions that use it.
+
+### Measured (before → after)
+
+| Real Plasma desktop, 164 Hz, overview idle, one drive above the threshold | 2.8.2 | 2.8.3 |
+|---|---|---|
+| Frames per second | 164 | 32 |
+| CPU time of the process per second | 105–113 ms | 30–31 ms |
+| … of that the window thread | 13–14 ms | 8 ms |
+
+| Offscreen, invented computer | 2.8.2 | 2.8.3 |
+|---|---|---|
+| Window thread per second, overview / drive selected | 10.3 / 11.0 ms | 8.0 / 8.4 ms |
+| Free space changing every second: frames / window thread | 40 /s, 9.4 ms | 3 /s, 5.9 ms |
+| One update of the free space | 2.5 ms | 2.4 ms |
+| Memory after 15 rounds of dialogs | 198.3 MB | 198.6 MB |
+
+Start-up, median of 11 alternating runs with a separate cache per version: interface loaded 358 → 339 ms, first frame
+507 → 478 ms.
+
+### Left as it is
+
+- Splitter drag, resize, selecting a drive and reopening a dialog take 2–6 ms, the first opening of a dialog about 30 ms.
+- Hover and state changes already use 150 ms `OutCubic`; the longer fill animations stay for visible changes.
+- Python's own work per second is hardly measurable, and the signals are only sent on changes.
+- The first frame is mostly spent in Qt's layout and the first buffer swap.
+- Python compiles `drivedeck.py` at every start (about 44 ms). Avoiding it needs an extra launcher and changes to the
+  installer and the restart.
+
+### Checked
+
+- 39 tests (locally, and in CI on Arch Linux, Fedora and Debian), `pyright` 0 errors.
+- Pulse: brightness swings 0.55–1.0 as before; the clock stops without a critical drive and when minimised; the count of
+  pulsing elements does not drift when the cards are removed and built again.
+- Screenshots before and after differ only in the pulsing warning bar. Dialog rounds leave the object counts unchanged.
+- Looked at by the maintainer on the real Plasma desktop: the pulse looks smooth.
+
+### Not verified
+
+The pulses of the load tiles and of low ink by eye on the real desktop, screens with other refresh rates, and the power
+draw of the graphics card.
+
 ---
 
 ## 6. Not verified
