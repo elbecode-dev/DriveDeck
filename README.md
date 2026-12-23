@@ -69,6 +69,11 @@ Folders, drives, network shares, printers and a full hardware inspector – in o
 
 ## 🆕 What's new
 
+**2.8.4**
+
+- 🔧 **Fix:** SMART values of internal NVMe drives no longer ask for the administrator password when the system service
+  udisks2 has lost track of the drive. The warning for failing drives works again in that case too.
+
 **2.8.3**
 
 - ⚡ **Calmer when idle:** an almost full drive no longer makes the window repaint at your screen's full refresh rate,
@@ -381,6 +386,10 @@ The window remembers its size, supports 13 languages and uses your own system co
 <br>
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
+
+### 2.8.4 – 2026-12-23
+
+Bug fix for the look of 2.8: SMART of internal NVMe drives without a password again when udisks2 has lost the link to the drive, and the warning for failing drives works in that case too.
 
 ### 2.8.3 – 2026-12-22
 

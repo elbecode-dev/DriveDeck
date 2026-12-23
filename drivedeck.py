@@ -557,6 +557,32 @@ def _udisks_alle(objet, interface):
         return {}
 
 
+def _udisks_laufwerk(name):
+    """Drive-Objekt von udisks2 zu einem Blockgerät (« nvme0n1p4 ») ; "" ohne. udisks2 verliert bei NVMe manchmal die
+    Verknüpfung Partition -> Platte (« Drive » ist dann « / »), obwohl es die Platte mit ihren SMART-Werten kennt : dann
+    wird sie über Seriennummer und Modell gesucht. Nur ein eindeutiger Treffer zählt."""
+    d = _udisks_prop("/org/freedesktop/UDisks2/block_devices/" + name, _UDISKS + ".Block", "Drive")
+    if d != "/":
+        return d or ""
+    try:
+        platte = os.path.basename(get_base_disk_device("/dev/" + name))
+        r = subprocess.run(["lsblk", "-dnJ", "-o", "SERIAL,MODEL", "/dev/" + platte], capture_output=True, text=True, timeout=3)
+        geraet = json.loads(r.stdout)["blockdevices"][0]
+        kennung = tuple(" ".join((geraet.get(k) or "").split()) for k in ("serial", "model"))
+        if not all(kennung):   # zram, loop, LUKS … : keine echte Platte
+            return ""
+        r = subprocess.run(["busctl", "--system", "--json=short", "call", _UDISKS, "/org/freedesktop/UDisks2",
+                            "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"], capture_output=True, text=True, timeout=4)
+        treffer = []
+        for pfad, teile in json.loads(r.stdout)["data"][0].items():
+            p = teile.get(_UDISKS + ".Drive") or {}
+            if p and tuple(" ".join(str((p.get(k) or {}).get("data") or "").split()) for k in ("Serial", "Model")) == kennung:
+                treffer.append(pfad)
+        return treffer[0] if len(treffer) == 1 else ""
+    except Exception:
+        return ""
+
+
 def _udisks_smart_attribute(objet, interface):
     """Rohdaten von SmartGetAttributes (ohne Root : udisks2 liest sie selbst) ; None bei Fehler."""
     try:
@@ -589,9 +615,8 @@ def smart_udisks(device):
         name = os.path.basename(os.path.realpath(kandidat or ""))
         if not re.fullmatch(r"[A-Za-z0-9_]+", name):
             continue
-        d = _udisks_prop("/org/freedesktop/UDisks2/block_devices/" + name, _UDISKS + ".Block", "Drive")
-        if d and d != "/":
-            drive = d
+        drive = _udisks_laufwerk(name)
+        if drive:
             break
     if not drive:
         return None
@@ -671,8 +696,8 @@ def disk_health(device, mountpoint=""):
     if lu and time.time() - lu[0] < 300:   # relu toutes les 5 minutes au plus (udisks2 ne l'actualise pas plus souvent)
         return lu[1]
     _SANTE[nom] = (time.time(), "")
-    drive = _udisks_prop("/org/freedesktop/UDisks2/block_devices/" + nom, _UDISKS + ".Block", "Drive")
-    if not drive or drive == "/":
+    drive = _udisks_laufwerk(nom)
+    if not drive:
         return ""
     etat = ""
     ata = _UDISKS + ".Drive.Ata"
@@ -1804,8 +1829,8 @@ def platten_temperatur(platte):
     if lu and time.time() - lu[0] < 60:
         return lu[1] if lu[1] is not None else _smart_temperatur(platte)
     wert = None
-    drive = _udisks_prop("/org/freedesktop/UDisks2/block_devices/" + platte, _UDISKS + ".Block", "Drive")
-    if drive and drive != "/":
+    drive = _udisks_laufwerk(platte)
+    if drive:
         for iface, prop in ((_UDISKS + ".Drive.Ata", "SmartTemperature"), (_UDISKS + ".NVMe.Controller", "SmartTemperature")):
             kelvin = _udisks_prop(drive, iface, prop)
             if isinstance(kelvin, (int, float)) and kelvin > 0:
@@ -14250,7 +14275,7 @@ QQC2.ApplicationWindow {
 """
 
 
-APP_VERSION = '2.8.3'
+APP_VERSION = '2.8.4'
 APP_AUTEUR = """Original Copyright (C) 2026 naykkalak
 Modified and maintained by Christian (2026), with help from his son Leon"""
 APP_LICENCE = 'GPL-3.0-or-later'
