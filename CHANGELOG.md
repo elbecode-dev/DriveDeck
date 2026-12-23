@@ -10,6 +10,21 @@ hidden and everything else works).
 
 ---
 
+## Unreleased
+
+### Changed
+- **System information** has the look of the main window: glass cards with shadows, background lights, larger device symbols, a
+  round search field and a usage bar in tiles that show a percentage.
+
+### Fixed
+- **SMART values of internal NVMe drives asked for the administrator password** when udisks2 had lost the link between a partition
+  and its drive (`Drive` is `/`). The drive is now found by serial number and model. The warning for failing drives and the
+  temperature without a kernel sensor use the same way and work again too. Older versions had the same problem.
+- Long names of values in the inspector no longer break inside a word (for example *Einschaltvorgänge* in German).
+- A number and its unit stay on one line in the sensor tiles.
+
+---
+
 ## 3.0.0 – 2026-12-23
 
 The big redesign: a completely new look for the main window. All functions and settings stay. The System information window

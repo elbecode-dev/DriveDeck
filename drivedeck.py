@@ -586,6 +586,32 @@ def _udisks_alle(objet, interface):
         return {}
 
 
+def _udisks_laufwerk(name):
+    """Drive-Objekt von udisks2 zu einem Blockgerät (« nvme0n1p4 ») ; "" ohne. udisks2 verliert bei NVMe manchmal die
+    Verknüpfung Partition -> Platte (« Drive » ist dann « / »), obwohl es die Platte mit ihren SMART-Werten kennt : dann
+    wird sie über Seriennummer und Modell gesucht. Nur ein eindeutiger Treffer zählt."""
+    d = _udisks_prop("/org/freedesktop/UDisks2/block_devices/" + name, _UDISKS + ".Block", "Drive")
+    if d != "/":
+        return d or ""
+    try:
+        platte = os.path.basename(get_base_disk_device("/dev/" + name))
+        r = subprocess.run(["lsblk", "-dnJ", "-o", "SERIAL,MODEL", "/dev/" + platte], capture_output=True, text=True, timeout=3)
+        geraet = json.loads(r.stdout)["blockdevices"][0]
+        kennung = tuple(" ".join((geraet.get(k) or "").split()) for k in ("serial", "model"))
+        if not all(kennung):   # zram, loop, LUKS … : keine echte Platte
+            return ""
+        r = subprocess.run(["busctl", "--system", "--json=short", "call", _UDISKS, "/org/freedesktop/UDisks2",
+                            "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"], capture_output=True, text=True, timeout=4)
+        treffer = []
+        for pfad, teile in json.loads(r.stdout)["data"][0].items():
+            p = teile.get(_UDISKS + ".Drive") or {}
+            if p and tuple(" ".join(str((p.get(k) or {}).get("data") or "").split()) for k in ("Serial", "Model")) == kennung:
+                treffer.append(pfad)
+        return treffer[0] if len(treffer) == 1 else ""
+    except Exception:
+        return ""
+
+
 def _udisks_smart_attribute(objet, interface):
     """Rohdaten von SmartGetAttributes (ohne Root : udisks2 liest sie selbst) ; None bei Fehler."""
     try:
@@ -618,9 +644,8 @@ def smart_udisks(device):
         name = os.path.basename(os.path.realpath(kandidat or ""))
         if not re.fullmatch(r"[A-Za-z0-9_]+", name):
             continue
-        d = _udisks_prop("/org/freedesktop/UDisks2/block_devices/" + name, _UDISKS + ".Block", "Drive")
-        if d and d != "/":
-            drive = d
+        drive = _udisks_laufwerk(name)
+        if drive:
             break
     if not drive:
         return None
@@ -700,8 +725,8 @@ def disk_health(device, mountpoint=""):
     if lu and time.time() - lu[0] < 300:   # relu toutes les 5 minutes au plus (udisks2 ne l'actualise pas plus souvent)
         return lu[1]
     _SANTE[nom] = (time.time(), "")
-    drive = _udisks_prop("/org/freedesktop/UDisks2/block_devices/" + nom, _UDISKS + ".Block", "Drive")
-    if not drive or drive == "/":
+    drive = _udisks_laufwerk(nom)
+    if not drive:
         return ""
     etat = ""
     ata = _UDISKS + ".Drive.Ata"
@@ -1833,8 +1858,8 @@ def platten_temperatur(platte):
     if lu and time.time() - lu[0] < 60:
         return lu[1] if lu[1] is not None else _smart_temperatur(platte)
     wert = None
-    drive = _udisks_prop("/org/freedesktop/UDisks2/block_devices/" + platte, _UDISKS + ".Block", "Drive")
-    if drive and drive != "/":
+    drive = _udisks_laufwerk(platte)
+    if drive:
         for iface, prop in ((_UDISKS + ".Drive.Ata", "SmartTemperature"), (_UDISKS + ".NVMe.Controller", "SmartTemperature")):
             kelvin = _udisks_prop(drive, iface, prop)
             if isinstance(kelvin, (int, float)) and kelvin > 0:
@@ -7273,6 +7298,7 @@ QQC2.ApplicationWindow {
         property string k: ""
         property string v: ""
         property int zeilen: 1   // 2 : der Wert darf umbrechen (Systemübersicht), sonst wird er in der Mitte gekürzt
+        property int labelW: win.inspLabelW
         property color tone: win.textHell
         Layout.fillWidth: true
         Layout.minimumHeight: win.zs(28)
@@ -7283,8 +7309,8 @@ QQC2.ApplicationWindow {
             text: kvr.k
             font: win.inspLabelFont
             color: win.textSecondary
-            Layout.preferredWidth: win.inspLabelW
-            Layout.maximumWidth: win.inspLabelW
+            Layout.preferredWidth: kvr.labelW
+            Layout.maximumWidth: kvr.labelW
             Layout.alignment: Qt.AlignTop
             Layout.topMargin: win.zs(5)
             Layout.bottomMargin: win.zs(5)
@@ -7959,6 +7985,17 @@ QQC2.ApplicationWindow {
     readonly property font inspLabelFont: Qt.font({ family: win.uiFont, pixelSize: fs(12), letterSpacing: win.uiTracking })
     readonly property font inspFont: Qt.font({ family: win.uiFont, pixelSize: fs(12), letterSpacing: win.uiTracking, features: { "tnum": 1 } })
     readonly property int inspLabelW: Math.round((inspectorW - 40) * 0.33)   // Label-Spalte des Inspector-Rasters
+    FontMetrics { id: inspLabelFm; font: win.inspLabelFont }
+    // Label-Spalte der Laufwerksansicht : mindestens so breit wie das längste Wort (« Einschaltvorgänge »), sonst bricht es mitten
+    // im Wort um ; eine Breite für alle Abschnitte, damit die Werte untereinander stehen
+    readonly property int inspLabelLaufwerkW: {
+        let m = 0
+        for (const k of ["Temperature", "File system", "Mount point", "Device", "Wear", "Spare", "Power-on time", "Power cycles", "Unsafe shutdowns",
+                         "Data written", "Data read", "Media errors", "Reallocated sectors", "Pending sectors", "Uncorrectable sectors", "Self-test"])
+            for (const wort of trad(k).split(/[ -]/))
+                m = Math.max(m, inspLabelFm.advanceWidth(wort))
+        return Math.min(Math.round((inspectorW - 40) * 0.5), Math.max(inspLabelW, Math.ceil(m) + 2))
+    }
     // Statusfarben (Apple-Systemfarben, im Dunkeln die helleren Varianten)
     readonly property color sysGreen: darkTheme ? "#30d158" : "#248a3d"
     readonly property color sysOrange: darkTheme ? "#ff9f0a" : "#c93400"
@@ -10238,7 +10275,7 @@ QQC2.ApplicationWindow {
             minimumHeight: 580
             width: 1180
             height: 780
-            color: Kirigami.Theme.backgroundColor
+            color: win.groundColor
             font.family: win.uiFont
             font.letterSpacing: win.uiTracking
             Kirigami.Theme.colorSet: Kirigami.Theme.Window
@@ -10476,6 +10513,10 @@ QQC2.ApplicationWindow {
                 onAccepted: backend.exportReport(selectedFile.toString())
             }
 
+            // dieselben Lichter wie im Hauptfenster (gerade Ecken : das Fenster hat den Rahmen des Systems)
+            Licht { ecke: 0; mx: 0.24; my: -0.08; rx: 0.36; ry: 0.38; ton: Qt.hsla(win.tonA, 0.47, 0.46, 0.40 * win.lichtKraft) }
+            Licht { ecke: 0; mx: 0.78; my: 1.08; rx: 0.32; ry: 0.41; ton: Qt.hsla(win.tonB, 0.71, 0.35, 0.33 * win.lichtKraft) }
+            Licht { ecke: 0; mx: 0.96; my: 0; rx: 0.24; ry: 0.31; ton: Qt.hsla((win.tonA + 0.11) % 1, 0.42, 0.43, 0.24 * win.lichtKraft) }
             ColumnLayout {
                 anchors.fill: parent
                 spacing: 0
@@ -10485,21 +10526,22 @@ QQC2.ApplicationWindow {
                 // Kopfzeile : Titel der Kategorie, rechts die Suche
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 56
+                    Layout.preferredHeight: 60
                     Layout.leftMargin: 20
-                    Layout.rightMargin: 16
+                    Layout.rightMargin: 24
                     spacing: 12
                     Kirigami.Icon {
                         source: hwWin.aktTab.icon
-                        Layout.preferredWidth: 20
-                        Layout.preferredHeight: 20
+                        Layout.preferredWidth: 24
+                        Layout.preferredHeight: 24
                     }
                     QQC2.Label {
                         Layout.fillWidth: true
                         text: hwWin.suche.trim() !== "" ? win.trad("Search results") + " · " + hwWin.aktTab.title : hwWin.aktTab.title
                         font.family: win.uiFont
-                        font.pixelSize: win.px15
+                        font.pixelSize: Math.round(17 * win.fontGrow)
                         font.weight: Font.DemiBold
+                        color: win.textHell
                         elide: Text.ElideRight
                         Accessible.role: Accessible.Heading
                     }
@@ -10508,7 +10550,16 @@ QQC2.ApplicationWindow {
                         objectName: "hwSearch"
                         Layout.preferredWidth: Math.round(280 * win.fontGrow)
                         placeholderText: win.trad("Search (Ctrl+F)")
-                        leftPadding: 30
+                        leftPadding: 34
+                        rightPadding: 14
+                        topPadding: 7
+                        bottomPadding: 7
+                        background: Rectangle {   // Glas-Kapsel wie die Pillen im Hauptfenster
+                            radius: height / 2
+                            color: win.darkTheme ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(1, 1, 1, 0.90)
+                            border.width: hwSuche.activeFocus ? 2 : 1
+                            border.color: hwSuche.activeFocus ? Kirigami.Theme.highlightColor : (hwSuche.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.30) : Qt.alpha(Kirigami.Theme.textColor, 0.16))
+                        }
                         onTextChanged: hwWin.suche = text
                         Accessible.name: win.trad("Search (Ctrl+F)")
                         Keys.onDownPressed: hwInhalt.forceActiveFocus()
@@ -10516,13 +10567,13 @@ QQC2.ApplicationWindow {
                             source: "search"
                             width: 16
                             height: 16
-                            x: 8
+                            x: 11
                             anchors.verticalCenter: parent.verticalCenter
                             color: win.textTertiary
                         }
                     }
                 }
-                Hairline { Layout.preferredHeight: win.sectionLineW }
+                SanfteLinie { Layout.fillWidth: true; Layout.preferredHeight: 1 }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -10542,7 +10593,10 @@ QQC2.ApplicationWindow {
                         Layout.preferredWidth: Math.min(Math.round(280 * win.fontGrow),
                                                         Math.max(Math.round(208 * win.fontGrow), Math.ceil(titelMax) + 46 + Math.round(18 * win.fontGrow)))
                         Layout.fillHeight: true
-                        color: win.sideTint
+                        gradient: Gradient {   // Material der Seitenspalten
+                            GradientStop { position: 0; color: win.darkTheme ? Qt.rgba(1, 1, 1, 0.055) : Qt.rgba(1, 1, 1, 0.55) }
+                            GradientStop { position: 1; color: win.darkTheme ? Qt.rgba(1, 1, 1, 0.024) : Qt.rgba(1, 1, 1, 0.30) }
+                        }
                         FontMetrics { id: hwKatFm; font.family: win.uiFont; font.pixelSize: win.px13 }
                         ListView {
                             id: hwList
@@ -10566,7 +10620,7 @@ QQC2.ApplicationWindow {
                                 readonly property bool sel: hwWin.tab === index
                                 readonly property int n: hwWin.treffer(modelData.id)
                                 width: ListView.view.width
-                                height: Math.round(34 * win.fontGrow)
+                                height: Math.round(36 * win.fontGrow)
                                 Accessible.role: Accessible.ListItem
                                 Accessible.name: modelData.title + (n > 0 ? ", " + n : "")
                                 Accessible.selected: sel
@@ -10577,8 +10631,10 @@ QQC2.ApplicationWindow {
                                     anchors.rightMargin: 8
                                     anchors.topMargin: 1
                                     anchors.bottomMargin: 1
-                                    radius: win.rControl
-                                    color: hwTab.sel ? win.selFill(hwList.activeFocus) : Qt.alpha(Kirigami.Theme.textColor, hwTabHover.hovered ? 0.07 : 0)
+                                    radius: win.rCard
+                                    border.width: hwTab.sel ? 1 : 0
+                                    border.color: Qt.alpha(Kirigami.Theme.highlightColor, 0.34)
+                                    color: hwTab.sel ? win.selFill(true) : Qt.alpha(Kirigami.Theme.textColor, hwTabHover.hovered ? 0.07 : 0)
                                     Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
                                 }
                                 RowLayout {
@@ -10596,6 +10652,8 @@ QQC2.ApplicationWindow {
                                         text: hwTab.modelData.title
                                         font.family: win.uiFont
                                         font.pixelSize: win.px13
+                                        font.weight: hwTab.sel ? Font.DemiBold : Font.Normal
+                                        color: win.textHell
                                     }
                                     Rectangle {   // Trefferzahl der Suche : kleine Glas-Pille
                                         visible: hwTab.n > 0
@@ -10621,10 +10679,10 @@ QQC2.ApplicationWindow {
                             }
                         }
                     }
-                    Rectangle {   // Trenner Kategorien | Inhalt
-                        Layout.preferredWidth: win.sectionLineW
+                    SanfteLinie {   // Trenner Kategorien | Inhalt
+                        senkrecht: true
+                        Layout.preferredWidth: 1
                         Layout.fillHeight: true
-                        color: win.hairline
                     }
 
                     // Inhalt : Karten, ab 960 px zweispaltig ; Pfeiltasten wählen eine Zeile, Eingabe kopiert sie
@@ -10646,9 +10704,9 @@ QQC2.ApplicationWindow {
                                 return
                             const y = item.mapToItem(f.contentItem, 0, 0).y
                             if (y < f.contentY)
-                                f.contentY = Math.max(0, y - 8)
+                                f.contentY = Math.max(0, y - 20)
                             else if (y + item.height > f.contentY + f.height)
-                                f.contentY = Math.min(f.contentHeight - f.height, y + item.height + 8 - f.height)
+                                f.contentY = Math.min(f.contentHeight - f.height, y + item.height + 20 - f.height)
                         }
                         Keys.onDownPressed: hwWin.cur = Math.min(hwWin.flach.length - 1, hwWin.cur + 1)   // -1 bei leerer Liste
                         Keys.onUpPressed: hwWin.cur = Math.max(0, hwWin.cur - 1)
@@ -10689,14 +10747,15 @@ QQC2.ApplicationWindow {
                         QQC2.ScrollView {
                             id: hwScroll
                             anchors.fill: parent
-                            anchors.margins: 20
-                            anchors.rightMargin: 12
                             visible: !hwInhalt.laedt && hwWin.gezeigt.length > 0
                             contentWidth: availableWidth
+                            contentHeight: hwKartenSpalte.implicitHeight + 48
                             clip: true
-                            ColumnLayout {
+                            ColumnLayout {   // Ränder innerhalb der Rollfläche : sonst schneidet sie die Schatten der Karten ab
                                 id: hwKartenSpalte
-                                width: hwScroll.availableWidth - 8
+                                x: 20
+                                y: 20
+                                width: hwScroll.availableWidth - 40
                                 spacing: 16
                                 readonly property var reihen: hwWin.zeilen(hwWin.gezeigt, hwInhalt.zweiSpaltig)
                                 // Modelle sind Anzahlen, die Daten kommen über den Index : neue Messwerte (alle 2 s) ändern nur die
@@ -10743,17 +10802,16 @@ QQC2.ApplicationWindow {
                                                 Layout.fillHeight: true
                                                 Layout.preferredWidth: 1   // gleich breite Karten
                                                 Layout.alignment: Qt.AlignTop
-                                                implicitHeight: hwKarteCol.implicitHeight + 24
-                                                radius: win.rPanel
-                                                color: Qt.alpha(Kirigami.Theme.textColor, 0.035)
-                                                border.width: 1
-                                                border.color: win.hairline
+                                                implicitHeight: hwKarteCol.implicitHeight + 28
+                                                color: "transparent"
+                                                KartenFlaeche {}
                                                 ColumnLayout {
                                                     id: hwKarteCol
                                                     anchors.left: parent.left
                                                     anchors.right: parent.right
                                                     anchors.top: parent.top
                                                     anchors.margins: 12
+                                                    anchors.topMargin: 14
                                                     spacing: 2
                                                     RowLayout {   // Kartentitel : 13 px DemiBold, normale Schreibweise ; Hauptkarten haben den Hero-Kopf
                                                         visible: !hwKarte.held
@@ -10772,8 +10830,9 @@ QQC2.ApplicationWindow {
                                                             Layout.maximumWidth: hwKarte.tabelle ? 100000 : Math.max(60, hwKarte.width - 150)   // Plakette direkt dahinter
                                                             text: hwKarte.modelData.title
                                                             font.family: win.uiFont
-                                                            font.pixelSize: win.px13
+                                                            font.pixelSize: win.px14
                                                             font.weight: Font.DemiBold
+                                                            color: win.textHell
                                                             elide: Text.ElideRight
                                                             Accessible.role: Accessible.Heading
                                                         }
@@ -10834,19 +10893,22 @@ QQC2.ApplicationWindow {
                                                             anchors.rightMargin: 6
                                                             anchors.verticalCenter: parent.verticalCenter
                                                             spacing: 12
-                                                            Rectangle {   // Gerätesymbol auf einer ruhigen Glasfläche
+                                                            Rectangle {   // Gerätesymbol auf einer Glasfläche im Verlauf des Akzents
                                                                 visible: (hwKarte.modelData.icon || "") !== ""
-                                                                Layout.preferredWidth: Math.round(36 * win.fontGrow)
-                                                                Layout.preferredHeight: Math.round(36 * win.fontGrow)
+                                                                Layout.preferredWidth: Math.round(42 * win.fontGrow)
+                                                                Layout.preferredHeight: Math.round(42 * win.fontGrow)
                                                                 Layout.alignment: Qt.AlignTop
-                                                                radius: win.rCard
-                                                                color: Qt.alpha(Kirigami.Theme.textColor, 0.06)
+                                                                radius: win.rPanel
+                                                                gradient: Gradient {
+                                                                    GradientStop { position: 0; color: Qt.alpha(win.glanzA, win.darkTheme ? 0.20 : 0.14) }
+                                                                    GradientStop { position: 1; color: Qt.alpha(win.glanzB, win.darkTheme ? 0.10 : 0.10) }
+                                                                }
                                                                 border.width: 1
-                                                                border.color: win.hairline
+                                                                border.color: Qt.alpha(win.glanzA, 0.24)
                                                                 Kirigami.Icon {
                                                                     anchors.centerIn: parent
-                                                                    width: Math.round(22 * win.fontGrow)
-                                                                    height: Math.round(22 * win.fontGrow)
+                                                                    width: Math.round(26 * win.fontGrow)
+                                                                    height: Math.round(26 * win.fontGrow)
                                                                     source: hwKarte.modelData.icon || ""
                                                                 }
                                                             }
@@ -10862,12 +10924,13 @@ QQC2.ApplicationWindow {
                                                                         // aus der Kartenbreite gerechnet (nicht aus der eigenen Zeile : sonst ordnet das Layout endlos neu an) :
                                                                         // Ränder 12 + 2 + 6 je Seite, Symbolfläche mit Abstand, Plaketten mit Abstand
                                                                         Layout.maximumWidth: Math.max(60, hwKarte.width - 40
-                                                                                                      - ((hwKarte.modelData.icon || "") !== "" ? Math.round(36 * win.fontGrow) + 12 : 0)
+                                                                                                      - ((hwKarte.modelData.icon || "") !== "" ? Math.round(42 * win.fontGrow) + 12 : 0)
                                                                                                       - hwHeroPillen.implicitWidth - (hwHeroPillen.implicitWidth > 0 ? 8 : 0))
                                                                         text: hwHero.heldItem !== null ? (hwHero.heldItem.d || hwHero.heldItem.v) : hwKarte.modelData.title
                                                                         font.family: win.uiFont
                                                                         font.pixelSize: Math.round(16 * win.fontGrow)
                                                                         font.weight: Font.Bold
+                                                                        color: win.textHell
                                                                         elide: Text.ElideRight
                                                                         QQC2.ToolTip.visible: truncated && hwHeroHover.hovered
                                                                         QQC2.ToolTip.text: text
@@ -10916,7 +10979,7 @@ QQC2.ApplicationWindow {
                                                         Layout.rightMargin: 8
                                                         Layout.topMargin: hwKarte.held ? 2 : 0
                                                         Layout.bottomMargin: 8
-                                                        readonly property int kachelMin: Math.round(116 * win.fontGrow)
+                                                        readonly property int kachelMin: Math.round(106 * win.fontGrow)
                                                         // so viele Spalten, wie passen ; reicht eine Zeile nicht, gleichmäßig umbrechen (4 Kacheln : 2 + 2 statt 3 + 1)
                                                         readonly property int passen: Math.max(1, Math.floor((hwKarte.width - 40 + 8) / (kachelMin + 8)))
                                                         readonly property int anzahl: Math.max(1, hwKarte.rollen.kpi.length)
@@ -10933,7 +10996,12 @@ QQC2.ApplicationWindow {
                                                                 readonly property int flat: hwKarte.modelData.base + idx
                                                                 readonly property bool gewaehlt: hwInhalt.activeFocus && hwWin.cur === flat
                                                                 readonly property bool akzent: hwKarte.modelData.accent === true
-                                                                readonly property string unten: it.ts || it.sub || ""
+                                                                readonly property string unten: (it.ts || it.sub || "").replace(/ (?=\u00b0C|RPM)/g, "\u00a0")   // Zahl und Einheit bleiben zusammen
+                                                                // Auslastung in Prozent : zusätzlich ein Balken (-1 : kein Prozentwert)
+                                                                readonly property real anteil: {
+                                                                    const w = /^(\\d+(?:[.,]\\d+)?)\\s*%$/.exec(String(it.d || it.v || "").trim())
+                                                                    return w ? Math.min(1, parseFloat(w[1].replace(",", ".")) / 100) : -1
+                                                                }
                                                                 Layout.fillWidth: true
                                                                 Layout.fillHeight: true
                                                                 Layout.preferredWidth: 1
@@ -10945,7 +11013,7 @@ QQC2.ApplicationWindow {
                                                                        : Qt.alpha(Kirigami.Theme.textColor, win.darkTheme ? 0.055 : 0.045)
                                                                 border.width: 1
                                                                 border.color: gewaehlt ? Qt.alpha(Kirigami.Theme.highlightColor, 0.55)
-                                                                              : akzent ? Qt.alpha(Kirigami.Theme.highlightColor, 0.28) : win.hairline
+                                                                              : akzent ? Qt.alpha(Kirigami.Theme.highlightColor, 0.28) : win.kartenRand
                                                                 Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
                                                                 onGewaehltChanged: if (gewaehlt) hwInhalt.zeigen(hwKachel)
                                                                 Accessible.role: Accessible.StaticText
@@ -10966,7 +11034,7 @@ QQC2.ApplicationWindow {
                                                                         font.pixelSize: win.px14
                                                                         font.weight: Font.DemiBold
                                                                         font.features: { "tnum": 1 }
-                                                                        color: hwKachel.akzent ? win.accentInk : Kirigami.Theme.textColor
+                                                                        color: hwKachel.akzent ? win.accentInk : win.textHell
                                                                         // knapp zu lang (« amd-pstate-epp » in einer Viertel-Karte) : erst bis 12 px verkleinern, dann kürzen
                                                                         fontSizeMode: Text.HorizontalFit
                                                                         minimumPixelSize: win.px12
@@ -10991,6 +11059,14 @@ QQC2.ApplicationWindow {
                                                                         wrapMode: Text.Wrap
                                                                         maximumLineCount: 2
                                                                         elide: Text.ElideRight
+                                                                    }
+                                                                    CapacityBar {
+                                                                        visible: hwKachel.anteil >= 0
+                                                                        anteil: Math.max(0, hwKachel.anteil)
+                                                                        Layout.fillWidth: true
+                                                                        Layout.rightMargin: 4
+                                                                        Layout.topMargin: 6
+                                                                        Layout.bottomMargin: 2
                                                                     }
                                                                 }
                                                                 HoverHandler { id: hwKachelHover; cursorShape: Qt.PointingHandCursor }
@@ -11223,6 +11299,7 @@ QQC2.ApplicationWindow {
                                                                         font.pixelSize: win.px13
                                                                         font.weight: hwZeile.modelData.k === "" && hwZeile.index === 0 ? Font.DemiBold : Font.Normal
                                                                         font.features: { "tnum": 1 }
+                                                                        color: win.textHell
                                                                         wrapMode: Text.Wrap
                                                                     }
                                                                     QQC2.Label {
@@ -11274,7 +11351,7 @@ QQC2.ApplicationWindow {
                     }
                 }
 
-                Hairline { Layout.preferredHeight: win.sectionLineW }
+                SanfteLinie { Layout.fillWidth: true; Layout.preferredHeight: 1 }
                 // Fußzeile
                 RowLayout {
                     Layout.fillWidth: true
@@ -11832,6 +11909,7 @@ QQC2.ApplicationWindow {
         property real rx: 0.4
         property real ry: 0.4
         property color ton: "transparent"
+        property real ecke: win.cornerR
         readonly property real k: Math.max(0.05, (ry * height) / Math.max(1, rx * width))
         anchors.fill: parent
         transform: Scale { yScale: li.k }
@@ -11845,7 +11923,7 @@ QQC2.ApplicationWindow {
             }
             PathSvg {
                 path: {
-                    const r = win.cornerR, w = li.width, h = li.height / li.k, q = r / li.k, a = " A" + r + "," + q + " 0 0 1 "
+                    const r = li.ecke, w = li.width, h = li.height / li.k, q = r / li.k, a = " A" + r + "," + q + " 0 0 1 "
                     return "M" + r + ",0 H" + (w - r) + a + w + "," + q + " V" + (h - q) + a + (w - r) + "," + h + " H" + r + a + "0," + (h - q) + " V" + q + a + r + ",0 Z"
                 }
             }
@@ -14348,7 +14426,7 @@ QQC2.ApplicationWindow {
                         Layout.topMargin: 20
                         spacing: 0
                         InspTitel { text: win.trad("Activity"); Layout.bottomMargin: 8 }
-                        KvRow { visible: aktivitaet.temp !== ""; k: win.trad("Temperature"); v: aktivitaet.temp }
+                        KvRow { visible: aktivitaet.temp !== ""; labelW: win.inspLabelLaufwerkW; k: win.trad("Temperature"); v: aktivitaet.temp }
                         IoLine {
                             visible: aktivitaet.hatIo
                             Layout.fillWidth: true
@@ -14419,6 +14497,7 @@ QQC2.ApplicationWindow {
                             model: detModell.kennungen
                             delegate: KvRow {
                                 readonly property var zeile: detModell.daten[index] || ({ k: "", v: "" })
+                                labelW: win.inspLabelLaufwerkW
                                 k: zeile.k
                                 v: zeile.v
                                 zeilen: zeile.m === false ? 2 : 1   // Sätze (Zustand, Status) brechen um
@@ -14490,7 +14569,7 @@ QQC2.ApplicationWindow {
                             spacing: 0
                             Repeater {
                                 model: smartCard.oben
-                                delegate: KvRow { k: modelData.k; v: modelData.v; zeilen: modelData.m === false ? 2 : 1 }
+                                delegate: KvRow { labelW: win.inspLabelLaufwerkW; k: modelData.k; v: modelData.v; zeilen: modelData.m === false ? 2 : 1 }
                             }
                         }
                         RowLayout {   // Aufklapper « Details »
@@ -14524,7 +14603,7 @@ QQC2.ApplicationWindow {
                             spacing: 0
                             Repeater {
                                 model: smartCard.rest
-                                delegate: KvRow { k: modelData.k; v: modelData.v; zeilen: modelData.m === false ? 2 : 1 }
+                                delegate: KvRow { labelW: win.inspLabelLaufwerkW; k: modelData.k; v: modelData.v; zeilen: modelData.m === false ? 2 : 1 }
                             }
                         }
                     }

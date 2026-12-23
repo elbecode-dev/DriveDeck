@@ -1707,6 +1707,17 @@ Also fixed: with *monochrome icons* the *About* symbol was a filled disc in them
 
 ---
 
+## 5aq. After 3.0.0: System information window and SMART without password (2026-12-23)
+
+- **SMART:** `udisksd` 2.12.1 answered `/` as `Drive` for all partitions of both NVMe drives, although their drive objects with SMART
+  values existed; a USB drive was linked correctly. 2.8.3 fails in the same state, so this is no regression of the new look. Why
+  udisks2 lost the link is not known. `_udisks_laufwerk()` now falls back to serial number and model (`lsblk`, `GetManagedObjects`) and
+  accepts only a single match. On the real system: all values within 11 ms, no password. Three unit cases cover match, no
+  match, two matches and devices without a serial number.
+- **System information:** dark, light, Breeze Dark without shader effects, German at 820 × 580, Portuguese at 1180 × 780, search, and
+  keyboard selection of the first and last row. No QML messages. 2 % GPU with the sensors page open (RTX 4080, 164 Hz).
+- 41 tests, `pyright` 0 errors. The network addresses in the screenshots are invented.
+
 ## 6. Not verified
 
 These need a real desktop session and were **not** covered by the offscreen tests:

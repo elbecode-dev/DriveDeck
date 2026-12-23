@@ -121,6 +121,34 @@ class Smart(unittest.TestCase):
         self.assertIsNone(app.smartctl_werte("smartctl: Unknown USB bridge"))
 
 
+class LostDriveLink(unittest.TestCase):
+    """udisks2 sometimes answers "/" for the drive of an NVMe partition although it knows the drive."""
+    def drive(self, serials, disk=("S1", "Model  X ")):
+        root = app._UDISKS
+        objects = {"/drives/%d" % i: {root + ".Drive": {"Serial": {"data": s}, "Model": {"data": "Model X"}}}
+                   for i, s in enumerate(serials)}
+        objects["/block_devices/nvme0n1"] = {root + ".Block": {}}
+
+        def run(args, **_kwargs):
+            if args[0] == "lsblk":
+                text = json.dumps({"blockdevices": [{"serial": disk[0], "model": disk[1]}]})
+            elif "GetManagedObjects" in args:
+                text = json.dumps({"data": [objects]})
+            else:
+                text = json.dumps({"data": "/"})
+            return app.subprocess.CompletedProcess(args, 0, text, "")
+        with mock.patch.object(app.subprocess, "run", run):
+            return app._udisks_laufwerk("nvme0n1p4")
+
+    def test_found_by_serial_number_and_model(self):
+        self.assertEqual(self.drive(["S0", "S1"]), "/drives/1")
+
+    def test_no_guess(self):
+        self.assertEqual(self.drive(["S0"]), "")
+        self.assertEqual(self.drive(["S1", "S1"]), "")
+        self.assertEqual(self.drive(["S1"], disk=(None, None)), "")
+
+
 class LiveLists(unittest.TestCase):
     """The lists and values the window keeps between two readings."""
     @classmethod
