@@ -7033,7 +7033,7 @@ QQC2.ApplicationWindow {
                 font.pixelSize: spb.pxWert
                 font.weight: Font.DemiBold
                 font.features: { "tnum": 1 }
-                color: spb.stufe === 0 ? win.glanzText : (win.darkTheme ? Qt.tint(win.stufeB(spb.stufe), Qt.rgba(1, 1, 1, 0.25)) : Qt.darker(win.stufeB(spb.stufe), 1.2))
+                color: spb.stufe === 0 ? win.balkenText : (win.darkTheme ? Qt.tint(win.stufeB(spb.stufe), Qt.rgba(1, 1, 1, 0.25)) : Qt.darker(win.stufeB(spb.stufe), 1.2))
                 Accessible.role: Accessible.StaticText
                 Accessible.name: text + (spb.stufe > 0 ? ", " + win.trad("Almost full") : "")
                 HoverHandler { id: prozentHover }
@@ -7848,9 +7848,24 @@ QQC2.ApplicationWindow {
     readonly property real tonB: tonA > 0.58 && tonA < 0.86 ? 0.54 : (tonA - 0.07 + 1) % 1
     readonly property color glanzA: darkTheme ? Qt.hsla(tonA, 1.0, 0.70, 1) : Qt.hsla(tonA, 0.62, 0.52, 1)
     readonly property color glanzB: darkTheme ? Qt.hsla(tonB, 0.85, 0.62, 1) : Qt.hsla(tonB, 0.80, 0.42, 1)
-    readonly property color glanzText: Qt.tint(glanzA, darkTheme ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(0, 0, 0, 0.30))
-    function stufeA(st) { return st === 0 ? glanzA : (st === 1 ? (darkTheme ? Qt.color("#ffbf5e") : Qt.color("#d98613")) : (darkTheme ? Qt.color("#ff9a5a") : Qt.color("#e0701f"))) }
-    function stufeB(st) { return st === 0 ? glanzB : (st === 1 ? (darkTheme ? Qt.color("#ff8f52") : Qt.color("#c9560c")) : (darkTheme ? Qt.color("#ff5f7a") : Qt.color("#cc2347"))) }
+    // Akzent als Schrift : so weit Richtung Schwarz bzw. Weiß gemischt, bis er auch auf Pille und Auswahl 4,8 : 1 erreicht
+    readonly property color glanzText: satt(Qt.tint(glanzA, darkTheme ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(0, 0, 0, 0.30)), 4.8)
+    function satt(c, ziel) {
+        const grund = Qt.tint(Qt.tint(groundColor, kartenOben), Qt.alpha(glanzA, darkTheme ? 0.26 : 0.22)), lg = leuchte(grund.r, grund.g, grund.b), e = darkTheme ? 1 : 0
+        for (let i = 0; i <= 20; i++) {
+            const t = i / 20, r = c.r + (e - c.r) * t, g = c.g + (e - c.g) * t, b = c.b + (e - c.b) * t
+            if (kontrast(leuchte(r, g, b), lg) >= ziel)
+                return Qt.rgba(r, g, b, 1)
+        }
+        return Qt.rgba(e, e, e, 1)
+    }
+    // Füllstand im Normalbereich : bei rotem, orangem oder gelbem Akzent Blau-Cyan, sonst sähe er wie eine Warnung aus
+    readonly property bool warmerAkzent: tonA < 0.19 || tonA > 0.93
+    readonly property color balkenA: warmerAkzent ? (darkTheme ? Qt.hsla(0.60, 1.0, 0.70, 1) : Qt.hsla(0.60, 0.62, 0.52, 1)) : glanzA
+    readonly property color balkenB: warmerAkzent ? (darkTheme ? Qt.hsla(0.53, 0.85, 0.62, 1) : Qt.hsla(0.53, 0.80, 0.42, 1)) : glanzB
+    readonly property color balkenText: warmerAkzent ? satt(Qt.tint(balkenA, darkTheme ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(0, 0, 0, 0.30)), 4.8) : glanzText
+    function stufeA(st) { return st === 0 ? balkenA : (st === 1 ? (darkTheme ? Qt.color("#ffbf5e") : Qt.color("#d98613")) : (darkTheme ? Qt.color("#ff9a5a") : Qt.color("#e0701f"))) }
+    function stufeB(st) { return st === 0 ? balkenB : (st === 1 ? (darkTheme ? Qt.color("#ff8f52") : Qt.color("#c9560c")) : (darkTheme ? Qt.color("#ff5f7a") : Qt.color("#cc2347"))) }
     readonly property color textHell: darkTheme ? Qt.tint(Kirigami.Theme.textColor, Qt.rgba(1, 1, 1, 0.45)) : Kirigami.Theme.textColor   // Namen und Werte
     readonly property color kartenOben: darkTheme ? Qt.rgba(1, 1, 1, 0.080) : Qt.rgba(1, 1, 1, 0.96)
     readonly property color kartenUnten: darkTheme ? Qt.rgba(1, 1, 1, 0.032) : Qt.rgba(1, 1, 1, 0.74)
@@ -7949,7 +7964,7 @@ QQC2.ApplicationWindow {
     }
     function stufenFarbe(stufe) { return stufe === 0 ? gaugeBlue : (stufe === 1 ? sysOrange : sysRed) }
     function badgeFill(ton) { return Qt.alpha(ton, darkTheme ? 0.16 : 0.12) }
-    readonly property real panelMinW: Math.round(170 * fontGrow)   // Telemetrie-Panel : wächst mit der Schrift, sonst werden « Storage » und « Network » abgeschnitten
+    readonly property real panelMinW: Math.round(250 * fontGrow)   // Telemetrie-Panel : wächst mit der Schrift, sonst werden « Storage » und « Network » abgeschnitten
     readonly property real ribbonBtnH: f(66)
     readonly property real ribbonH: f(84)
     readonly property real sepGap: z(8)   // Abstand links und rechts der Ribbon-Trennlinien (16 px)
@@ -7968,7 +7983,7 @@ QQC2.ApplicationWindow {
     property real ribbonNeedR: 0   // Bedarf bei Maßstab 1
     readonly property real ribbonNeedW: ribbonNeedR * mass   // mit dem kleinsten Innenabstand der 13 Knöpfe
     // Innenabstand der Knöpfe : nimmt, was die Breite hergibt (2 bis 38 px), so bleibt die Leiste auch auf kleineren Fenstern beschriftet
-    readonly property real barPad: Math.max(z(2), Math.min(z(38), Math.floor(z(2) + (ribbonAvailW - ribbonNeedW) / 26)))
+    readonly property real barPad: Math.max(z(2), Math.min(inspectorShown ? z(38) : z(14), Math.floor(z(2) + (ribbonAvailW - ribbonNeedW) / 26)))
     // Messwert live (aussagekräftig nur im vollen Modus) ; übernommen wird er erst nach dem laufenden Auswertungsdurchlauf
     // (Qt.callLater) : so löst die Übernahme nie eine Neuberechnung in derselben Kette aus
     readonly property real ribbonNeedNow: sysGrp.x - (ribLeadItem.visible ? ribLeadItem.width : 0) + sysButtonsW + 10
@@ -8000,7 +8015,7 @@ QQC2.ApplicationWindow {
     readonly property real barToggleW: barInspToggle.visible ? barInspToggle.width + Kirigami.Units.largeSpacing : 0
     readonly property real ribbonAvailW: Math.min(barRoot.width - 76, inhaltMax - 16) - barToggleW   // 20 px Reserve für den Rollbalken darunter
     readonly property real rollW: Math.max(0, scroll.width - scroll.availableWidth)
-    readonly property real barOben: sysDeko || inspectorShown ? 16 : 4   // Luft über der Leisten-Karte
+    readonly property real barOben: sysDeko ? 16 : Math.round(4 + 12 * inspAuf)   // Luft über der Leisten-Karte
     readonly property real barKarteH: ribbonCompact ? z(56) : ribbonH
     readonly property bool ribbonCompact: (backend && backend.compactToolbar === true) || (ribbonNeedW > 0 && ribbonNeedW > ribbonAvailW + 0.5)
     readonly property real compactBarH: Math.round(48 * fontGrow)
@@ -8472,8 +8487,16 @@ QQC2.ApplicationWindow {
     property var firstGrp: null
     property var firstSep: null
     // Breite der Seitenleiste : sideWidth (oben, verstellbar) ; die Spalte läuft über die ganze Fensterhöhe, das Ribbon beginnt rechts davon
-    readonly property real leftColW: quickShown ? sideWidth : 0
-    readonly property real rightColW: inspectorShown ? inspectorW : 0
+    // Seitenspalten schieben sich weich herein und hinaus ; die Mitte und das Titelband folgen
+    property real sideAuf: quickShown ? 1 : 0
+    property real inspAuf: inspectorShown ? 1 : 0
+    readonly property bool spaltenWeich: fensterAktiv && effekte && gestartet
+    property bool gestartet: false
+    Timer { interval: 700; running: true; onTriggered: win.gestartet = true }   // beim Start stehen die Spalten sofort
+    Behavior on sideAuf { enabled: win.spaltenWeich; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+    Behavior on inspAuf { enabled: win.spaltenWeich; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+    readonly property real leftColW: Math.round(sideWidth * sideAuf)
+    readonly property real rightColW: Math.round(inspectorW * inspAuf)
     property string sideSelKey: ""   // zuletzt angeklickte Zeile der Seitenleiste (bleibt, bis eine andere angeklickt wird)
     property var treeOpen: ({})
     property var treeKids: ({})
@@ -11860,9 +11883,10 @@ QQC2.ApplicationWindow {
         Item {
             Kirigami.Theme.colorSet: Kirigami.Theme.Header
             Kirigami.Theme.inherit: false
-            visible: !win.sysDeko && !win.inspectorShown   // mit dem Systemrahmen trägt KWins Titelleiste Titel und Knöpfe : kein eigenes Band
+            visible: !win.sysDeko && win.inspAuf < 1   // mit dem Systemrahmen trägt KWins Titelleiste Titel und Knöpfe : kein eigenes Band
             Layout.fillWidth: true
-            Layout.preferredHeight: win.titleBarH   // + kompakte Leiste = topBarH : Linie bündig mit den Seitenspalten
+            opacity: 1 - win.inspAuf
+            Layout.preferredHeight: Math.round(win.titleBarH * (1 - win.inspAuf))   // + kompakte Leiste = topBarH : Linie bündig mit den Seitenspalten
             DragHandler {   // Ziehen verschiebt das Fenster (Compositor-Bewegung)
                 target: null
                 acceptedButtons: Qt.LeftButton
@@ -12209,7 +12233,7 @@ QQC2.ApplicationWindow {
                                     visible: win.showInfo
                                     Layout.maximumWidth: 400   // sonst so breit wie der längste Text : « Rechner · Distribution Version » ist vollständig lesbar
                                     Layout.fillHeight: true
-                                spacing: Kirigami.Units.largeSpacing * 2
+                                spacing: win.z(16)
                                 DistroLogo {
                                     logo: (backend && backend.sysInfo && backend.sysInfo.logoFile) ? ("file://" + backend.sysInfo.logoFile)
                                           : ((backend && backend.sysInfo) ? backend.sysInfo.logoName : "")
@@ -12219,7 +12243,7 @@ QQC2.ApplicationWindow {
                                     id: infoSpalte
                                     Layout.fillWidth: true
                                     Layout.alignment: Qt.AlignVCenter
-                                    spacing: Kirigami.Units.smallSpacing
+                                    spacing: 0
                                     readonly property var si: (backend && backend.sysInfo) ? backend.sysInfo : ({})
                                     StabilesModell {
                                         id: infoModell
@@ -12241,12 +12265,15 @@ QQC2.ApplicationWindow {
                                             readonly property var modelData: infoModell.daten[index] || ({ i: "", t: "" })
                                             visible: modelData.t !== ""
                                             spacing: Kirigami.Units.smallSpacing
-                                            Kirigami.Icon { source: modelData.i; Layout.preferredWidth: Kirigami.Units.iconSizes.small; Layout.preferredHeight: Kirigami.Units.iconSizes.small }
+                                            Kirigami.Icon { source: modelData.i; Layout.preferredWidth: win.f(12); Layout.preferredHeight: win.f(12); roundToIconSize: false }
                                             QQC2.Label {
                                                 id: infoLabel
                                                 Layout.fillWidth: true
                                                 elide: Text.ElideRight
-                                                font: modelData.m === true ? win.monoBadgeFont : win.badgeFont
+                                                font.family: win.uiFont
+                                                font.pixelSize: win.f(11)
+                                                font.features: { "tnum": 1 }
+                                                color: win.textSecondary
                                                 textFormat: Text.PlainText
                                                 text: modelData.t
                                                 HoverHandler { id: infoHover }
@@ -12311,14 +12338,14 @@ QQC2.ApplicationWindow {
                                         readonly property bool kurz: chipW < 114
                                         Rectangle {   // ruhiges Sub-Panel : eine Luminanzstufe, Haarlinie, Radius 12 (Kacheln innen 8 + 4 Abstand)
                                             anchors.fill: parent
-                                            radius: win.rPanel
+                                            radius: win.z(14)
                                             color: Qt.alpha(Kirigami.Theme.textColor, 0.04)
                                             border.width: 1
                                             border.color: win.hairline
                                         }
                                         GridLayout {
                                             anchors.fill: parent
-                                            anchors.margins: Kirigami.Units.smallSpacing
+                                            anchors.margins: 4
                                             columns: 2
                                             rowSpacing: Kirigami.Units.smallSpacing
                                             columnSpacing: Kirigami.Units.smallSpacing
@@ -12337,7 +12364,7 @@ QQC2.ApplicationWindow {
                                                     Layout.fillHeight: true
                                                     Layout.preferredWidth: 1
                                                     Layout.preferredHeight: 1
-                                                    radius: win.rCard
+                                                    radius: win.z(10)
                                                     color: chipHover.hovered ? Qt.alpha(Kirigami.Theme.textColor, 0.09) : Qt.alpha(Kirigami.Theme.textColor, 0.05)
                                                     Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
                                                     border.width: 1
@@ -12361,61 +12388,46 @@ QQC2.ApplicationWindow {
                                                     Kirigami.Icon {
                                                         id: chipIcon
                                                         source: index === 0 ? liveIcons.cpu : (index === 1 ? liveIcons.ram : (index === 2 ? liveIcons.disk : liveIcons.net))
-                                                        x: 8
-                                                        y: 4
-                                                        width: Math.round(win.lineH)
-                                                        height: width
+                                                        x: 7
+                                                        y: chip.isNet ? Math.round((chip.height - height) / 2) : 2
+                                                        width: 16
+                                                        height: 16
                                                     }
                                                     QQC2.Label {   // CPU / RAM / Storage / Network : alle vier mit Bezeichnung
+                                                        id: chipTitel
                                                         x: 12 + chipIcon.width
-                                                        y: 4 + (chipIcon.height - height) / 2
+                                                        y: chipIcon.y + Math.round((chipIcon.height - height) / 2)
                                                         text: chip.title
-                                                        font: win.badgeFont
+                                                        font.family: win.uiFont
+                                                        font.pixelSize: win.f(11)
                                                         color: win.textSecondary
                                                     }
                                                     QQC2.Label {   // Wert : Festbreitschrift, rechtsbündig, damit nichts springt ; schrumpft nur im Extremfall
-                                                        y: Math.round(win.lineH) + 1
+                                                        y: chipIcon.y + Math.round((chipIcon.height - height) / 2)
                                                         width: implicitWidth
                                                         x: parent.width - 8 - width
                                                         transformOrigin: Item.Right
-                                                        scale: Math.min(1, (parent.width - 16) / implicitWidth)   // zu breit (z. B. 999,9M/s beidseitig) : verkleinern statt überlaufen
+                                                        scale: Math.min(1, Math.max(20, parent.width - 16 - chipIcon.width - 4 - chipTitel.implicitWidth - 8) / implicitWidth)   // zu breit (z. B. 999,9M/s beidseitig) : verkleinern statt überlaufen
                                                         textFormat: chip.isNet ? Text.RichText : Text.PlainText   // Netz : ▲ und ▼ in zwei Farben
                                                         text: chip.isNet ? liveGrp.netText(livePanel.kurz) : liveGrp.textAt(index, livePanel.kurz)
-                                                        font.family: win.monoFont
+                                                        font.family: win.uiFont
+                                                        font.weight: Font.DemiBold
                                                         font.features: { "tnum": 1 }
-                                                        font.pointSize: win.badgeFont.pointSize
-                                                        color: Kirigami.Theme.textColor
+                                                        font.pixelSize: win.f(11.5)
+                                                        color: win.textHell
                                                     }
                                                     HoverHandler { id: chipHover }
                                                     QQC2.ToolTip.visible: chip.isNet && chipHover.hovered && liveGrp.ready
                                                     QQC2.ToolTip.delay: 300
                                                     QQC2.ToolTip.text: "\u25B2 " + liveGrp.tUp + "   \u25BC " + liveGrp.tDown
-                                                    Rectangle {   // Auslastung : Akzent, ab 80 % Orange, ab 90 % Rot
+                                                    CapacityBar {   // Auslastung : ab 80 % Orange, ab 90 % Rot
                                                         visible: !chip.isNet
                                                         x: 8
-                                                        y: parent.height - 8
+                                                        y: parent.height - 6
                                                         width: parent.width - 16
-                                                        height: 4
-                                                        radius: 2
-                                                        color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
-                                                        Rectangle {
-                                                            // Nur der Anteil gleitet, nicht die Breite (beim Ziehen am Fenster folgt der Balken sofort) ; Zittern unter 3 px springt,
-                                                            // sonst würden jede Sekunde Dutzende Bilder für eine kaum sichtbare Änderung gezeichnet
-                                                            id: chipBalken
-                                                            property real anteil: 0
-                                                            property bool gleiten: false
-                                                            readonly property real ziel: chip.f
-                                                            onZielChanged: {
-                                                                gleiten = Math.abs(ziel - anteil) * parent.width >= 3
-                                                                anteil = ziel
-                                                            }
-                                                            Component.onCompleted: anteil = ziel
-                                                            Behavior on anteil { enabled: chipBalken.gleiten; NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-                                                            width: parent.width * anteil
-                                                            height: parent.height
-                                                            radius: parent.radius
-                                                            color: chip.hot ? win.gaugeRed : (chip.warm ? win.warnColor : win.gaugeBlue)
-                                                        }
+                                                        height: 3
+                                                        anteil: chip.f
+                                                        stufe: chip.hot ? 2 : (chip.warm ? 1 : 0)
                                                     }
                                                 }
                                             }
@@ -13620,11 +13632,12 @@ QQC2.ApplicationWindow {
     Item {
         id: sidebar
         objectName: "sidebar"
-        visible: win.quickShown
+        visible: win.sideAuf > 0
         anchors.left: parent.left
+        anchors.leftMargin: win.leftColW - win.sideWidth
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: visible ? win.sideWidth : 0
+        width: win.sideWidth
         Kirigami.Theme.colorSet: Kirigami.Theme.View
         Kirigami.Theme.inherit: false
 
@@ -14095,11 +14108,12 @@ QQC2.ApplicationWindow {
     Item {
         id: inspector
         objectName: "inspector"
-        visible: win.inspectorShown
+        visible: win.inspAuf > 0
         anchors.right: parent.right
+        anchors.rightMargin: win.rightColW - win.inspectorW
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: visible ? win.inspectorW : 0
+        width: win.inspectorW
         Kirigami.Theme.colorSet: Kirigami.Theme.View
         Kirigami.Theme.inherit: false
         // Material : eine Luminanzstufe, außen den Fensterecken folgend, links eine 1-px-Haarlinie zur Mitte
@@ -14537,7 +14551,7 @@ QQC2.ApplicationWindow {
     PaneSplitter {   // rechte Kante der Seitenleiste
         objectName: "sideSplitter"
         links: true
-        visible: sidebar.visible
+        visible: win.sideAuf === 1
         x: sidebar.width - win.dividerW
         breite: win.sideWidth
         grip: Math.round(8 * win.fontGrow)
@@ -14552,7 +14566,7 @@ QQC2.ApplicationWindow {
     PaneSplitter {   // linke Kante des Inspectors
         objectName: "inspSplitter"
         links: false
-        visible: inspector.visible
+        visible: win.inspAuf === 1
         x: inspector.x
         breite: win.inspectorW
         grip: Math.round(8 * win.fontGrow)
