@@ -31,6 +31,9 @@ A new look for the main window. The hardware window and the dialogs keep their l
 - Own symbol for *Configure DriveDeck*.
 - The properties ring and the preview in the settings use the same colour steps as the cards.
 
+### Fixed
+- *About* with monochrome toolbar icons is no longer a filled disc in some icon themes.
+
 ### Translations
 - Six new texts in all 12 languages.
 

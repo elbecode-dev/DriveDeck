@@ -1673,6 +1673,26 @@ GPU load and power draw on real hardware, gliding on screens with other refresh 
 
 ---
 
+## 5ap. Closed GitHub issues against the new look (2026-12-23)
+
+Each issue was run with the same scripted steps in 2.8.3 and on the branch (real mouse events, invented computer, OpenGL on Xvfb).
+
+| Issue | Steps | Result |
+|---|---|---|
+| #1 single/double click | click and double click on a folder and a drive card with `click_mode` double and single | same as 2.8.3 |
+| #2 warning threshold | 5 %, 50 %, 80 % (capped at 50 %), slider reachable from the pill | same; bars turn orange, then red, the ⚠ badge is gone |
+| #3 PyQt6 file names | installation only, `install.sh` unchanged | not affected |
+| #4 optional displays | temperature, drive activity, title bar values, monochrome icons switched live | same |
+| #5 window buttons and frame | order from `kwinrc` (`X` left, `IA` right), traffic lights and Plasma style, system frame without extra band, inspector toggle at the right end | same; the button is now labelled *DriveDeck* with its own symbol, full name in the tooltip |
+| #6 PC brand and model | header, dragging both dividers by 90 and 70 px, double click to reset, item count when switched off, model without the sidebar | same |
+| #7 info strip | live values left, model right with the system frame; model only with the own frame; no space when the inspector is open | same |
+| #8 drive details | badge, model, firmware, masked serial number, eye, masked again on reopening, temperature once | same |
+
+Also fixed: with *monochrome icons* the *About* symbol was a filled disc in themes whose symbolic version has a filled background (also in
+2.8.3). The network tile in the toolbar shrank to a few pixels when both side columns were hidden.
+
+---
+
 ## 6. Not verified
 
 These need a real desktop session and were **not** covered by the offscreen tests:

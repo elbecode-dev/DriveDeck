@@ -7964,7 +7964,7 @@ QQC2.ApplicationWindow {
     }
     function stufenFarbe(stufe) { return stufe === 0 ? gaugeBlue : (stufe === 1 ? sysOrange : sysRed) }
     function badgeFill(ton) { return Qt.alpha(ton, darkTheme ? 0.16 : 0.12) }
-    readonly property real panelMinW: Math.round(250 * fontGrow)   // Telemetrie-Panel : wächst mit der Schrift, sonst werden « Storage » und « Network » abgeschnitten
+    readonly property real panelMinW: f(400)   // Telemetrie-Panel : wächst mit der Schrift, sonst werden « Storage » und « Network » abgeschnitten
     readonly property real ribbonBtnH: f(69)
     readonly property real ribbonH: f(87)
     readonly property real sepGap: z(8)   // Abstand links und rechts der Ribbon-Trennlinien (16 px)
@@ -8108,7 +8108,7 @@ QQC2.ApplicationWindow {
             // farbiger Ribbon-Satz bzw. Symbol des Themas ; einfarbig : -symbolic-Variante als Maske in der Textfarbe
             readonly property bool mono: backend.monoToolbarIcons
             readonly property string src: mono ? (barIconsMono[qb.iconName] || qb.iconName) : (barIconsRuban[qb.iconName] || qb.iconName)
-            readonly property bool isFile: src.indexOf("file://") === 0
+            readonly property bool isFile: !mono && src.indexOf("file://") === 0   // einfarbig zeichnet Kirigami.Icon die Datei als Maske
             Image {
                 anchors.fill: parent
                 visible: qbIcon.isFile
@@ -8211,7 +8211,7 @@ QQC2.ApplicationWindow {
             // farbiger Ribbon-Satz bzw. Symbol des Themas ; einfarbig : -symbolic-Variante als Maske in der Textfarbe
             readonly property bool mono: backend.monoToolbarIcons
             readonly property string src: mono ? (barIconsMono[cb.iconName] || cb.iconName) : (barIconsRuban[cb.iconName] || cb.iconName)
-            readonly property bool isFile: src.indexOf("file://") === 0
+            readonly property bool isFile: !mono && src.indexOf("file://") === 0   // einfarbig zeichnet Kirigami.Icon die Datei als Maske
             Image {
                 anchors.fill: parent
                 visible: cbIcon.isFile
@@ -12309,7 +12309,7 @@ QQC2.ApplicationWindow {
                                         visible: liveGrp.roomy && liveGrp.ready
                                         // Chipbreite : reicht sie nicht für « 822 GB / 1,2 TB », zeigen die Chips nur den belegten Teil
                                         readonly property real chipW: (width - 16 - 4) / 2
-                                        readonly property bool kurz: chipW < 114
+                                        readonly property bool kurz: chipW < win.f(240)   // ohne « /s » bzw. nur der belegte Teil
                                         Rectangle {   // ruhiges Sub-Panel : eine Luminanzstufe, Haarlinie, Radius 12 (Kacheln innen 8 + 4 Abstand)
                                             anchors.fill: parent
                                             radius: win.z(14)
@@ -14799,7 +14799,21 @@ def bar_icons_mono():
             "about": ("help-about-symbolic", "help-about"),
             "user-trash": ("user-trash-symbolic", "user-trash"),
             "user-trash-full": ("user-trash-full-symbolic", "user-trash-symbolic", "user-trash-full")}
-    return {k: next((n for n in namen if symbol_vorhanden(n)), namen[-1]) for k, namen in wahl.items()}
+    res = {k: next((n for n in namen if symbol_vorhanden(n)), namen[-1]) for k, namen in wahl.items()}
+    # « Info » : manche Themen liefern hier ein farbiges Symbol mit gefülltem Grund, als Maske bliebe nur eine Scheibe. Deshalb eigen
+    svg = ('<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">\n'
+           '<circle cx="16" cy="16" r="11.5" stroke="#fff" stroke-width="2.2"/>'
+           '<path d="M16 15V22" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="10.4" r="1.7" fill="#fff"/>\n</svg>\n')
+    chemin = os.path.join(CACHE_DIR, "info-mono.svg")
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        if not os.path.isfile(chemin) or _lire_texte(chemin) != svg:
+            with open(chemin, "w", encoding="utf-8") as f:
+                f.write(svg)
+        res["about"] = "file://" + chemin
+    except OSError:
+        pass
+    return res
 
 
 WIN_CONFIG = os.path.join(CONFIG_DIR, "fenetre.json")   # fenetreMemo
