@@ -916,8 +916,8 @@ msgstr "就绪"
 msgid "Reallocated sectors"
 msgstr "重新分配扇区"
 
-msgid "Red gauge and ⚠ symbol from this much free space or less."
-msgstr "可用空间等于或低于此值时显示红色指示和 ⚠ 符号。"
+msgid "Orange bar from this much free space or less, red shortly before the drive is full."
+msgstr "可用空间不超过此值时进度条变为橙色，驱动器即将用尽时变为红色。"
 
 msgid "Refresh"
 msgstr "刷新"

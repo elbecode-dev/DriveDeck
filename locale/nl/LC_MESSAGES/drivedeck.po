@@ -916,8 +916,8 @@ msgstr "Gereed"
 msgid "Reallocated sectors"
 msgstr "Opnieuw toegewezen sectoren"
 
-msgid "Red gauge and ⚠ symbol from this much free space or less."
-msgstr "Rode meter en ⚠-symbool vanaf zo weinig vrije ruimte."
+msgid "Orange bar from this much free space or less, red shortly before the drive is full."
+msgstr "Oranje balk vanaf deze vrije ruimte, rood vlak voordat de schijf vol is."
 
 msgid "Refresh"
 msgstr "Vernieuwen"

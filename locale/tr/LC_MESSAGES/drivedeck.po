@@ -916,8 +916,8 @@ msgstr "Hazır"
 msgid "Reallocated sectors"
 msgstr "Yeniden atanan sektörler"
 
-msgid "Red gauge and ⚠ symbol from this much free space or less."
-msgstr "Bu kadar veya daha az boş alanda kırmızı gösterge ve ⚠ simgesi."
+msgid "Orange bar from this much free space or less, red shortly before the drive is full."
+msgstr "Boş alan bu değere inince turuncu, sürücü dolmak üzereyken kırmızı çubuk."
 
 msgid "Refresh"
 msgstr "Yenile"

@@ -916,8 +916,8 @@ msgstr "準備完了"
 msgid "Reallocated sectors"
 msgstr "代替処理済みセクター"
 
-msgid "Red gauge and ⚠ symbol from this much free space or less."
-msgstr "空き容量がこれ以下になると赤いゲージと ⚠ 記号を表示します。"
+msgid "Orange bar from this much free space or less, red shortly before the drive is full."
+msgstr "空き容量がこの値以下になるとバーがオレンジ色、いっぱいになる直前に赤色になります。"
 
 msgid "Refresh"
 msgstr "最新の情報に更新"

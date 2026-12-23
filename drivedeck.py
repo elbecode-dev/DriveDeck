@@ -7965,8 +7965,8 @@ QQC2.ApplicationWindow {
     function stufenFarbe(stufe) { return stufe === 0 ? gaugeBlue : (stufe === 1 ? sysOrange : sysRed) }
     function badgeFill(ton) { return Qt.alpha(ton, darkTheme ? 0.16 : 0.12) }
     readonly property real panelMinW: Math.round(250 * fontGrow)   // Telemetrie-Panel : wächst mit der Schrift, sonst werden « Storage » und « Network » abgeschnitten
-    readonly property real ribbonBtnH: f(66)
-    readonly property real ribbonH: f(84)
+    readonly property real ribbonBtnH: f(69)
+    readonly property real ribbonH: f(87)
     readonly property real sepGap: z(8)   // Abstand links und rechts der Ribbon-Trennlinien (16 px)
     // systemZentrale : die letzte Ribbon-Gruppe füllt die ganze restliche Breite ; was hineinpasst, hängt vom Platz ab.
     // Die festen Gruppen davor bestimmen, ab wann das Ribbon waagerecht scrollt ; die Gruppe selbst hebt die Mindestbreite nicht an.
@@ -8083,7 +8083,7 @@ QQC2.ApplicationWindow {
                 best = Math.min(best, Math.max(qbFm.advanceWidth(w.slice(0, k).join(" ")), qbFm.advanceWidth(w.slice(k).join(" "))))
             // kurze Titel (« О программе », « À propos ») bleiben einzeilig, wenn das kaum breiter ist
             const ganz = qbFm.advanceWidth(qb.title)
-            return ganz <= best * 1.35 ? ganz : best
+            return ganz <= Math.max(best * 1.35, win.f(84)) ? ganz : best   // kurze Namen immer in einer Zeile
         }
         readonly property real labelY: win.f(35)
         Rectangle {   // Hover neutral, weich eingeblendet ; Tastaturfokus als Ring außen
@@ -9731,8 +9731,8 @@ QQC2.ApplicationWindow {
                             Layout.preferredHeight: 100
                             property real frac: win.propsDisk.total > 0
                                                 ? win.propsDisk.used / win.propsDisk.total : 0
-                            property color usedColor: frac >= win.alertFrac ? win.gaugeRed
-                                                                            : win.gaugeBlue
+                            readonly property int stufe: win.fuellStufe(frac, win.propsDisk.isOptical === true)
+                            property color usedColor: stufe === 0 ? win.balkenA : win.stufeB(stufe)   // dieselbe Stufe wie auf der Karte
                             property color freeColor: Kirigami.Theme.alternateBackgroundColor
                             property color lineColor: Qt.rgba(Kirigami.Theme.textColor.r,
                                                               Kirigami.Theme.textColor.g,
@@ -11721,46 +11721,20 @@ QQC2.ApplicationWindow {
                     spacing: 8
                     Accessible.role: Accessible.StaticText
                     Accessible.name: win.trad("Preview") + ": " + belegt + " %"
-                    Rectangle {
-                        Layout.preferredWidth: Math.round(120 * win.fontGrow)
-                        Layout.preferredHeight: 4
+                    CapacityBar {
+                        Layout.preferredWidth: Math.round(160 * win.fontGrow)
+                        Layout.preferredHeight: 6
                         Layout.alignment: Qt.AlignVCenter
-                        radius: 2
-                        color: Qt.alpha(Kirigami.Theme.textColor, 0.10)
-                        Rectangle {
-                            width: parent.width * setPreview.belegt / 100
-                            height: parent.height
-                            radius: 2
-                            color: win.sysRed
-                            Behavior on width { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-                        }
+                        anteil: setPreview.belegt / 100
+                        stufe: 1
                     }
-                    Rectangle {   // dieselbe Kapsel wie auf den Karten
-                        implicitHeight: previewPillText.implicitHeight + 4
-                        implicitWidth: previewPillRow.implicitWidth + 16
-                        radius: height / 2
-                        color: win.badgeFill(win.sysRed)
-                        Row {
-                            id: previewPillRow
-                            anchors.centerIn: parent
-                            spacing: 4
-                            Kirigami.Icon {
-                                source: "data-warning"
-                                isMask: true
-                                color: previewPillText.color
-                                width: 12
-                                height: 12
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                            QQC2.Label {
-                                id: previewPillText
-                                text: setPreview.belegt + " %"
-                                font.features: { "tnum": 1 }
-                                font.pointSize: win.badgeFont.pointSize
-                                font.weight: Font.DemiBold
-                                color: win.badgeText(win.sysRed)
-                            }
-                        }
+                    QQC2.Label {
+                        text: setPreview.belegt + " %"
+                        font.family: win.uiFont
+                        font.features: { "tnum": 1 }
+                        font.pixelSize: win.px13
+                        font.weight: Font.DemiBold
+                        color: win.darkTheme ? Qt.tint(win.stufeB(1), Qt.rgba(1, 1, 1, 0.25)) : Qt.darker(win.stufeB(1), 1.2)
                     }
                     Item { Layout.fillWidth: true }
                 }
@@ -11769,7 +11743,7 @@ QQC2.ApplicationWindow {
                     wrapMode: Text.Wrap
                     font: win.kvLabelFont
                     color: win.textSecondary
-                    text: win.trad("Red gauge and ⚠ symbol from this much free space or less.")
+                    text: win.trad("Orange bar from this much free space or less, red shortly before the drive is full.")
                 }
 
                 Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }

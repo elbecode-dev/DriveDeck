@@ -916,8 +916,8 @@ msgstr "Bereit"
 msgid "Reallocated sectors"
 msgstr "Neu zugewiesene Sektoren"
 
-msgid "Red gauge and ⚠ symbol from this much free space or less."
-msgstr "Rote Anzeige und ⚠-Symbol ab diesem Rest-Speicherplatz."
+msgid "Orange bar from this much free space or less, red shortly before the drive is full."
+msgstr "Oranger Balken ab diesem Rest-Speicherplatz, rot kurz bevor das Laufwerk voll ist."
 
 msgid "Refresh"
 msgstr "Aktualisieren"

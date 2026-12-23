@@ -916,8 +916,8 @@ msgstr "就緒"
 msgid "Reallocated sectors"
 msgstr "重新配置磁區"
 
-msgid "Red gauge and ⚠ symbol from this much free space or less."
-msgstr "可用空間等於或低於此值時顯示紅色指示和 ⚠ 符號。"
+msgid "Orange bar from this much free space or less, red shortly before the drive is full."
+msgstr "可用空間不超過此值時進度列變為橘色，磁碟機即將用盡時變為紅色。"
 
 msgid "Refresh"
 msgstr "重新整理"
