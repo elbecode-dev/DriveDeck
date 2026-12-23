@@ -1623,9 +1623,9 @@ draw of the graphics card.
 
 ---
 
-## 5ao. New main window look, branch `veredelt` (2026-12-23)
+## 5ao. New main window look, released as 3.0.0 (2026-12-23)
 
-Scope: the look described in the changelog under *Unreleased*, chosen by the maintainer from four drafts and adjusted on the real
+Scope: the look described in the changelog under *3.0.0*, chosen by the maintainer from four drafts and adjusted on the real
 desktop (size, margins, noise, smoothness).
 
 ### How it was checked

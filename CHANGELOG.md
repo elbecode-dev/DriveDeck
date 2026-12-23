@@ -10,9 +10,10 @@ hidden and everything else works).
 
 ---
 
-## Unreleased (branch `veredelt`)
+## 3.0.0 – 2026-12-23
 
-A new look for the main window. The hardware window and the dialogs keep their layout.
+The big redesign: a completely new look for the main window. All functions and settings stay. The System information window
+and the dialogs keep their layout.
 
 ### Changed
 - **Cards.** Drives, network locations, folders, printers and devices sit on glass cards with a soft shadow. Drive cards

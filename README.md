@@ -69,6 +69,17 @@ Folders, drives, network shares, printers and a full hardware inspector – in o
 
 ## 🆕 What's new
 
+**3.0.0 – the big redesign**
+
+- 🎨 **A completely new look:** drives, folders, network locations and printers sit on glass cards with soft shadows and
+  light, in the colours of your Plasma theme – dark and light.
+- 📊 **More at a glance:** drive cards grow with the window and show free space, percentage, temperature and read/write
+  rates without cutting anything off. Usage bars glow in a colour gradient and turn orange, then red, as a drive fills up.
+- 🌊 **Fluid motion:** live graphs glide, sections fold and the sidebar and inspector slide in and out – made to stay
+  light on the graphics card.
+- 🧭 **Tidier:** a calm toolbar with short names, show/hide pills next to the drives, and the drives now come first.
+- ✅ **Everything still works:** all functions, shortcuts and your settings stay as they were.
+
 **2.8.3**
 
 - ⚡ **Calmer when idle:** an almost full drive no longer makes the window repaint at your screen's full refresh rate,
@@ -379,6 +390,10 @@ The window remembers its size, supports 13 languages and uses your own system co
 <br>
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
+
+### 3.0.0 – 2026-12-23
+
+The big redesign: glass cards, glowing usage bars, gliding graphs, a calmer toolbar with show/hide pills and coloured sidebar icons. All functions and settings stay.
 
 ### 2.8.3 – 2026-12-22
 
