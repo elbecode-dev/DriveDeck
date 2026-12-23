@@ -86,6 +86,19 @@ and the dialogs keep their layout.
 
 ---
 
+## 2.8.5 – 2026-12-23
+
+A bug-fix release for everyone who stays with the look of 2.8, with the two most important fixes from 3.1.1.
+
+### Fixed
+- **"Safely remove" could suggest unplugging a drive that was still in use.** All partitions of the drive are now unmounted and
+  encrypted containers locked before it is powered off, and the hint "You can still unplug it" only appears when nothing on the
+  drive is in use any more.
+- **Your own Dolphin bookmarks could disappear** at the start of the program when their address or title contained `drivedeck-`.
+  Only entries with the program's own ID are touched now.
+
+---
+
 ## 2.8.4 – 2026-12-23
 
 A bug-fix release for everyone who stays with the look of 2.8. The new look and this fix are in 3.1.0.
