@@ -1718,6 +1718,19 @@ Also fixed: with *monochrome icons* the *About* symbol was a filled disc in them
   keyboard selection of the first and last row. No QML messages. 2 % GPU with the sensors page open (RTX 4080, 164 Hz).
 - 41 tests, `pyright` 0 errors. The network addresses in the screenshots are invented.
 
+## 5ar. Full audit of 3.1.0 and its fixes (2026-12-23)
+
+Code, interface, animations, colours and keyboard: 5 major and 15 minor errors, all fixed in 3.1.1 (list in `CHANGELOG.md`), and 10 ideas for
+later.
+
+- **Safe removal** is tested against a simulated `udisksctl` (two partitions, a busy one, LUKS, `lsblk` failing, the running system on the
+  same drive), not with a real drive.
+- **Contrast** computed from the running window in eight colour schemes: text, status and rate colours at least 4.5 : 1, the focus
+  ring at least 3 : 1 (Dracula, Vivid Violet Dark and Breeze Light measured again after the last change).
+- **Toolbar** measured at 10 and 14 pt between 800 and 1500 px, **settings** at 850 × 584.
+- `tests/run_app.py` can press keys and evaluate expressions (`--steps`), change the font size and switch animations off.
+- 58 tests, 17 of them new; `pyright` 0 errors, `qmllint` without messages.
+
 ## 6. Not verified
 
 These need a real desktop session and were **not** covered by the offscreen tests:

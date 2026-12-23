@@ -1623,3 +1623,36 @@ msgstr "İzleyici"
 
 msgid "SSD trim"
 msgstr "SSD Trim"
+
+msgid "{label} was unmounted but could not be powered off:\n{detail}\n\nDo not unplug it yet: the drive may still be in use."
+msgstr "{label} bağlantısı kesildi ancak kapatılamadı:\n{detail}\n\nHenüz çıkarmayın: sürücü hâlâ kullanımda olabilir."
+
+msgid "The drive did not answer in time."
+msgstr "Sürücü zamanında yanıt vermedi."
+
+msgid "More"
+msgstr "Daha fazla"
+
+msgid "KB"
+msgstr "KB"
+
+msgid "MB"
+msgstr "MB"
+
+msgid "B/s"
+msgstr "B/s"
+
+msgid "KB/s"
+msgstr "KB/s"
+
+msgid "MB/s"
+msgstr "MB/s"
+
+msgid "GB/s"
+msgstr "GB/s"
+
+msgid "{d} d {h} h {m} min"
+msgstr "{d} g {h} sa {m} dk"
+
+msgid "{h} h {m} min"
+msgstr "{h} sa {m} dk"

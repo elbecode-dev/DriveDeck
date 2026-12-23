@@ -1623,3 +1623,36 @@ msgstr "Монитор"
 
 msgid "SSD trim"
 msgstr "SSD Trim"
+
+msgid "{label} was unmounted but could not be powered off:\n{detail}\n\nDo not unplug it yet: the drive may still be in use."
+msgstr "{label} размонтирован, но его не удалось отключить от питания:\n{detail}\n\nПока не отсоединяйте его: диск, возможно, ещё используется."
+
+msgid "The drive did not answer in time."
+msgstr "Диск не ответил вовремя."
+
+msgid "More"
+msgstr "Ещё"
+
+msgid "KB"
+msgstr "КБ"
+
+msgid "MB"
+msgstr "МБ"
+
+msgid "B/s"
+msgstr "Б/с"
+
+msgid "KB/s"
+msgstr "КБ/с"
+
+msgid "MB/s"
+msgstr "МБ/с"
+
+msgid "GB/s"
+msgstr "ГБ/с"
+
+msgid "{d} d {h} h {m} min"
+msgstr "{d} д {h} ч {m} мин"
+
+msgid "{h} h {m} min"
+msgstr "{h} ч {m} мин"

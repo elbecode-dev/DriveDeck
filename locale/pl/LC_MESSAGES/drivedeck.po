@@ -1623,3 +1623,36 @@ msgstr "Monitor"
 
 msgid "SSD trim"
 msgstr "Trim SSD"
+
+msgid "{label} was unmounted but could not be powered off:\n{detail}\n\nDo not unplug it yet: the drive may still be in use."
+msgstr "{label} został odmontowany, ale nie udało się go wyłączyć:\n{detail}\n\nNie odłączaj go jeszcze: dysk może być nadal używany."
+
+msgid "The drive did not answer in time."
+msgstr "Dysk nie odpowiedział na czas."
+
+msgid "More"
+msgstr "Więcej"
+
+msgid "KB"
+msgstr "KB"
+
+msgid "MB"
+msgstr "MB"
+
+msgid "B/s"
+msgstr "B/s"
+
+msgid "KB/s"
+msgstr "KB/s"
+
+msgid "MB/s"
+msgstr "MB/s"
+
+msgid "GB/s"
+msgstr "GB/s"
+
+msgid "{d} d {h} h {m} min"
+msgstr "{d} d {h} godz. {m} min"
+
+msgid "{h} h {m} min"
+msgstr "{h} godz. {m} min"

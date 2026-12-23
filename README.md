@@ -69,6 +69,14 @@ Folders, drives, network shares, printers and a full hardware inspector – in o
 
 ## 🆕 What's new
 
+**3.1.1**
+
+- 🛟 **Safer:** "Safely remove" unmounts every partition of a drive and only says that you can unplug it when nothing on it is in
+  use any more. Your own Dolphin bookmarks with `drivedeck-` in their name or address are never touched.
+- ⌨️ **Everything without a mouse:** the Menu key opens the context menus, and Tab reaches the buttons of the inspector.
+- 🔧 **Fixes:** the settings scroll in small windows, the compact toolbar gets a "More" menu when space runs out, SMART warnings
+  also show on the card, dialogs keep your input, better contrast on medium-dark themes and more.
+
 **3.1.0**
 
 - 🖥️ **System information in the new look:** glass cards, soft lights, larger device symbols and usage bars, just like the
@@ -398,6 +406,11 @@ The window remembers its size, supports 13 languages and uses your own system co
 <br>
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
+
+### 3.1.1 – 2026-12-23
+
+Bug-fix release after a full audit: safe removal of drives with several partitions, own Dolphin bookmarks are kept, settings and
+compact toolbar fit into small windows, full keyboard operation, SMART warnings on the card, better contrast.
 
 ### 3.1.0 – 2026-12-23
 

@@ -338,6 +338,36 @@ def get_base_disk_device(device):
     return "/dev/" + m.group(1) if m else device
 
 
+NOM_LIMITES = {"ntfs": 128, "vfat": 11, "exfat": 15, "ext2": 16, "ext3": 16, "ext4": 16, "btrfs": 255, "xfs": 12}   # Bytes
+
+
+def platte_in_gebrauch(base):
+    """Was auf einer ganzen Platte noch benutzt wird : ([(Gerät, Einhängepunkt)…], [offene LUKS-Container…]), auch in
+    verschlüsselten Bereichen und LVM. None, wenn lsblk nichts sagt : dann gilt die Platte nicht als frei."""
+    for spalte in ("MOUNTPOINTS", "MOUNTPOINT"):   # MOUNTPOINTS : util-linux 2.37 et plus récent
+        try:
+            r = subprocess.run(["lsblk", "-J", "-o", "PATH,TYPE," + spalte, base], capture_output=True, text=True, timeout=5)
+            baum = json.loads(r.stdout)["blockdevices"] if r.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+            baum = None
+        if baum:
+            break
+    else:
+        return None
+    belegt, container = [], []
+
+    def gehen(knoten, eltern):
+        punkte = knoten.get("mountpoints") or [knoten.get("mountpoint")]
+        belegt.extend((knoten.get("path") or "", p) for p in punkte if p)
+        if knoten.get("type") == "crypt" and eltern:
+            container.append(eltern)
+        for kind in knoten.get("children") or []:
+            gehen(kind, knoten.get("path") or "")
+    for knoten in baum:
+        gehen(knoten, "")
+    return belegt, container
+
+
 def _vrai(valeur):
     return str(valeur).strip().lower() in ("1", "true")
 
@@ -561,8 +591,18 @@ def lecteurs_optiques_sans_montage():
 # santeDisque : état SMART surveillé par udisks2, lisible sans droits administrateur.
 # Résultat : "" (bon ou inconnu), "warn" (signes d'usure), "fail" (disque défaillant).
 # Pour essayer l'affichage : DRIVEDECK_SANTE_TEST=warn ou fail force l'état du disque système.
-_SANTE = {}   # nom du périphérique (sda2, nvme0n1p2…) -> (instant de la lecture, état)
+_SANTE = {}   # nom du périphérique (sda2, nvme0n1p2…) -> (instant de la lecture, état, _diskseq)
 _UDISKS = "org.freedesktop.UDisks2"
+
+
+def _diskseq(name):
+    """Laufende Nummer, die der Kernel (ab 5.15) jeder angeschlossenen Platte gibt ; "" ohne. Zwischenspeicher, die am
+    Gerätenamen hängen, erkennen daran ein anderes Laufwerk unter demselben Namen."""
+    try:
+        with open("/sys/class/block/%s/diskseq" % os.path.basename(get_base_disk_device("/dev/" + name))) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
 
 
 def _udisks_prop(objet, interface, nom):
@@ -630,7 +670,8 @@ def _kelvin_c(k):
 
 
 _SMART_CACHE: dict[str, tuple[float, dict | None]] = {}   # Drive-Objekt -> (Zeit, Ergebnis)
-_SMART_BERICHT: dict[str, tuple[float, str, dict | None]] = {}   # Platte -> (monotonic, smartctl-Bericht, Kennzahlen) : 60 s ohne neues pkexec
+# Platte -> (monotonic, smartctl-Bericht, Kennzahlen, _diskseq) : 60 s ohne neues pkexec
+_SMART_BERICHT: dict[str, tuple[float, str, dict | None, str]] = {}
 _SMART_SPERRE = threading.Lock()
 
 
@@ -715,6 +756,8 @@ def smart_udisks(device):
 
 
 def disk_health(device, mountpoint=""):
+    """Zustand für Karte und Benachrichtigung : dieselbe Bewertung wie im Inspector (smart_udisks, sonst der letzte
+    smartctl-Bericht), damit beide nie Verschiedenes sagen."""
     test = os.environ.get("DRIVEDECK_SANTE_TEST", "")
     if mountpoint == "/" and test in ("warn", "fail"):
         return test
@@ -722,9 +765,27 @@ def disk_health(device, mountpoint=""):
     if not re.match(r"^[A-Za-z0-9_]+$", nom):
         return ""
     lu = _SANTE.get(nom)
-    if lu and time.time() - lu[0] < 300:   # relu toutes les 5 minutes au plus (udisks2 ne l'actualise pas plus souvent)
+    seq = _diskseq(nom)
+    if lu and lu[2] == seq and time.time() - lu[0] < 300:   # relu toutes les 5 minutes au plus (udisks2 ne l'actualise pas plus souvent)
         return lu[1]
-    _SANTE[nom] = (time.time(), "")
+    werte = smart_udisks(device)
+    etat = _smart_etat(werte) if werte is not None else _sante_simple(nom)
+    if not etat and werte is None:   # USB-Gehäuse : udisks2 weiß nichts, aber vielleicht ein smartctl-Bericht dieser Sitzung
+        with _SMART_SPERRE:
+            bericht = _SMART_BERICHT.get(get_base_disk_device(device))
+        etat = _smart_etat(bericht[2]) if bericht and bericht[3] == seq else ""
+    _SANTE[nom] = (time.time(), etat, seq)
+    return etat
+
+
+def _smart_etat(werte):
+    """« good » und unbekannt -> "" (die Karte zeigt nur Warnungen)."""
+    etat = (werte or {}).get("state") or ""
+    return etat if etat in ("warn", "fail") else ""
+
+
+def _sante_simple(nom):
+    """Einzelne udisks2-Eigenschaften, wenn es keine vollständigen SMART-Kennzahlen gibt."""
     drive = _udisks_laufwerk(nom)
     if not drive:
         return ""
@@ -740,7 +801,6 @@ def disk_health(device, mountpoint=""):
         alertes = _udisks_prop(drive, _UDISKS + ".NVMe.Controller", "SmartCriticalWarning")
         if isinstance(alertes, list) and alertes:
             etat = "warn" if set(alertes) <= {"temperature"} else "fail"
-    _SANTE[nom] = (time.time(), etat)
     return etat
 
 
@@ -1171,6 +1231,7 @@ def net_url(loc):
 PLACES = os.path.expanduser("~/.local/share/user-places.xbel")
 # Bewusst unverändert : so findet das Programm die schon angelegten Dolphin-Favoriten weiter und kann sie sauber entfernen.
 PLACES_TAG = "drivedeck-"
+PLACES_ID = re.compile(r"<ID>\s*" + PLACES_TAG + r"[0-9a-f]{10}\s*</ID>")
 
 
 def _sync_places(locs):
@@ -1185,8 +1246,8 @@ def _sync_places(locs):
         return
     from xml.sax.saxutils import escape
 
-    def enlever(m):
-        return "" if PLACES_TAG in m.group(0) else m.group(0)
+    def enlever(m):   # nur die eigene Kennung zählt : « drivedeck-… » in Adresse oder Titel gehört dem Benutzer
+        return "" if PLACES_ID.search(m.group(0)) else m.group(0)
 
     base = re.sub(r'[ \t]*<bookmark href="[^"]*">(?:(?!</bookmark>).)*</bookmark>[ \t]*\n?',
                   enlever, texte, flags=re.S)
@@ -1784,10 +1845,10 @@ def basis_platte(name):
     return name
 
 
-_TEMP_UDISKS = {}   # Platte -> (Zeitpunkt, °C oder None) : udisks-Rückfall, höchstens einmal pro Minute
+_TEMP_UDISKS = {}   # Platte -> (Zeitpunkt, °C oder None, _diskseq) : udisks-Rückfall, höchstens einmal pro Minute
 
 
-_TEMP_SMART = {}        # Platte -> (Zeitpunkt, °C oder None) : smartctl-Rückfall (USB-Gehäuse ohne hwmon/udisks-Wert)
+_TEMP_SMART = {}        # Platte -> (Zeitpunkt, °C oder None, _diskseq) : smartctl-Rückfall (USB-Gehäuse ohne hwmon/udisks-Wert)
 _TEMP_SMART_SPERRE = threading.Lock()
 _TEMP_SMART_LAEUFT = set()   # Platten, für die gerade ein smartctl-Lauf im Hintergrund unterwegs ist
 _SMART_TEMP_MUSTER = (   # NVMe, NVMe-Sensor 1, SCSI, ATA 194 (Temperature_Celsius), ATA 190 (Airflow/Case)
@@ -1826,7 +1887,9 @@ def _smart_temperatur_lesen(platte):
 def _smart_temperatur(platte):
     """Zwischengespeicherter Wert ; ein veralteter Eintrag wird im Hintergrund erneuert (nie im Temperatur-Thread warten).
     Erfolg : 2 Minuten gültig, Misserfolg : 10 Minuten (USB-Gehäuse ohne SMART-Durchreichen nicht ständig neu fragen)."""
-    lu = _TEMP_SMART.get(platte)
+    lu, seq = _TEMP_SMART.get(platte), _diskseq(platte)
+    if lu is not None and lu[2] != seq:   # anderes Laufwerk unter demselben Namen
+        lu = None
     frisch = lu is not None and time.time() - lu[0] < (120 if lu[1] is not None else 600)
     with _TEMP_SMART_SPERRE:
         starten = not frisch and platte not in _TEMP_SMART_LAEUFT
@@ -1836,9 +1899,9 @@ def _smart_temperatur(platte):
 
         def arbeit():
             try:
-                _TEMP_SMART[platte] = (time.time(), _smart_temperatur_lesen(platte))
+                _TEMP_SMART[platte] = (time.time(), _smart_temperatur_lesen(platte), seq)
             except Exception:
-                _TEMP_SMART[platte] = (time.time(), None)
+                _TEMP_SMART[platte] = (time.time(), None, seq)
             finally:
                 _TEMP_SMART_LAEUFT.discard(platte)
         threading.Thread(target=arbeit, daemon=True).start()
@@ -1854,8 +1917,8 @@ def platten_temperatur(platte):
                 return int(f.read().strip()) / 1000
         except (OSError, ValueError):
             continue
-    lu = _TEMP_UDISKS.get(platte)
-    if lu and time.time() - lu[0] < 60:
+    lu, seq = _TEMP_UDISKS.get(platte), _diskseq(platte)
+    if lu and lu[2] == seq and time.time() - lu[0] < 60:
         return lu[1] if lu[1] is not None else _smart_temperatur(platte)
     wert = None
     drive = _udisks_laufwerk(platte)
@@ -1865,7 +1928,7 @@ def platten_temperatur(platte):
             if isinstance(kelvin, (int, float)) and kelvin > 0:
                 wert = round(kelvin - 273.15, 1)
                 break
-    _TEMP_UDISKS[platte] = (time.time(), wert)
+    _TEMP_UDISKS[platte] = (time.time(), wert, seq)
     if wert is None:   # weder Kernel-Sensor noch udisks (typisch : USB-NVMe/-SATA-Gehäuse) : smartctl, im Hintergrund
         return _smart_temperatur(platte)
     return wert
@@ -4590,12 +4653,14 @@ def _bytes_text(n):
     if n >= 1024 ** 3:
         return taille(n)
     if n >= 1024 ** 2:
-        return ("%.1f MB" % (n / 1024 ** 2)).replace(".", DECIMAL)
-    return "%d KB" % round(n / 1024)
+        return ("%.1f " % (n / 1024 ** 2)).replace(".", DECIMAL) + tr("MB")
+    return "%d %s" % (round(n / 1024), tr("KB"))
 
 
 def _rate_text(bps):
-    return ("%.1f MB/s" % (bps / 1024 ** 2)).replace(".", DECIMAL) if bps >= 1024 ** 2 else "%d KB/s" % round(bps / 1024)
+    if bps >= 1024 ** 2:
+        return ("%.1f " % (bps / 1024 ** 2)).replace(".", DECIMAL) + tr("MB/s")
+    return "%d %s" % (round(bps / 1024), tr("KB/s"))
 
 
 def netz_live(zaehler, vorher, bericht_netz):
@@ -4824,6 +4889,7 @@ class Backend(QObject):
         self.netUpdated.connect(self._setNetworks)
         self.printersUpdated.connect(self._setPrinters)
         self._diskWake = threading.Event()
+        self._smartctlLaeuft: dict[str, dict] = {}   # Platte -> {"bericht": Fenster zeigen} ; geschützt durch _SMART_SPERRE
         self._netWake = threading.Event()
         self._prnWake = threading.Event()
         self._los(threading.Thread(target=lambda: sync_places(load_net_locations()), daemon=True))
@@ -5756,11 +5822,11 @@ class Backend(QObject):
                 continue
             schluessel = d.get("device") or d.get("mountpoint") or ""
             name = d.get("label") or schluessel
-            total, frei = d.get("total") or 0, d.get("free") or 0
+            total, frei = d.get("total") or 0, (d.get("total") or 0) - (d.get("used") or 0)
             if total > 0 and frei * 100 <= total * self._warn and ("platz", schluessel) not in self._gemeldet:
                 self._gemeldet.add(("platz", schluessel))
                 meldungen.append((tr("{label} is almost full").replace("{label}", name),
-                                  tr("{free} free – below the warning threshold of {n} %").replace("{free}", taille(frei))
+                                  tr("{free} free – below the warning threshold of {n} %").replace("{free}", taille(d.get("free") or 0))
                                   .replace("{n}", str(self._warn))))
             zustand = d.get("health") or ""
             if zustand in ("warn", "fail") and ("smart", schluessel) not in self._gemeldet:
@@ -6205,29 +6271,34 @@ class Backend(QObject):
         else:
             self.sharesError.emit(tr("The search failed."))
 
+    @pyqtSlot(str, str, str, str, bool, result="QString")
+    def networkError(self, host, share, user, password, remember):
+        """Was an den Angaben zu einer Freigabe nicht stimmt, "" wenn alles passt. Der Dialog fragt vor dem Schließen :
+        so gehen bei einem Tippfehler keine Eingaben verloren."""
+        host, share, user = host.strip(), share.strip().strip("/"), user.strip()
+        if not re.fullmatch(r"[A-Za-z0-9._:-]+", host):
+            return tr("The server address is empty or contains a forbidden character.")
+        if not user:
+            return tr("The username is required.")
+        if not re.fullmatch(r"[^/\\@:%\s]+", user):
+            return tr("The username contains a forbidden character.")
+        if not share or any(c in share for c in "\\/") or len(share) > 80:
+            return tr("The share name is empty or contains a forbidden character.")
+        if any(l["host"].lower() == host.lower() and l["share"].lower() == share.lower() for l in load_net_locations()):
+            return tr("This location already exists in the list.")
+        if remember and not password:
+            return tr("Type the password to be able to remember it.")
+        return ""
+
     @pyqtSlot(str, str, str, str, str, bool)
     def addNetwork(self, name, host, share, user, password, remember):
         titre = tr("Cannot add")
+        fehler = self.networkError(host, share, user, password, remember)
+        if fehler:
+            self.messageRequested.emit(titre, fehler)
+            return
         name, host, share, user = name.strip(), host.strip(), share.strip().strip("/"), user.strip()
-        if not re.fullmatch(r"[A-Za-z0-9._:-]+", host):
-            self.messageRequested.emit(titre, tr("The server address is empty or contains a forbidden character."))
-            return
-        if not share or any(c in share for c in "\\/") or len(share) > 80:
-            self.messageRequested.emit(titre, tr("The share name is empty or contains a forbidden character."))
-            return
-        if not user:
-            self.messageRequested.emit(titre, tr("The username is required."))
-            return
-        if not re.fullmatch(r"[^/\\@:%\s]+", user):
-            self.messageRequested.emit(titre, tr("The username contains a forbidden character."))
-            return
         locs = load_net_locations()
-        if any(l["host"].lower() == host.lower() and l["share"].lower() == share.lower() for l in locs):
-            self.messageRequested.emit(titre, tr("This location already exists in the list."))
-            return
-        if remember and not password:
-            self.messageRequested.emit(titre, tr("Type the password to be able to remember it."))
-            return
         nouveau = {"name": name, "host": host,
                    "share": share, "user": user}
         if remember:
@@ -6486,38 +6557,61 @@ class Backend(QObject):
                          daemon=True).start()
 
     def _eject(self, device, label):
+        """Sicher entfernen : alle Partitionen der Platte aushängen, verschlüsselte Bereiche schließen, dann abschalten.
+        « Du kannst es abziehen » steht nur da, wenn nachweislich nichts mehr in Gebrauch ist."""
         titre = tr("Cannot eject")
+        base = get_base_disk_device(device)
+
+        def befehl(verb, ziel, limit):
+            return subprocess.run(["udisksctl", verb, "-b", ziel], capture_output=True, text=True, timeout=limit)
+
+        belegt, container = platte_in_gebrauch(base) or ([], [])
+        system = any(p == "/" for _, p in belegt)   # das laufende System liegt auf dieser Platte : nur das gewählte Volume aushängen
+        ziele = [device] + ([] if system else list(dict.fromkeys(g for g, _ in belegt if g != device)))
+        for ziel in ziele:
+            # dasselbe Volume kann mehrfach eingehängt sein (btrfs-Subvolumes) : je Einhängepunkt ein Aufruf
+            for _ in range(max(1, sum(1 for g, _ in belegt if g == ziel))):
+                try:
+                    result = befehl("unmount", ziel, 30)
+                except FileNotFoundError:
+                    self.messageRequested.emit(
+                        titre, tr("The udisksctl command was not found on this system."))
+                    return
+                except (subprocess.SubprocessError, OSError):
+                    self.messageRequested.emit(
+                        titre, tr("Unmounting {label} timed out.").format(label=label))
+                    return
+                if result.returncode != 0:
+                    detail = result.stderr.strip() or tr("unknown error")
+                    self.messageRequested.emit(
+                        titre,
+                        tr("Could not unmount {label}:\n{detail}\n\n"
+                           "Check that no file is still open on this drive.").format(label=label, detail=detail))
+                    self._diskWake.set()
+                    return
+        detail = ""
         try:
-            result = subprocess.run(
-                ["udisksctl", "unmount", "-b", device],
-                capture_output=True, text=True, timeout=15)
-        except FileNotFoundError:
-            self.messageRequested.emit(
-                titre, tr("The udisksctl command was not found on this system."))
-            return
-        except (subprocess.SubprocessError, OSError):
-            self.messageRequested.emit(
-                titre, tr("Unmounting {label} timed out.").format(label=label))
-            return
-        if result.returncode != 0:
-            detail = result.stderr.strip() or tr("unknown error")
-            self.messageRequested.emit(
-                titre,
-                tr("Could not unmount {label}:\n{detail}\n\n"
-                   "Check that no file is still open on this drive.").format(label=label, detail=detail))
-            return
-        try:
-            result = subprocess.run(
-                ["udisksctl", "power-off", "-b", get_base_disk_device(device)],
-                capture_output=True, text=True, timeout=15)
-            if result.returncode != 0:
-                detail = result.stderr.strip() or tr("unknown error")
-                self.messageRequested.emit(
-                    tr("Partial eject"),
-                    tr("{label} was unmounted but could not be powered off:\n{detail}\n\n"
-                       "You can still unplug it.").format(label=label, detail=detail))
-        except (OSError, subprocess.SubprocessError):
-            pass
+            for ziel in [] if system else container:   # LUKS : offene Container schließen, sonst bleibt die Platte in Gebrauch
+                result = befehl("lock", ziel, 30)
+                detail = detail or (result.stderr.strip() if result.returncode != 0 else "")
+            result = befehl("power-off", base, 30)
+            if result.returncode == 0:
+                return
+            detail = result.stderr.strip() or detail or tr("unknown error")
+        except subprocess.TimeoutExpired:
+            detail = tr("The drive did not answer in time.")
+        except (OSError, subprocess.SubprocessError) as e:
+            detail = str(e)
+        finally:
+            self._diskWake.set()
+        rest = platte_in_gebrauch(base)
+        if rest is not None and not rest[0] and not rest[1]:
+            text = tr("{label} was unmounted but could not be powered off:\n{detail}\n\n"
+                      "You can still unplug it.")
+        else:
+            text = tr("{label} was unmounted but could not be powered off:\n{detail}\n\n"
+                      "Do not unplug it yet: the drive may still be in use.")
+        self.messageRequested.emit(tr("Partial eject"), text.format(label=label, detail=detail))
 
     @pyqtSlot(str)
     def showSmart(self, device):
@@ -6536,7 +6630,9 @@ class Backend(QObject):
         if werte is not None:
             werte["stand"] = time.strftime("%H:%M")
         with _SMART_SPERRE:
-            _SMART_BERICHT[base] = (time.monotonic(), text, werte)
+            _SMART_BERICHT[base] = (time.monotonic(), text, werte, _diskseq(os.path.basename(base)))
+        _SANTE.pop(os.path.basename(os.path.realpath(device)), None)   # Karte und Benachrichtigung bewerten gleich neu
+        self._diskWake.set()
         if werte is not None and not _ENDE.is_set():
             try:
                 self._smartGelesen.emit(device, werte)
@@ -6544,7 +6640,22 @@ class Backend(QObject):
                 pass
 
     def _smart(self, device, bericht=True):
+        """Je Platte nur ein Lauf : ein zweiter Klick wartet nicht mit einer eigenen Passwortabfrage daneben, er sorgt
+        höchstens dafür, dass der laufende sein Ergebnis auch als Bericht zeigt."""
         base = get_base_disk_device(device)
+        with _SMART_SPERRE:
+            laeuft = self._smartctlLaeuft.get(base)
+            if laeuft is not None:
+                laeuft["bericht"] = laeuft["bericht"] or bericht
+                return
+            lauf = self._smartctlLaeuft[base] = {"bericht": bericht}
+        try:
+            self._smartLesen(device, base, lauf)
+        finally:
+            with _SMART_SPERRE:
+                self._smartctlLaeuft.pop(base, None)
+
+    def _smartLesen(self, device, base, lauf):
         titre = tr("SMART unavailable")
         with _SMART_SPERRE:
             frisch = _SMART_BERICHT.get(base)
@@ -6554,7 +6665,7 @@ class Backend(QObject):
                     self._smartGelesen.emit(device, frisch[2])
                 except RuntimeError:
                     pass
-            if bericht:
+            if lauf["bericht"]:
                 self.smartReady.emit("SMART - " + base, frisch[1])
             return
         varianten = smart_varianten(laufwerk_ist_usb(base), base)
@@ -6567,7 +6678,7 @@ class Backend(QObject):
         def melden(text, gut):
             if gut:
                 self._smartWerteMelden(device, base, text)
-            if bericht:
+            if lauf["bericht"]:
                 self.smartReady.emit("SMART - " + base, text)
 
         # Ohne Root : alle Varianten nacheinander (kostet nichts). Erst wenn der Zugriff verweigert wird, folgt EIN pkexec.
@@ -6582,7 +6693,7 @@ class Backend(QObject):
                 return
             except (subprocess.SubprocessError, OSError):
                 if erstes is None:
-                    if bericht:
+                    if lauf["bericht"]:
                         self.messageRequested.emit(titre, tr("Reading SMART timed out."))
                     return
                 continue
@@ -6607,7 +6718,7 @@ class Backend(QObject):
                        "(graphical elevation) was not found on this system."))
                 return
             except (subprocess.SubprocessError, OSError):
-                if bericht:
+                if lauf["bericht"]:
                     self.messageRequested.emit(titre, tr("Reading SMART timed out."))
                 return
             if r.returncode in (126, 127) and not (r.stdout or "").strip():   # Passwortabfrage abgebrochen
@@ -6621,7 +6732,7 @@ class Backend(QObject):
 
         r = brauchbar or erstes
         if r is None:   # keine Variante hat überhaupt ein Ergebnis geliefert
-            if bericht:
+            if lauf["bericht"]:
                 self.smartReady.emit("SMART - " + base, tr("No information available."))
             return
         output = (r.stdout.strip() or r.stderr.strip() or tr("No information available."))
@@ -6634,27 +6745,27 @@ class Backend(QObject):
         threading.Thread(target=self._rename, args=(device, fstype, label),
                          daemon=True).start()
 
+    @pyqtSlot(str, str, result="QString")
+    def volumeNameError(self, fstype, label):
+        """Warum ein Datenträger nicht so heißen kann, "" wenn der Name passt (der Dialog prüft vor dem Schließen)."""
+        label, fs = label.strip(), fstype.lower()
+        if fs not in NOM_LIMITES:
+            return tr("Renaming is not supported for this format ({fstype}).").format(fstype=fstype)
+        if not label or "/" in label or any(ord(c) < 32 for c in label):
+            return tr("The name is empty or contains a forbidden character.")
+        if len(label.encode("utf-8")) > NOM_LIMITES[fs]:
+            return tr("The name is too long for this format (maximum {max} characters).").format(max=NOM_LIMITES[fs])
+        return ""
+
     def _rename(self, device, fstype, label):
         titre = tr("Cannot rename")
+        fehler = self.volumeNameError(fstype, label)
+        if fehler:
+            self.messageRequested.emit(titre, fehler)
+            return
         label = label.strip()
         fs = fstype.lower()
-        limites = {"ntfs": 128, "vfat": 11, "exfat": 15,
-                   "ext2": 16, "ext3": 16, "ext4": 16,
-                   "btrfs": 255, "xfs": 12}
         a_chaud = {"ext2", "ext3", "ext4", "btrfs", "xfs"}
-
-        if fs not in limites:
-            self.messageRequested.emit(
-                titre, tr("Renaming is not supported for this format ({fstype}).").format(fstype=fstype))
-            return
-        if not label or "/" in label or any(ord(c) < 32 for c in label):
-            self.messageRequested.emit(
-                titre, tr("The name is empty or contains a forbidden character."))
-            return
-        if len(label.encode("utf-8")) > limites[fs]:
-            self.messageRequested.emit(
-                titre, tr("The name is too long for this format (maximum {max} characters).").format(max=limites[fs]))
-            return
 
         if fs not in a_chaud:
             try:
@@ -6710,6 +6821,8 @@ class Backend(QObject):
 
     @pyqtSlot(str)
     def openFolder(self, path):
+        if not path:   # nicht eingebundenes Laufwerk : es gibt nichts zu öffnen
+            return
         if path.startswith("optical:"):
             threading.Thread(target=self._openOptical, args=(path[8:],), daemon=True).start()
             return
@@ -6868,7 +6981,7 @@ QQC2.ApplicationWindow {
             enabled: sp.gleitet && sp.versatz > 0
             function onBild(dt) { sp.versatz = Math.max(0, sp.versatz - sp.tempo * dt) }
         }
-        NumberAnimation { id: hub; target: sp; property: "hoehe"; to: 1; duration: 500; easing.type: Easing.OutCubic }
+        NumberAnimation { id: hub; target: sp; property: "hoehe"; to: 1; duration: win.dauer(500); easing.type: Easing.OutCubic }
         function anteil(v) {
             const a = Math.min(1, Math.max(0, v) / Math.max(1e-9, maxV))
             return wurzel ? Math.sqrt(a) : a
@@ -6973,7 +7086,7 @@ QQC2.ApplicationWindow {
                 gezeigt = ziel
             }
             Component.onCompleted: gezeigt = ziel
-            Behavior on gezeigt { enabled: capFill.gleiten; NumberAnimation { id: capLauf; duration: 600; easing.type: Easing.OutCubic } }
+            Behavior on gezeigt { enabled: capFill.gleiten; NumberAnimation { id: capLauf; duration: win.dauer(600); easing.type: Easing.OutCubic } }
             width: cap.width * gezeigt
             height: cap.height
             visible: width > 0
@@ -7006,7 +7119,7 @@ QQC2.ApplicationWindow {
             blur: 1.0
             blurMax: cap.height > 5 ? 24 : 14
             opacity: capLauf.running ? 0 : (win.darkTheme ? 0.75 : 0.35)
-            Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: win.dauer(260); easing.type: Easing.OutCubic } }
         }
     }
     // Balken, darunter « … frei von … » links und der Prozentwert rechts (dieselbe Stufe wie der Balken)
@@ -7306,6 +7419,7 @@ QQC2.ApplicationWindow {
         Accessible.role: Accessible.StaticText
         Accessible.name: kvr.k + ": " + kvr.v
         QQC2.Label {   // lange Bezeichnungen (andere Sprachen) brechen um, statt gekürzt zu werden
+            textFormat: Text.PlainText
             text: kvr.k
             font: win.inspLabelFont
             color: win.textSecondary
@@ -7320,6 +7434,7 @@ QQC2.ApplicationWindow {
         }
         QQC2.Label {
             id: kvrVal
+            textFormat: Text.PlainText
             text: kvr.v
             font: win.inspFont
             color: kvr.tone
@@ -7333,7 +7448,7 @@ QQC2.ApplicationWindow {
             HoverHandler { id: kvrHover }
             QQC2.ToolTip.visible: kvrHover.hovered && kvrVal.truncated
             QQC2.ToolTip.delay: 400
-            QQC2.ToolTip.text: kvr.v
+            QQC2.ToolTip.text: win.tipPlain(kvr.v)
         }
     }
     // kompakte Status-Plakette : Kapsel in entsättigter Systemfarbe, ohne Kontur ; im Hellen dunklere Schrift (≥ 4,5 : 1)
@@ -7474,7 +7589,7 @@ QQC2.ApplicationWindow {
         QQC2.ToolTip.text: win.trad("Customize the application name (e.g. This PC, CyberDeck)")
     }
     // Ampel-Knopf im Titelbalken (Minimieren gelb, Maximieren grün, Schließen rot) : beim Überfahren erscheint das Symbol
-    // Tastaturfokus wie macOS : 3-px-Ring außen in der Akzentfarbe (α 0,5), konzentrisch zum Element (Radius innen + 3)
+    // Tastaturfokus wie macOS : 3-px-Ring außen in der Akzentfarbe (mindestens 3 : 1 zum Grund), konzentrisch zum Element (Radius innen + 3)
     component FocusRing: Rectangle {
         property bool shown: false
         property real innerRadius: win.rControl
@@ -7483,7 +7598,7 @@ QQC2.ApplicationWindow {
         radius: innerRadius + 3
         color: "transparent"
         border.width: 3
-        border.color: Qt.alpha(Kirigami.Theme.highlightColor, 0.5)
+        border.color: win.fokusFarbe
         opacity: shown ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
@@ -7564,7 +7679,7 @@ QQC2.ApplicationWindow {
     component LazyMenu: Loader {
         active: false
         visible: false
-        function openMenu(props) {
+        function openMenu(props, an) {   // an : Element, an dem das Menü per Tastatur aufgeht (sonst am Mauszeiger)
             active = true
             if (!item)
                 return
@@ -7573,7 +7688,12 @@ QQC2.ApplicationWindow {
                     item[k] = props[k]
             // eigene Anweisung mit Variable : eine Zeile, die mit « ( » beginnt, hängt JavaScript an die vorige an (ASI)
             const menu = item as QQC2.Menu
-            menu.popup()
+            if (an) {
+                menu.popup(an, Math.round(Math.min(an.width / 2, 120)), Math.round(an.height / 2))
+                menu.currentIndex = 0
+            } else {
+                menu.popup()
+            }
         }
     }
     // Griff am Fensterrand : startet das Ändern der Größe über den Compositor (geht unter Wayland und X11)
@@ -7624,7 +7744,7 @@ QQC2.ApplicationWindow {
             height: parent.height
             color: ps.akzent
             opacity: ps.pressed ? 0.9 : (ps.containsMouse ? 0.55 : 0)
-            Behavior on opacity { NumberAnimation { duration: ps.dauer; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: win.dauer(ps.dauer); easing.type: Easing.OutCubic } }
         }
     }
 
@@ -7897,7 +8017,7 @@ QQC2.ApplicationWindow {
     readonly property color kartenUnten: darkTheme ? Qt.rgba(1, 1, 1, 0.032) : Qt.rgba(1, 1, 1, 0.74)
     readonly property color kartenRand: darkTheme ? Qt.rgba(1, 1, 1, 0.050) : Qt.rgba(0.10, 0.14, 0.22, 0.10)
     // Durchgehend bewegte Anzeigen nur im aktiven Fenster : im Hintergrund springen die Kurven je Messwert und sparen Strom
-    readonly property bool fliessend: win.active && win.fensterAktiv && effekte
+    readonly property bool fliessend: win.active && win.fensterAktiv && effekte && bewegung
     // Gemeinsamer Takt der Kurven, 30-mal je Sekunde mit der gemessenen Zeit : sie wandern nur wenige Pixel je Sekunde, jeder
     // Schritt bleibt unter einem Pixel. Mit jedem Bild eines 164-Hz-Monitors kostete dasselbe die fünffache GPU-Last
     signal bild(real dt)
@@ -7916,8 +8036,23 @@ QQC2.ApplicationWindow {
     }
     readonly property bool effekte: GraphicsInfo.api !== GraphicsInfo.Software   // Shader-Effekte brauchen ein Grafik-Backend
     // Textstufen als Farbe statt opacity : gemessen ≥ 4,5 : 1 auf Breeze Hell/Dunkel und dunklen Schemata (WCAG AA, auch 11 px)
-    readonly property color textSecondary: Qt.alpha(Kirigami.Theme.textColor, 0.78)   // Werte, Untertitel, Größen
-    readonly property color textTertiary: Qt.alpha(Kirigami.Theme.textColor, 0.70)    // Abschnittsköpfe, Hinweise (≥ 4,5 : 1 auf Breeze Hell und Dunkel)
+    readonly property color textSecondary: textStufe(0.78)   // Werte, Untertitel, Größen
+    readonly property color textTertiary: textStufe(0.70)    // Abschnittsköpfe, Hinweise (≥ 4,5 : 1 auf Breeze Hell und Dunkel)
+    // Ungünstigster Grund für Text : eine Karte bzw. Zeile mit Auswahlfläche
+    readonly property color grundKarte: Qt.tint(groundColor, kartenOben)
+    readonly property color grundWahl: Qt.tint(grundKarte, selFill(true))
+    // so zurückhaltend wie gewünscht, aber auch auf der Auswahl lesbar : mitteldunkle Schemata (Nord) bekommen mehr Deckkraft
+    function textStufe(deckkraft) {
+        const t = Kirigami.Theme.textColor, g = grundWahl, lg = leuchte(g.r, g.g, g.b)
+        for (let a = deckkraft; a < 1; a += 0.04)
+            if (kontrast(leuchte(a * t.r + (1 - a) * g.r, a * t.g + (1 - a) * g.g, a * t.b + (1 - a) * g.b), lg) >= 4.5)
+                return Qt.alpha(t, a)
+        return lesbar(t, t, g, 4.5)
+    }
+    readonly property color fokusFarbe: {   // der Ring liegt auf dem Grund und auf Karten : beide zählen
+        const c = lesbar(Kirigami.Theme.highlightColor, Kirigami.Theme.highlightColor, grundKarte, 3)
+        return lesbar(c, c, groundColor, 3)
+    }
     // Hover neutral, Auswahl im Akzent (aktive Zone 0,18, sonst 0,10) : eine Sprache für Seitenleiste, Karten und Ribbon
     readonly property color hoverFill: Qt.alpha(Kirigami.Theme.textColor, 0.07)
     readonly property color pressFill: Qt.alpha(Kirigami.Theme.textColor, 0.11)
@@ -7928,7 +8063,10 @@ QQC2.ApplicationWindow {
     readonly property int rCard: 8
     readonly property int rKarte: z(16)   // Karten des Hauptfensters
     readonly property int rPanel: 12
-    readonly property int animMs: 150   // alle Zustandswechsel : 150 ms OutCubic
+    // Animationsgeschwindigkeit « Sofort » in den Systemeinstellungen : Kirigami meldet dann 0 (bzw. 1) ms ; hier steht dann alles still
+    readonly property bool bewegung: Kirigami.Units.longDuration > 1
+    function dauer(ms) { return bewegung ? ms : 0 }
+    readonly property int animMs: dauer(150)   // alle Zustandswechsel : 150 ms OutCubic
     // Warn-Puls (Auslastungs-Chip im Ribbon ab 90 %) : ein Takt mit 30 Schritten je Sekunde.
     // Eine Endlos-Animation zeichnet dagegen das ganze Fenster mit der Bildschirmfrequenz neu (bei 164 Hz 164-mal je Sekunde).
     property int pulsNutzer: 0   // Zahl der pulsierenden Elemente : ohne sie steht der Takt
@@ -7936,7 +8074,7 @@ QQC2.ApplicationWindow {
     Timer {
         interval: 33
         repeat: true
-        running: win.fensterAktiv && win.pulsNutzer > 0
+        running: win.fensterAktiv && win.pulsNutzer > 0 && win.bewegung
         onTriggered: {
             const t = (Date.now() % 1800) / 900, x = t < 1 ? t : 2 - t
             win.puls = x < 0.5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x)
@@ -7944,7 +8082,7 @@ QQC2.ApplicationWindow {
     }
     component PulsTakt: QtObject {
         property bool an: false
-        readonly property real wert: an ? win.puls : 0
+        readonly property real wert: an && win.bewegung ? win.puls : 0
         property bool gezaehlt: false
         function zaehlen(neu) {
             if (neu !== gezaehlt) {
@@ -8003,7 +8141,10 @@ QQC2.ApplicationWindow {
     readonly property color sysBlue: darkTheme ? "#0a84ff" : "#007aff"
     // Text auf getönter Plakette : im Hellen eine Stufe dunkler, sonst reicht der Kontrast auf der Tönung nicht
     // Im Dunkeln eine Spur heller : Rot kommt sonst auf der Kartenfläche nur auf 4,49 : 1
-    function badgeText(ton) { return darkTheme ? Qt.tint(ton, Qt.rgba(1, 1, 1, 0.15)) : Qt.darker(ton, 1.25) }
+    function badgeText(ton) {
+        const c = darkTheme ? Qt.tint(ton, Qt.rgba(1, 1, 1, 0.15)) : Qt.darker(ton, 1.25)
+        return lesbar(c, c, Qt.tint(grundKarte, badgeFill(ton)), 4.5)
+    }
     function fuellStufe(anteil, optisch) {   // 0 normal, 1 ab der Warnschwelle, 2 ab der Hälfte zwischen Schwelle und voll
         if (optisch || anteil < alertFrac)
             return 0
@@ -8077,16 +8218,16 @@ QQC2.ApplicationWindow {
     readonly property real inspKopfH: inspKnopfH + zs(66)
     function sizeShort(b) {   // Dezimalzeichen wie überall (trDecimal, Sprache der Oberfläche), nicht Qt.locale() : sonst « 2,9 MB » neben « 173.1 GB »
         if (b < 1048576)
-            return Math.max(1, Math.round(b / 1024)) + " KB"
+            return Math.max(1, Math.round(b / 1024)) + " " + trad("KB")
         if (b < 1073741824)
-            return (b / 1048576).toFixed(1).replace(".", trDecimal) + " MB"
-        return (b / 1073741824).toFixed(1).replace(".", trDecimal) + " GB"
+            return (b / 1048576).toFixed(1).replace(".", trDecimal) + " " + trad("MB")
+        return (b / 1073741824).toFixed(1).replace(".", trDecimal) + " " + trad("GB")
     }
     function uptimeText(sec) {
         if (!sec)
             return "–"
         var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60)
-        return (d > 0 ? d + " d " : "") + h + " h " + m + " min"
+        return (d > 0 ? trad("{d} d {h} h {m} min").replace("{d}", d) : trad("{h} h {m} min")).replace("{h}", h).replace("{m}", m)
     }
     // Schaltfläche aller Ribbon-Gruppen : Symbol, Beschriftung (bis zu zwei Zeilen), optionaler Untertext, Hover-Fläche in der Akzentfarbe
     component QuickBtn: Item {
@@ -8180,6 +8321,7 @@ QQC2.ApplicationWindow {
             y: qb.labelY
             width: parent.width - 2 * 2
             height: qb.sub !== "" ? qbFm.height + 2 : win.ribbonBtnH - qb.labelY - 2
+            textFormat: Text.PlainText
             text: qb.title
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
@@ -8197,6 +8339,7 @@ QQC2.ApplicationWindow {
             width: parent.width - 2 * 2
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: qb.sub
             font: win.barFont
             color: win.textSecondary
@@ -8294,7 +8437,7 @@ QQC2.ApplicationWindow {
         property bool offen: true
         property Item inhalt: null
         property real auf: offen ? 1 : 0
-        Behavior on auf { enabled: win.fensterAktiv && win.effekte; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+        Behavior on auf { enabled: win.fensterAktiv && win.effekte; NumberAnimation { duration: win.dauer(240); easing.type: Easing.OutCubic } }
         Layout.fillWidth: true
         Layout.leftMargin: win.rand
         Layout.rightMargin: win.rand
@@ -8354,6 +8497,13 @@ QQC2.ApplicationWindow {
             }
         }
     }
+    component MehrEintrag: QQC2.MenuItem {   // Befehl, der in der kompakten Leiste keinen Platz mehr hat
+        property int platz: 0
+        readonly property bool da: compactRow.da[platz] && platz >= compactRow.grenze
+        visible: da
+        enabled: da
+        height: da ? implicitHeight : 0
+    }
     component CompactSep: Rectangle {
         implicitWidth: win.sectionLineW
         implicitHeight: Math.round(24 * win.fontGrow)
@@ -8405,8 +8555,12 @@ QQC2.ApplicationWindow {
     readonly property color warnColor: sysOrange
     readonly property color healthFailColor: sysRed
     readonly property color healthWarnColor: sysOrange
-    readonly property color rateReadColor: darkTheme ? "#64d2ff" : "#0071a4"    // lesen : Systemcyan
-    readonly property color rateWriteColor: darkTheme ? "#ff6482" : "#d30f45"   // schreiben : Systempink
+    readonly property color rateReadColor: textTon(darkTheme ? "#64d2ff" : "#0071a4")    // lesen : Systemcyan
+    readonly property color rateWriteColor: textTon(darkTheme ? "#ff6482" : "#d30f45")   // schreiben : Systempink
+    function textTon(c) {   // feste Farbe, auf fremden Schemata bis 4,5 : 1 zur Karte aufgehellt bzw. abgedunkelt
+        const f = Qt.color(c)
+        return lesbar(f, f, grundKarte, 4.5)
+    }
     // Grundfarbe der Ansicht (eigener Farbsatz, aus demselben Grund sichtbar mit Größe 0 wie themeProbe)
     Item {
         id: viewProbe
@@ -8537,11 +8691,11 @@ QQC2.ApplicationWindow {
     // Seitenspalten schieben sich weich herein und hinaus ; die Mitte und das Titelband folgen
     property real sideAuf: quickShown ? 1 : 0
     property real inspAuf: inspectorShown ? 1 : 0
-    readonly property bool spaltenWeich: fensterAktiv && effekte && gestartet
+    readonly property bool spaltenWeich: fensterAktiv && effekte && gestartet && bewegung
     property bool gestartet: false
     Timer { interval: 700; running: true; onTriggered: win.gestartet = true }   // beim Start stehen die Spalten sofort
-    Behavior on sideAuf { enabled: win.spaltenWeich; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-    Behavior on inspAuf { enabled: win.spaltenWeich; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+    Behavior on sideAuf { enabled: win.spaltenWeich; NumberAnimation { duration: win.dauer(260); easing.type: Easing.OutCubic } }
+    Behavior on inspAuf { enabled: win.spaltenWeich; NumberAnimation { duration: win.dauer(260); easing.type: Easing.OutCubic } }
     readonly property real leftColW: Math.round(sideWidth * sideAuf)
     readonly property real rightColW: Math.round(inspectorW * inspAuf)
     property string sideSelKey: ""   // zuletzt angeklickte Zeile der Seitenleiste (bleibt, bis eine andere angeklickt wird)
@@ -8770,9 +8924,18 @@ QQC2.ApplicationWindow {
         return dev ? ((backend && backend.driveInfo) ? backend.driveInfo : ({}))[dev] : undefined
     }
     function artText(kind) {   // Bauart-Kürzel aus dem Backend -> Text für das Abzeichen hinter dem Typ
-        const t = { "nvme": "NVMe SSD", "ssd": "SATA SSD", "hdd": "HDD", "usb-ssd": "External SSD", "usb-hdd": "External HDD",
-                    "usb-stick": "USB stick", "sd": "SD card", "emmc": "eMMC" }
-        return t[kind] !== undefined ? trad(t[kind]) : ""
+        // jede Bauart als eigenes trad("…") : nur so findet table_traductions() den Text
+        switch (kind) {
+        case "nvme": return trad("NVMe SSD")
+        case "ssd": return trad("SATA SSD")
+        case "hdd": return trad("HDD")
+        case "usb-ssd": return trad("External SSD")
+        case "usb-hdd": return trad("External HDD")
+        case "usb-stick": return trad("USB stick")
+        case "sd": return trad("SD card")
+        case "emmc": return trad("eMMC")
+        }
+        return ""
     }
     function seriennummerMaske(s) {   // Anfang und Ende genügen zum Erkennen, der Rest bleibt verdeckt
         const n = s.length
@@ -9010,18 +9173,18 @@ QQC2.ApplicationWindow {
     // rateShort : Durchsatz für die Laufwerkskarten : unter 1 MB/s ganze KB/s (auch « 0 KB/s »), darüber MB/s bzw. GB/s mit einer Nachkommastelle
     function rateShort(n) {
         if (!(n > 0))
-            return "0 KB/s"
+            return "0 " + trad("KB/s")
         var kb = n / 1024
         if (kb < 1023.5)
-            return Math.round(kb).toString() + " KB/s"
+            return Math.round(kb).toString() + " " + trad("KB/s")
         var mb = kb / 1024
         if (mb < 1023.95)
-            return mb.toFixed(1).replace(".", trDecimal) + " MB/s"
-        return (mb / 1024).toFixed(1).replace(".", trDecimal) + " GB/s"
+            return mb.toFixed(1).replace(".", trDecimal) + " " + trad("MB/s")
+        return (mb / 1024).toFixed(1).replace(".", trDecimal) + " " + trad("GB/s")
     }
     // rateText : Durchsatz lesbar (B/s … GB/s)
     function rateText(n) {
-        var u = ["B/s", "KB/s", "MB/s", "GB/s"], i = 0
+        var u = [trad("B/s"), trad("KB/s"), trad("MB/s"), trad("GB/s")], i = 0
         while (n >= 1024 && i < 3) { n /= 1024; i++ }
         return (i === 0 ? Math.round(n) : n.toFixed(1)).toString().replace(".", trDecimal) + " " + u[i]
     }
@@ -9153,6 +9316,11 @@ QQC2.ApplicationWindow {
             s[i].knopf.forceActiveFocus(Qt.TabFocusReason)
             return
         }
+        if (i < 0) {   // rückwärts : erst durch den Inspector der gewählten Karte
+            navZone = "main"
+            if (enterInspector(false))
+                return
+        }
         keyHandler.forceActiveFocus()
         if (i < 0)
             enterMain()
@@ -9268,8 +9436,15 @@ QQC2.ApplicationWindow {
     function enterMain() {
         navZone = "main"
         var secs = navSections()
+        if (selectedKey !== "" && navFind(secs, selectedKey) !== null)
+            return   // die Auswahl steht noch (zurück aus Inspector oder Köpfen)
         if (secs.length > 0)
             selectedKey = (lastMainKey !== "" && navFind(secs, lastMainKey) !== null) ? lastMainKey : secs[0].items[0].key
+    }
+    function netzWeg(d) {   // Freigabe antwortet nicht : derselbe Hinweis für Maus und Tastatur
+        msgDialog.title = trad("Location unavailable")
+        msgLabel.text = trad("“{name}” is not responding. Check that it is turned on and connected to the network.").replace("{name}", d.label)
+        msgDialog.open()
     }
     function activateMain() {
         var it = navEntry(selectedKey)
@@ -9277,6 +9452,8 @@ QQC2.ApplicationWindow {
             return
         if (it.kind === "folder") {
             backend.openFolder(it.e.path)
+        } else if (it.kind === "net" && it.e.available === false) {
+            netzWeg(it.e)
         } else if (it.kind === "disk" || it.kind === "net") {
             barRoot.runCmd("open")
         } else if (it.e.scanner === true) {   // wie der Doppelklick auf die Karte
@@ -9421,18 +9598,109 @@ QQC2.ApplicationWindow {
             return it.e.path
         return (it.kind === "disk" || it.kind === "net") && it.e.mountpoint.charAt(0) === "/" ? it.e.mountpoint : ""
     }
+    signal menueFuer(string key)   // die gewählte Karte öffnet ihr Kontextmenü
+    function kontextMenue() {
+        if (navZone !== "sidebar" || !sidebarUsable) {
+            if (navEntry(selectedKey) !== null)
+                menueFuer(selectedKey)
+            return
+        }
+        const r = sideCurrent()
+        if (r === null)
+            return
+        const an = sideList.itemAtIndex(sidebarRows.findIndex(function(x) { return x.selKey === r.selKey })) || sideList
+        if (r.type === "head") {
+            if (r.key === "pc")
+                nameMenuL.openMenu(null, an)
+        } else if (r.path) {
+            rowMenuL.openMenu({ "t": r }, an)
+        }
+    }
+    // Tab-Kette des Inspectors : Aktionen, « SMART lesen… », « Details » ; nur mit einem gewählten Element
+    property string inspFokusName: ""
+    function inspStops() {
+        if (!inspectorShown || inspectorItem === null)
+            return []
+        const out = [], stapel = [detCol]
+        while (stapel.length > 0) {   // Tiefensuche in Anzeigereihenfolge
+            const it = stapel.shift()
+            if (!it.visible)
+                continue
+            if (it.inspStop === true) {
+                if (it.enabled)
+                    out.push(it)
+                continue
+            }
+            for (let i = it.children.length - 1; i >= 0; i--)
+                stapel.unshift(it.children[i])
+        }
+        return out
+    }
+    function inspFokus(b) {
+        navZone = "inspector"
+        inspFokusName = b.objectName
+        b.forceActiveFocus(Qt.TabFocusReason)
+        const fl = inspScroll.contentItem as Flickable   // verdeckten Knopf ins Bild rollen
+        if (!fl)
+            return
+        const y = b.mapToItem(fl.contentItem, 0, 0).y
+        if (y < fl.contentY)
+            fl.contentY = Math.max(0, y - 12)
+        else if (y + b.height + 12 > fl.contentY + fl.height)
+            fl.contentY = Math.max(0, y + b.height + 12 - fl.height)
+    }
+    function enterInspector(vorwaerts) {   // false : es gibt dort nichts zu bedienen
+        const s = inspStops()
+        if (s.length === 0)
+            return false
+        inspFokus(vorwaerts ? s[0] : s[s.length - 1])
+        return true
+    }
+    function inspMove(von, richtung) {
+        const s = inspStops(), i = s.indexOf(von) + richtung
+        if (i >= 0 && i < s.length) {
+            inspFokus(s[i])
+        } else if (i < 0) {
+            inspVerlassen()
+        } else {
+            keyHandler.forceActiveFocus()
+            enterSections(true)
+        }
+    }
+    function inspVerlassen() {   // zurück zur gewählten Karte
+        keyHandler.forceActiveFocus()
+        enterMain()
+    }
+    // Die Knöpfe entstehen bei jeder Änderung des Laufwerks neu (ausgehängt, eingehängt) : der Fokus bleibt in der Kette
+    function inspFokusPruefen() {
+        if (navZone !== "inspector" || dialogOffen)
+            return
+        const s = inspStops()
+        for (const b of s)
+            if (b.activeFocus)
+                return
+        for (const b of s)
+            if (b.objectName === inspFokusName) {
+                inspFokus(b)
+                return
+            }
+        if (s.length > 0)
+            inspFokus(s[0])
+        else
+            inspVerlassen()
+    }
     function handleKey(ev) {
         var seite = navZone === "sidebar" && sidebarUsable
         var strg = (ev.modifiers & Qt.ControlModifier) !== 0
         if (ev.key === Qt.Key_F5) {
             backend.refreshAll()
         } else if (ev.key === Qt.Key_Tab) {
-            // Tab-Reihenfolge : Hauptbereich -> Sektionsköpfe -> Seitenleiste -> Ribbon (mit Einstellungen und Inspector-Knopf)
+            // Tab-Reihenfolge : Hauptbereich -> Inspector (mit gewähltem Element) -> Sektionsköpfe -> Seitenleiste -> Ribbon (mit Einstellungen und Inspector-Knopf)
             // -> Fensterknöpfe -> Hauptbereich
             if (seite)
                 enterRibbon(true)
-            else
-                enterSections(true)   // Hauptbereich -> Sektionsköpfe -> Seitenleiste
+            else if (!enterInspector(true))
+                enterSections(true)   // Hauptbereich -> (Inspector) -> Sektionsköpfe -> Seitenleiste
         } else if (ev.key === Qt.Key_Backtab) {
             if (seite)
                 enterSections(false)
@@ -9475,6 +9743,8 @@ QQC2.ApplicationWindow {
                     selectedKey = sec.items[ende ? sec.items.length - 1 : 0].key
                 }
             }
+        } else if (ev.key === Qt.Key_Menu || (ev.key === Qt.Key_F10 && (ev.modifiers & Qt.ShiftModifier) !== 0)) {
+            kontextMenue()
         } else if (ev.key === Qt.Key_C && strg) {
             let pfad = copyTargetPath()
             if (pfad !== "")
@@ -9485,6 +9755,10 @@ QQC2.ApplicationWindow {
         }
         ev.accepted = true
     }
+    // irgendein Dialog steht über dem Fenster : die Kürzel öffnen dann keinen zweiten darüber
+    readonly property bool dialogOffen: renameDialog.visible || smartDialog.visible || msgDialog.visible || trimDialog.visible || adminUnmountDialog.visible
+                                        || propsDialogLoader.offen || addNetDialogLoader.offen || printerDialogLoader.offen
+                                        || aboutDialogLoader.offen || settingsDialogLoader.offen
     // Globale Kürzel : Strg+Q beendet (über close, damit onClosing Größe und Zustand speichert), F2 benennt das Programm um
     Shortcut {
         sequence: "Ctrl+Q"
@@ -9500,13 +9774,13 @@ QQC2.ApplicationWindow {
     Shortcut {   // Einstellungen (wie in KDE- und macOS-Programmen)
         sequence: "Ctrl+,"
         context: Qt.ApplicationShortcut
-        enabled: !settingsDialogLoader.offen
+        enabled: !win.dialogOffen
         onActivated: win.openSettings("")
     }
     Shortcut {
         sequence: "F2"
         context: Qt.ApplicationShortcut
-        enabled: !renameDialog.visible
+        enabled: !win.dialogOffen
         onActivated: renameDialog.open()
     }
     Item {
@@ -9575,7 +9849,7 @@ QQC2.ApplicationWindow {
             }
             modal: true
             anchors.centerIn: QQC2.Overlay.overlay
-            title: win.trad("Properties of {name}").replace("{name}", win.propsDisk.label || "")
+            title: win.trad("Properties of {name}").replace("{name}", win.tipPlain(win.propsDisk.label || ""))
             width: Math.min(Math.round(460 * win.fontGrow), win.width - 2 * Kirigami.Units.gridUnit)   // wächst mit der Schrift wie die Einstellungen
             // höher als das Fenster wird der Dialog nie : der Inhalt scrollt (kleinstes Fenster 800 × 520)
             height: Math.min(implicitHeight, win.height - 2 * Kirigami.Units.gridUnit)
@@ -9643,6 +9917,7 @@ QQC2.ApplicationWindow {
                         }
                         QQC2.Label { text: win.trad("File system:"); opacity: 0.75 }
                         QQC2.Label {
+                            textFormat: Text.PlainText
                             text: win.propsDisk.fstype || ""
                             Layout.fillWidth: true
                             elide: Text.ElideRight
@@ -9652,6 +9927,7 @@ QQC2.ApplicationWindow {
                         }
                         QQC2.Label { text: win.trad("Mount point:"); opacity: 0.75 }
                         QQC2.Label {
+                            textFormat: Text.PlainText
                             text: win.propsDisk.mountpoint || ""
                             Layout.fillWidth: true
                             elide: Text.ElideMiddle
@@ -9661,6 +9937,7 @@ QQC2.ApplicationWindow {
                         }
                         QQC2.Label { text: win.trad("Device:"); opacity: 0.75 }
                         QQC2.Label {
+                            textFormat: Text.PlainText
                             text: win.propsDisk.device || ""
                             Layout.fillWidth: true
                             elide: Text.ElideMiddle
@@ -9698,6 +9975,7 @@ QQC2.ApplicationWindow {
                             ElideLabel {
                                 objectName: "propsModel"
                                 visible: propsDialog.driveDa && propsDialog.drive.model !== ""
+                                textFormat: Text.PlainText
                                 text: propsDialog.driveDa ? propsDialog.drive.model : ""
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
@@ -9706,6 +9984,7 @@ QQC2.ApplicationWindow {
                             ElideLabel {
                                 objectName: "propsFirmware"
                                 visible: propsDialog.driveDa && propsDialog.drive.firmware !== ""
+                                textFormat: Text.PlainText
                                 text: propsDialog.driveDa ? propsDialog.drive.firmware : ""
                                 font.family: win.monoFont
                                 Layout.fillWidth: true
@@ -9788,7 +10067,7 @@ QQC2.ApplicationWindow {
                             property real shownFrac: 0
                             onFracChanged: shownFrac = frac
                             Component.onCompleted: shownFrac = frac
-                            Behavior on shownFrac { NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
+                            Behavior on shownFrac { NumberAnimation { duration: win.dauer(700); easing.type: Easing.OutCubic } }
                             Behavior on usedColor { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
 
                             Shape {
@@ -9921,6 +10200,16 @@ QQC2.ApplicationWindow {
                         onClicked: backend.showSmart(win.propsDisk.device)
                     }
 
+                    QQC2.Label {   // warum der neue Name nicht geht : vor dem Schließen, damit er nicht verloren ist
+                        objectName: "renameMeldung"
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                        color: win.badgeText(win.sysRed)
+                        text: renameField.fehler
+                        visible: text !== "" && renameField.visible && renameField.text.trim() !== "" && renameField.text !== renameField.initial
+                    }
+
                     RowLayout {
                         visible: win.propsDisk.isUsb === true && win.propsDisk.mountpoint !== "/"
                                  && !win.propsDisk.isNetwork
@@ -9932,10 +10221,11 @@ QQC2.ApplicationWindow {
                             Layout.fillWidth: true
                             placeholderText: win.trad("Volume name")
                             property string initial: ""
+                            readonly property string fehler: visible ? backend.volumeNameError(win.propsDisk.fstype || "", text) : ""
                         }
                         QQC2.Button {
                             text: win.trad("Rename")
-                            enabled: renameField.text.trim() !== "" && renameField.text !== renameField.initial
+                            enabled: renameField.fehler === "" && renameField.text !== renameField.initial
                             onClicked: {
                                 backend.renameDevice(win.propsDisk.device, win.propsDisk.fstype,
                                                      renameField.text)
@@ -10011,6 +10301,7 @@ QQC2.ApplicationWindow {
         // contentItem statt Kind-Element : der Dialog kennt so die Höhe des umbrochenen Textes (der Knopf überlappte ihn)
         contentItem: QQC2.Label {
             id: msgLabel
+            textFormat: Text.PlainText   // enthält Namen von Laufwerken und Meldungen fremder Programme
             wrapMode: Text.Wrap
             topPadding: 6
             bottomPadding: 6
@@ -10028,6 +10319,7 @@ QQC2.ApplicationWindow {
     Loader {   // Netzwerkfreigabe hinzufügen : entsteht erst beim ersten Öffnen (schnellerer Start), bleibt danach erhalten
         id: addNetDialogLoader
         active: false
+        readonly property bool offen: item !== null && (item as QQC2.Dialog) !== null && (item as QQC2.Dialog).visible
         sourceComponent: QQC2.Dialog {
             id: addNetDialog
             Connections {   // Antwort der Freigabesuche (sie startet nur aus diesem Dialog)
@@ -10063,7 +10355,18 @@ QQC2.ApplicationWindow {
                 addNetDialog.msg = ""
                 addNetDialog.busy = false
             }
+            onOpened: netHost.forceActiveFocus(Qt.TabFocusReason)
             onClosed: netPass.text = ""
+            // « OK » erst, wenn das Backend die Angaben annimmt : der Dialog schließt sonst und alle Eingaben sind weg
+            readonly property string fehler: backend.networkError(netHost.text, netShare.text, netUser.text, netPass.text, netRemember.checked)
+            readonly property bool ausgefuellt: netHost.text.trim() !== "" && netShare.text.trim() !== "" && netUser.text.trim() !== ""
+            function okSchalten() {
+                const b = standardButton(QQC2.Dialog.Ok)
+                if (b)
+                    b.enabled = fehler === ""
+            }
+            onFehlerChanged: okSchalten()
+            Component.onCompleted: okSchalten()
             onAccepted: backend.addNetwork(netName.text, netHost.text, netShare.text, netUser.text,
                                            netPass.text, netRemember.checked)
 
@@ -10139,10 +10442,14 @@ QQC2.ApplicationWindow {
                 QQC2.Label {
                     Layout.columnSpan: 2
                     Layout.fillWidth: true
-                    visible: addNetDialog.msg !== ""
+                    // leere Pflichtfelder sind kein Fehler : erst wenn alles ausgefüllt ist, steht hier, was nicht passt
+                    readonly property string meldung: addNetDialog.msg !== "" ? addNetDialog.msg : (addNetDialog.ausgefuellt ? addNetDialog.fehler : "")
+                    objectName: "netMeldung"
+                    visible: meldung !== ""
                     wrapMode: Text.Wrap
-                    color: Kirigami.Theme.negativeTextColor
-                    text: addNetDialog.msg
+                    color: win.badgeText(win.sysRed)
+                    textFormat: Text.PlainText
+                    text: meldung
                 }
                 QQC2.Label {
                     Layout.columnSpan: 2
@@ -10159,12 +10466,13 @@ QQC2.ApplicationWindow {
     Loader {   // Druckerdetails : entsteht erst beim ersten Öffnen (schnellerer Start), bleibt danach erhalten
         id: printerDialogLoader
         active: false
+        readonly property bool offen: item !== null && (item as QQC2.Dialog) !== null && (item as QQC2.Dialog).visible
         sourceComponent: QQC2.Dialog {
             id: printerDialog
             property var info: ({})
             modal: true
             anchors.centerIn: QQC2.Overlay.overlay
-            title: info.label || ""
+            title: win.tipPlain(info.label || "")
             width: 460
             standardButtons: QQC2.Dialog.Close
 
@@ -10179,6 +10487,7 @@ QQC2.ApplicationWindow {
                 QQC2.Label { text: printerDialog.info.statusText || ""; Layout.fillWidth: true }
                 QQC2.Label { text: win.trad("Device:"); opacity: 0.75 }
                 QQC2.Label {
+                    textFormat: Text.PlainText
                     text: printerDialog.info.device || ""
                     Layout.fillWidth: true
                     wrapMode: Text.WrapAnywhere
@@ -10207,6 +10516,7 @@ QQC2.ApplicationWindow {
                             spacing: 8
 
                             QQC2.Label {
+                                textFormat: Text.PlainText
                                 text: modelData.name
                                 font: win.badgeFont
                                 elide: Text.ElideRight
@@ -10926,6 +11236,7 @@ QQC2.ApplicationWindow {
                                                                         Layout.maximumWidth: Math.max(60, hwKarte.width - 40
                                                                                                       - ((hwKarte.modelData.icon || "") !== "" ? Math.round(42 * win.fontGrow) + 12 : 0)
                                                                                                       - hwHeroPillen.implicitWidth - (hwHeroPillen.implicitWidth > 0 ? 8 : 0))
+                                                                        textFormat: Text.PlainText
                                                                         text: hwHero.heldItem !== null ? (hwHero.heldItem.d || hwHero.heldItem.v) : hwKarte.modelData.title
                                                                         font.family: win.uiFont
                                                                         font.pixelSize: Math.round(16 * win.fontGrow)
@@ -11029,6 +11340,7 @@ QQC2.ApplicationWindow {
                                                                     spacing: 1
                                                                     QQC2.Label {
                                                                         Layout.fillWidth: true
+                                                                        textFormat: Text.PlainText
                                                                         text: hwKachel.it.d || hwKachel.it.v
                                                                         font.family: win.uiFont
                                                                         font.pixelSize: win.px14
@@ -11042,6 +11354,7 @@ QQC2.ApplicationWindow {
                                                                     }
                                                                     QQC2.Label {
                                                                         Layout.fillWidth: true
+                                                                        textFormat: Text.PlainText
                                                                         text: hwKachel.it.tl || hwKachel.it.k
                                                                         font.family: win.uiFont
                                                                         font.pixelSize: win.px11
@@ -11051,6 +11364,7 @@ QQC2.ApplicationWindow {
                                                                     QQC2.Label {
                                                                         visible: hwKachel.unten !== ""
                                                                         Layout.fillWidth: true
+                                                                        textFormat: Text.PlainText
                                                                         text: hwKachel.unten
                                                                         font.family: win.uiFont
                                                                         font.pixelSize: win.px11
@@ -11143,6 +11457,7 @@ QQC2.ApplicationWindow {
                                                                             Layout.fillWidth: true
                                                                             spacing: 8
                                                                             QQC2.Label {
+                                                                                textFormat: Text.PlainText
                                                                                 text: hwMon.m.res || hwMon.it.v
                                                                                 font.family: win.uiFont
                                                                                 font.pixelSize: Math.round(16 * win.fontGrow)
@@ -11158,6 +11473,7 @@ QQC2.ApplicationWindow {
                                                                         QQC2.Label {
                                                                             visible: text !== ""
                                                                             Layout.fillWidth: true
+                                                                            textFormat: Text.PlainText
                                                                             text: hwMon.m.name && hwMon.m.inch ? hwMon.m.name + " · " + hwMon.m.inch : (hwMon.m.name || hwMon.m.inch || "")
                                                                             font.family: win.uiFont
                                                                             font.pixelSize: win.px12
@@ -11283,6 +11599,7 @@ QQC2.ApplicationWindow {
                                                                     Layout.maximumWidth: hwKarte.tabelle ? 100000 : hwZeile.schluesselW
                                                                     Layout.fillWidth: hwKarte.tabelle
                                                                     Layout.alignment: Qt.AlignTop
+                                                                    textFormat: Text.PlainText
                                                                     text: hwZeile.modelData.k
                                                                     font: win.kvLabelFont
                                                                     color: win.textSecondary
@@ -11294,6 +11611,7 @@ QQC2.ApplicationWindow {
                                                                     spacing: 0
                                                                     QQC2.Label {
                                                                         Layout.fillWidth: true
+                                                                        textFormat: Text.PlainText
                                                                         text: hwZeile.modelData.d || hwZeile.modelData.v   // gekürzt ; vollständig im Tooltip und beim Kopieren
                                                                         font.family: win.uiFont
                                                                         font.pixelSize: win.px13
@@ -11305,6 +11623,7 @@ QQC2.ApplicationWindow {
                                                                     QQC2.Label {
                                                                         Layout.fillWidth: true
                                                                         visible: (hwZeile.modelData.sub || "") !== ""
+                                                                        textFormat: Text.PlainText
                                                                         text: hwZeile.modelData.sub || ""
                                                                         font.family: win.uiFont
                                                                         font.pixelSize: win.px11
@@ -11452,6 +11771,7 @@ QQC2.ApplicationWindow {
     Loader {   // Über DriveDeck : entsteht erst beim ersten Öffnen (schnellerer Start), bleibt danach erhalten
         id: aboutDialogLoader
         active: false
+        readonly property bool offen: item !== null && (item as QQC2.Dialog) !== null && (item as QQC2.Dialog).visible
         sourceComponent: QQC2.Dialog {
             id: aboutDialog
             modal: true
@@ -11554,8 +11874,11 @@ QQC2.ApplicationWindow {
             property string fokus: ""
             modal: true
             anchors.centerIn: QQC2.Overlay.overlay
-            width: Math.round(440 * win.fontGrow)
+            width: Math.min(Math.round(440 * win.fontGrow), win.width - 2 * Kirigami.Units.gridUnit)
+            // höher als das Fenster wird der Dialog nie : der Inhalt scrollt (kleinstes Fenster 800 × 520)
+            height: Math.min(implicitHeight, win.height - 2 * Kirigami.Units.gridUnit)
             padding: 20
+            rightPadding: 4   // die Bildlaufleiste steht im Rand, der Inhalt hält trotzdem 20 px Abstand
             topPadding: 12
             title: win.trad("Settings")
             standardButtons: QQC2.Dialog.Close
@@ -11576,6 +11899,7 @@ QQC2.ApplicationWindow {
                 QQC2.Label {
                     x: 20
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: settingsDialog.title
                     font.family: win.uiFont
                     font.weight: Font.DemiBold
@@ -11593,271 +11917,308 @@ QQC2.ApplicationWindow {
                     onClicked: settingsDialog.close()
                 }
             }
-            onAboutToShow: setName.text = win.customName
+            onAboutToShow: {
+                setName.text = win.customName
+                const fl = setScroll.contentItem as Flickable
+                if (fl)
+                    fl.contentY = 0
+            }
             onOpened: (fokus === "threshold" ? setThreshold : setName).forceActiveFocus(Qt.TabFocusReason)
+            Connections {   // mit Tab auf ein verdecktes Element : ins Bild rollen
+                target: win
+                enabled: settingsDialog.visible
+                function onActiveFocusItemChanged() { settingsDialog.insBild(win.activeFocusItem) }
+            }
+            function insBild(it) {
+                const fl = setScroll.contentItem as Flickable
+                if (!fl || !it)
+                    return
+                let p = it
+                while (p && p !== setInhalt)
+                    p = p.parent
+                if (!p)
+                    return
+                const y = it.mapToItem(setInhalt, 0, 0).y, rand = 28
+                if (y - rand < fl.contentY)
+                    fl.contentY = Math.max(0, y - rand)
+                else if (y + it.height + rand > fl.contentY + fl.height)
+                    fl.contentY = Math.max(0, Math.min(fl.contentHeight - fl.height, y + it.height + rand - fl.height))
+            }
             onClosed: if (setName.text !== win.customName) backend.setCustomName(setName.text)   // Name auch ohne Eingabetaste übernehmen
 
-            contentItem: ColumnLayout {
-                spacing: 8
-
-                // 1 · Darstellung
-                SectionLabel { text: win.trad("Appearance") }
-                RowLayout {
-                    Layout.fillWidth: true
+            contentItem: QQC2.ScrollView {
+                id: setScroll
+                objectName: "setScroll"
+                contentWidth: availableWidth
+                contentHeight: setInhalt.implicitHeight
+                // deckender Grund : sonst zeichnen die Karten dahinter ihre Symbole durch den scrollenden Inhalt
+                // (Farbe vom Dialog : die ScrollView selbst hat den Farbsatz der Ansicht, das gäbe einen sichtbaren Kasten)
+                background: Rectangle { color: (settingsDialog.background as Rectangle).color }
+                QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
+                ColumnLayout {
+                    id: setInhalt
+                    width: setScroll.width - Math.max(16, Math.ceil(setScroll.QQC2.ScrollBar.vertical.implicitWidth) + 6)   // immer frei : kein Umbruch, wenn die Leiste erscheint
                     spacing: 8
-                    QQC2.Label {
-                        text: win.trad("Application name:")
+
+                    // 1 · Darstellung
+                    SectionLabel { text: win.trad("Appearance") }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        QQC2.Label {
+                            text: win.trad("Application name:")
+                            color: win.textSecondary
+                        }
+                        QQC2.TextField {
+                            id: setName
+                            objectName: "setName"
+                            Layout.fillWidth: true
+                            maximumLength: 40
+                            placeholderText: win.trad("This PC")
+                            Accessible.name: win.trad("Application name:")
+                            onEditingFinished: if (text !== win.customName) backend.setCustomName(text)
+                        }
+                        QQC2.Button {
+                            text: win.trad("Reset")
+                            enabled: win.customName !== "" || setName.text !== ""
+                            onClicked: { setName.text = ""; backend.setCustomName("") }
+                        }
+                    }
+                    QQC2.Switch {
+                        Layout.fillWidth: true
+                        text: win.trad("Always use the compact toolbar")
+                        checked: backend.compactToolbar
+                        onToggled: { backend.setCompactToolbar(checked); checked = Qt.binding(function() { return backend.compactToolbar }) }
+                    }
+                    QQC2.Switch {   // Issue #4 : farbige oder einfarbige (symbolische) Symbole in Ribbon und kompakter Leiste
+                        objectName: "setMonoIcons"
+                        Layout.fillWidth: true
+                        text: win.trad("Monochrome toolbar icons")
+                        checked: backend.monoToolbarIcons
+                        onToggled: { backend.setMonoToolbarIcons(checked); checked = Qt.binding(function() { return backend.monoToolbarIcons }) }
+                    }
+                    QQC2.Switch {   // Issue #6 : Modell des Rechners oder wie früher « This PC · 12 items » im Kopf der Seitenleiste
+                        objectName: "setPcModel"
+                        Layout.fillWidth: true
+                        text: win.trad("Show the PC model instead of the item count")
+                        checked: win.showPcModel
+                        onToggled: { backend.setShowPcModel(checked); checked = Qt.binding(function() { return win.showPcModel }) }
+                    }
+                    QQC2.Label {   // Issue #5 : Fensterknöpfe und Fensterrahmen
+                        Layout.topMargin: 4
+                        text: win.trad("Window")
                         color: win.textSecondary
                     }
-                    QQC2.TextField {
-                        id: setName
-                        objectName: "setName"
+                    RowLayout {
                         Layout.fillWidth: true
-                        maximumLength: 40
-                        placeholderText: win.trad("This PC")
-                        Accessible.name: win.trad("Application name:")
-                        onEditingFinished: if (text !== win.customName) backend.setCustomName(text)
-                    }
-                    QQC2.Button {
-                        text: win.trad("Reset")
-                        enabled: win.customName !== "" || setName.text !== ""
-                        onClicked: { setName.text = ""; backend.setCustomName("") }
-                    }
-                }
-                QQC2.Switch {
-                    Layout.fillWidth: true
-                    text: win.trad("Always use the compact toolbar")
-                    checked: backend.compactToolbar
-                    onToggled: { backend.setCompactToolbar(checked); checked = Qt.binding(function() { return backend.compactToolbar }) }
-                }
-                QQC2.Switch {   // Issue #4 : farbige oder einfarbige (symbolische) Symbole in Ribbon und kompakter Leiste
-                    objectName: "setMonoIcons"
-                    Layout.fillWidth: true
-                    text: win.trad("Monochrome toolbar icons")
-                    checked: backend.monoToolbarIcons
-                    onToggled: { backend.setMonoToolbarIcons(checked); checked = Qt.binding(function() { return backend.monoToolbarIcons }) }
-                }
-                QQC2.Switch {   // Issue #6 : Modell des Rechners oder wie früher « This PC · 12 items » im Kopf der Seitenleiste
-                    objectName: "setPcModel"
-                    Layout.fillWidth: true
-                    text: win.trad("Show the PC model instead of the item count")
-                    checked: win.showPcModel
-                    onToggled: { backend.setShowPcModel(checked); checked = Qt.binding(function() { return win.showPcModel }) }
-                }
-                QQC2.Label {   // Issue #5 : Fensterknöpfe und Fensterrahmen
-                    Layout.topMargin: 4
-                    text: win.trad("Window")
-                    color: win.textSecondary
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    QQC2.Label {
-                        text: win.trad("Window buttons:")
-                        opacity: setWinButtons.enabled ? 1 : 0.5
-                    }
-                    QQC2.ComboBox {
-                        id: setWinButtons
-                        objectName: "setWinButtons"
-                        Layout.fillWidth: true
-                        enabled: !win.sysDeko   // mit dem Systemrahmen zeichnet KWin die Knöpfe
-                        model: [win.trad("Traffic lights"), win.trad("Plasma style")]
-                        currentIndex: backend.windowButtons === "plasma" ? 1 : 0
-                        onActivated: {
-                            backend.setWindowButtons(currentIndex === 1 ? "plasma" : "traffic")
-                            currentIndex = Qt.binding(function() { return backend.windowButtons === "plasma" ? 1 : 0 })
+                        spacing: 8
+                        QQC2.Label {
+                            text: win.trad("Window buttons:")
+                            opacity: setWinButtons.enabled ? 1 : 0.5
                         }
-                        Accessible.name: win.trad("Window buttons:")
+                        QQC2.ComboBox {
+                            id: setWinButtons
+                            objectName: "setWinButtons"
+                            Layout.fillWidth: true
+                            enabled: !win.sysDeko   // mit dem Systemrahmen zeichnet KWin die Knöpfe
+                            model: [win.trad("Traffic lights"), win.trad("Plasma style")]
+                            currentIndex: backend.windowButtons === "plasma" ? 1 : 0
+                            onActivated: {
+                                backend.setWindowButtons(currentIndex === 1 ? "plasma" : "traffic")
+                                currentIndex = Qt.binding(function() { return backend.windowButtons === "plasma" ? 1 : 0 })
+                            }
+                            Accessible.name: win.trad("Window buttons:")
+                        }
                     }
-                }
-                QQC2.Switch {
-                    id: setSystemFrame
-                    objectName: "setSystemFrame"
-                    Layout.fillWidth: true
-                    text: win.trad("Use the system window frame (KWin)")
-                    checked: backend.systemDecoration
-                    onToggled: { backend.setSystemDecoration(checked); checked = Qt.binding(function() { return backend.systemDecoration }) }
-                }
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    font: win.kvLabelFont
-                    color: win.textSecondary
-                    text: win.trad("Title bar, border, shadow and window buttons then come from your window decoration theme.")
-                }
-                RowLayout {   // Rahmen gewechselt, aber noch nicht wirksam : Hinweis und Neustart
-                    Layout.fillWidth: true
-                    visible: backend.systemDecoration !== win.sysDeko
-                    spacing: 8
+                    QQC2.Switch {
+                        id: setSystemFrame
+                        objectName: "setSystemFrame"
+                        Layout.fillWidth: true
+                        text: win.trad("Use the system window frame (KWin)")
+                        checked: backend.systemDecoration
+                        onToggled: { backend.setSystemDecoration(checked); checked = Qt.binding(function() { return backend.systemDecoration }) }
+                    }
                     QQC2.Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
-                        text: win.trad("Takes effect after a restart.")
+                        font: win.kvLabelFont
                         color: win.textSecondary
+                        text: win.trad("Title bar, border, shadow and window buttons then come from your window decoration theme.")
                     }
-                    QQC2.Button {
-                        objectName: "setRestart"
-                        text: win.trad("Restart now")
-                        icon.name: "view-refresh"
-                        onClicked: {
-                            backend.requestRestart()
-                            settingsDialog.close()
-                            win.close()
+                    RowLayout {   // Rahmen gewechselt, aber noch nicht wirksam : Hinweis und Neustart
+                        Layout.fillWidth: true
+                        visible: backend.systemDecoration !== win.sysDeko
+                        spacing: 8
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: win.trad("Takes effect after a restart.")
+                            color: win.textSecondary
+                        }
+                        QQC2.Button {
+                            objectName: "setRestart"
+                            text: win.trad("Restart now")
+                            icon.name: "view-refresh"
+                            onClicked: {
+                                backend.requestRestart()
+                                settingsDialog.close()
+                                win.close()
+                            }
                         }
                     }
-                }
-                QQC2.Label {
-                    Layout.topMargin: 4
-                    text: win.trad("Live displays")
-                    color: win.textSecondary
-                }
-                ColumnLayout {   // Issue #4 : Live-Anzeigen einzeln abschaltbar
-                    Layout.fillWidth: true
-                    spacing: 0
-                    QQC2.CheckBox {
-                        objectName: "setTitleMonitor"
-                        // mit dem Systemrahmen gibt es kein eigenes Titelband : die Werte stehen dann im Streifen unter der Leiste (Issue #7)
-                        text: win.sysDeko ? win.trad("CPU, RAM and network below the toolbar") : win.trad("CPU, RAM and network in the title bar")
-                        checked: backend.titleMonitor
-                        onToggled: { backend.setTitleMonitor(checked); checked = Qt.binding(function() { return backend.titleMonitor }) }
-                        QQC2.ToolTip.visible: hovered
-                        QQC2.ToolTip.delay: 600
-                        QQC2.ToolTip.text: win.trad("Shown while neither the inspector nor the toolbar panel shows the live values.")
+                    QQC2.Label {
+                        Layout.topMargin: 4
+                        text: win.trad("Live displays")
+                        color: win.textSecondary
                     }
-                    QQC2.CheckBox {
-                        objectName: "setDriveTemp"
-                        text: win.trad("Drive temperature on the cards")
-                        checked: backend.driveTemp
-                        onToggled: { backend.setDriveTemp(checked); checked = Qt.binding(function() { return backend.driveTemp }) }
-                    }
-                    QQC2.CheckBox {
-                        objectName: "setDriveIo"
-                        text: win.trad("Drive activity (read/write) on the cards")
-                        checked: backend.driveIo
-                        onToggled: { backend.setDriveIo(checked); checked = Qt.binding(function() { return backend.driveIo }) }
-                    }
-                }
-                QQC2.Label {
-                    Layout.topMargin: 4
-                    text: win.trad("Show")
-                    color: win.textSecondary
-                }
-                GridLayout {
-                    Layout.fillWidth: true
-                    columns: 2
-                    columnSpacing: 16
-                    rowSpacing: 0
-                    QQC2.CheckBox {
-                        text: win.sectName(win.trad("Folders ({n})"))
-                        checked: win.foldersShown
-                        onToggled: { win.foldersShown = checked; checked = Qt.binding(function() { return win.foldersShown }) }
-                    }
-                    QQC2.CheckBox {
-                        text: win.sectName(win.trad("Devices and drives ({n})"))
-                        checked: win.disksShown
-                        onToggled: { win.disksShown = checked; checked = Qt.binding(function() { return win.disksShown }) }
-                    }
-                    QQC2.CheckBox {
-                        text: win.sectName(win.trad("Printers and devices ({n})"))
-                        checked: win.printersShown
-                        onToggled: { win.printersShown = checked; checked = Qt.binding(function() { return win.printersShown }) }
-                    }
-                    QQC2.CheckBox {
-                        text: win.sectName(win.trad("Network locations ({n})"))
-                        checked: win.netShown
-                        onToggled: { win.netShown = checked; checked = Qt.binding(function() { return win.netShown }) }
-                    }
-                    QQC2.CheckBox {
-                        text: win.sectName(win.trad("Quick access ({n})"))
-                        checked: win.quickShown
-                        onToggled: { win.quickShown = checked; checked = Qt.binding(function() { return win.quickShown }) }
-                    }
-                }
-
-                Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }
-
-                // 2 · Warnschwelle : Regler mit Tabellenziffern und Live-Vorschau von Balken und Warn-Pille
-                SectionLabel { text: win.trad("Warning threshold for free space") }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
-                    QQC2.Slider {
-                        id: setThreshold
-                        objectName: "setThreshold"
+                    ColumnLayout {   // Issue #4 : Live-Anzeigen einzeln abschaltbar
                         Layout.fillWidth: true
-                        from: 1
-                        to: 50
-                        stepSize: 1
-                        snapMode: QQC2.Slider.SnapAlways
-                        value: (backend && backend.warnThreshold) ? backend.warnThreshold : 20
-                        onMoved: backend.setWarnThreshold(Math.round(value))
-                        Accessible.name: win.trad("Warning threshold for free space")
-                        Accessible.description: Math.round(value) + " %"
+                        spacing: 0
+                        QQC2.CheckBox {
+                            objectName: "setTitleMonitor"
+                            // mit dem Systemrahmen gibt es kein eigenes Titelband : die Werte stehen dann im Streifen unter der Leiste (Issue #7)
+                            text: win.sysDeko ? win.trad("CPU, RAM and network below the toolbar") : win.trad("CPU, RAM and network in the title bar")
+                            checked: backend.titleMonitor
+                            onToggled: { backend.setTitleMonitor(checked); checked = Qt.binding(function() { return backend.titleMonitor }) }
+                            QQC2.ToolTip.visible: hovered
+                            QQC2.ToolTip.delay: 600
+                            QQC2.ToolTip.text: win.trad("Shown while neither the inspector nor the toolbar panel shows the live values.")
+                        }
+                        QQC2.CheckBox {
+                            objectName: "setDriveTemp"
+                            text: win.trad("Drive temperature on the cards")
+                            checked: backend.driveTemp
+                            onToggled: { backend.setDriveTemp(checked); checked = Qt.binding(function() { return backend.driveTemp }) }
+                        }
+                        QQC2.CheckBox {
+                            objectName: "setDriveIo"
+                            text: win.trad("Drive activity (read/write) on the cards")
+                            checked: backend.driveIo
+                            onToggled: { backend.setDriveIo(checked); checked = Qt.binding(function() { return backend.driveIo }) }
+                        }
                     }
                     QQC2.Label {
-                        Layout.preferredWidth: Math.round(40 * win.fontGrow)
-                        horizontalAlignment: Text.AlignRight
-                        font: win.infoFontT
-                        text: Math.round(setThreshold.value) + " %"
+                        Layout.topMargin: 4
+                        text: win.trad("Show")
+                        color: win.textSecondary
                     }
-                }
-                RowLayout {   // Vorschau : so sieht eine Karte genau an der Schwelle aus
-                    id: setPreview
-                    readonly property int belegt: 100 - Math.round(setThreshold.value)
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Accessible.role: Accessible.StaticText
-                    Accessible.name: win.trad("Preview") + ": " + belegt + " %"
-                    CapacityBar {
-                        Layout.preferredWidth: Math.round(160 * win.fontGrow)
-                        Layout.preferredHeight: 6
-                        Layout.alignment: Qt.AlignVCenter
-                        anteil: setPreview.belegt / 100
-                        stufe: 1
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 2
+                        columnSpacing: 16
+                        rowSpacing: 0
+                        QQC2.CheckBox {
+                            text: win.sectName(win.trad("Folders ({n})"))
+                            checked: win.foldersShown
+                            onToggled: { win.foldersShown = checked; checked = Qt.binding(function() { return win.foldersShown }) }
+                        }
+                        QQC2.CheckBox {
+                            text: win.sectName(win.trad("Devices and drives ({n})"))
+                            checked: win.disksShown
+                            onToggled: { win.disksShown = checked; checked = Qt.binding(function() { return win.disksShown }) }
+                        }
+                        QQC2.CheckBox {
+                            text: win.sectName(win.trad("Printers and devices ({n})"))
+                            checked: win.printersShown
+                            onToggled: { win.printersShown = checked; checked = Qt.binding(function() { return win.printersShown }) }
+                        }
+                        QQC2.CheckBox {
+                            text: win.sectName(win.trad("Network locations ({n})"))
+                            checked: win.netShown
+                            onToggled: { win.netShown = checked; checked = Qt.binding(function() { return win.netShown }) }
+                        }
+                        QQC2.CheckBox {
+                            text: win.sectName(win.trad("Quick access ({n})"))
+                            checked: win.quickShown
+                            onToggled: { win.quickShown = checked; checked = Qt.binding(function() { return win.quickShown }) }
+                        }
+                    }
+
+                    Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }
+
+                    // 2 · Warnschwelle : Regler mit Tabellenziffern und Live-Vorschau von Balken und Warn-Pille
+                    SectionLabel { text: win.trad("Warning threshold for free space") }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+                        QQC2.Slider {
+                            id: setThreshold
+                            objectName: "setThreshold"
+                            Layout.fillWidth: true
+                            from: 1
+                            to: 50
+                            stepSize: 1
+                            snapMode: QQC2.Slider.SnapAlways
+                            value: (backend && backend.warnThreshold) ? backend.warnThreshold : 20
+                            onMoved: backend.setWarnThreshold(Math.round(value))
+                            Accessible.name: win.trad("Warning threshold for free space")
+                            Accessible.description: Math.round(value) + " %"
+                        }
+                        QQC2.Label {
+                            Layout.preferredWidth: Math.round(40 * win.fontGrow)
+                            horizontalAlignment: Text.AlignRight
+                            font: win.infoFontT
+                            text: Math.round(setThreshold.value) + " %"
+                        }
+                    }
+                    RowLayout {   // Vorschau : so sieht eine Karte genau an der Schwelle aus
+                        id: setPreview
+                        readonly property int belegt: 100 - Math.round(setThreshold.value)
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: win.trad("Preview") + ": " + belegt + " %"
+                        CapacityBar {
+                            Layout.preferredWidth: Math.round(160 * win.fontGrow)
+                            Layout.preferredHeight: 6
+                            Layout.alignment: Qt.AlignVCenter
+                            anteil: setPreview.belegt / 100
+                            stufe: 1
+                        }
+                        QQC2.Label {
+                            text: setPreview.belegt + " %"
+                            font.family: win.uiFont
+                            font.features: { "tnum": 1 }
+                            font.pixelSize: win.px13
+                            font.weight: Font.DemiBold
+                            color: win.darkTheme ? Qt.tint(win.stufeB(1), Qt.rgba(1, 1, 1, 0.25)) : Qt.darker(win.stufeB(1), 1.2)
+                        }
+                        Item { Layout.fillWidth: true }
                     }
                     QQC2.Label {
-                        text: setPreview.belegt + " %"
-                        font.family: win.uiFont
-                        font.features: { "tnum": 1 }
-                        font.pixelSize: win.px13
-                        font.weight: Font.DemiBold
-                        color: win.darkTheme ? Qt.tint(win.stufeB(1), Qt.rgba(1, 1, 1, 0.25)) : Qt.darker(win.stufeB(1), 1.2)
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font: win.kvLabelFont
+                        color: win.textSecondary
+                        text: win.trad("Orange bar from this much free space or less, red shortly before the drive is full.")
                     }
-                    Item { Layout.fillWidth: true }
-                }
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    font: win.kvLabelFont
-                    color: win.textSecondary
-                    text: win.trad("Orange bar from this much free space or less, red shortly before the drive is full.")
-                }
 
-                Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }
+                    Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }
 
-                // 3 · Benachrichtigungen
-                SectionLabel { text: win.trad("Notifications") }
-                QQC2.Switch {
-                    id: setNotify
-                    objectName: "setNotify"
-                    Layout.fillWidth: true
-                    text: win.trad("Desktop notifications")
-                    checked: backend.notifications
-                    onToggled: { backend.setNotifications(checked); checked = Qt.binding(function() { return backend.notifications }) }
-                }
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    font: win.kvLabelFont
-                    color: win.textSecondary
-                    text: win.trad("When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session.")
-                }
-                QQC2.Button {
-                    id: setTestNotify
-                    objectName: "setTestNotify"
-                    text: win.trad("Send test notification")
-                    icon.name: "preferences-desktop-notification"
-                    onClicked: backend.sendTestNotification()
+                    // 3 · Benachrichtigungen
+                    SectionLabel { text: win.trad("Notifications") }
+                    QQC2.Switch {
+                        id: setNotify
+                        objectName: "setNotify"
+                        Layout.fillWidth: true
+                        text: win.trad("Desktop notifications")
+                        checked: backend.notifications
+                        onToggled: { backend.setNotifications(checked); checked = Qt.binding(function() { return backend.notifications }) }
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font: win.kvLabelFont
+                        color: win.textSecondary
+                        text: win.trad("When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session.")
+                    }
+                    QQC2.Button {
+                        id: setTestNotify
+                        objectName: "setTestNotify"
+                        text: win.trad("Send test notification")
+                        icon.name: "preferences-desktop-notification"
+                        onClicked: backend.sendTestNotification()
+                    }
                 }
             }
         }
@@ -11967,6 +12328,7 @@ QQC2.ApplicationWindow {
                 id: titleLabel
                 visible: !win.sysDeko
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: win.title
                 font.family: win.uiFont
                 font.weight: Font.DemiBold
@@ -12459,6 +12821,7 @@ QQC2.ApplicationWindow {
                                                         id: chipTitel
                                                         x: 12 + chipIcon.width
                                                         y: chipIcon.y + Math.round((chipIcon.height - height) / 2)
+                                                        textFormat: Text.PlainText
                                                         text: chip.title
                                                         font.family: win.uiFont
                                                         font.pixelSize: win.f(11)
@@ -12539,6 +12902,23 @@ QQC2.ApplicationWindow {
                     Layout.maximumWidth: barRoot.width - win.barToggleW - 2 * win.rand - 16 - win.rollW
                     Layout.fillHeight: true
                     spacing: Kirigami.Units.smallSpacing
+                    // Was auch mit den schmalsten Knöpfen nicht passt (große Schrift, kleines Fenster), wandert von hinten in das Menü « … »
+                    readonly property var werkzeuge: (backend && backend.tools) ? backend.tools : ({})
+                    readonly property var da: [true, true, true, true, werkzeuge.monitor !== false, werkzeuge.analyze !== false, true, true,
+                                               werkzeuge.terminal !== false, true, true, true, true]
+                    readonly property int grenze: {   // ab diesem Platz im Menü ; da.length : alles passt
+                        const knopf = Math.round(28 * win.fontGrow) + spacing
+                        const trenner = 2 * (win.sectionLineW + 2 * Kirigami.Units.largeSpacing + spacing)
+                        const frei = Math.floor((Layout.maximumWidth - trenner + spacing) / knopf)
+                        if (da.filter(Boolean).length <= frei)
+                            return da.length
+                        let n = 0
+                        for (let i = 0; i < da.length; i++)
+                            if (da[i] && ++n >= Math.max(2, frei))   // ein Platz bleibt für « … »
+                                return i
+                        return da.length
+                    }
+                    function zeigt(platz) { return da[platz] && platz < grenze }
                     Repeater {
                         model: [
                             { t: win.trad("Properties"), i: "props", a: "props" },
@@ -12547,26 +12927,28 @@ QQC2.ApplicationWindow {
                             { t: win.trad("Add a network location"), i: "add", a: "add" }
                         ]
                         delegate: CompactBtn {
+                            visible: compactRow.zeigt(index)
                             title: modelData.t
                             iconName: modelData.i
                             usable: modelData.a === "open" ? barRoot.canOpen : (modelData.a === "props" ? barRoot.canProps : true)
                             onActivated: barRoot.runCmd(modelData.a)
                         }
                     }
-                    CompactSep {}
+                    CompactSep { visible: compactRow.grenze > 4 }
                     CompactBtn {
                         title: win.trad("System monitor")
                         iconName: "utilities-system-monitor"
-                        visible: ((backend && backend.tools) ? backend.tools : ({})).monitor !== false
+                        visible: compactRow.zeigt(4)
                         onActivated: barRoot.runCmd("monitor")
                     }
                     CompactBtn {
                         title: win.trad("Analyze storage")
                         iconName: "filelight"
-                        visible: ((backend && backend.tools) ? backend.tools : ({})).analyze !== false
+                        visible: compactRow.zeigt(5)
                         onActivated: barRoot.runCmd("analyze")
                     }
                     CompactBtn {
+                        visible: compactRow.zeigt(6)
                         title: win.trad("SSD optimization")
                         sub: (backend && backend.trimRunning) ? win.trad("running…") : ""
                         iconName: "drive-harddisk"
@@ -12574,6 +12956,7 @@ QQC2.ApplicationWindow {
                         onActivated: trimDialog.open()
                     }
                     CompactBtn {
+                        visible: compactRow.zeigt(7)
                         title: win.trad("Trash")
                         sub: (backend && backend.trash && backend.trash.count > 0)
                              ? ((backend.trash.complete ? "" : "\u2265 ") + win.sizeShort(backend.trash.bytes)) : win.trad("Empty")
@@ -12583,20 +12966,53 @@ QQC2.ApplicationWindow {
                     CompactBtn {
                         title: win.trad("Terminal")
                         iconName: "utilities-terminal"
-                        visible: ((backend && backend.tools) ? backend.tools : ({})).terminal !== false
+                        visible: compactRow.zeigt(8)
                         onActivated: backend.launchTool("terminal", "")
                     }
-                    CompactSep {}
-                    CompactBtn { title: win.trad("System information"); iconName: "info"; onActivated: barRoot.runCmd("specs") }
-                    CompactBtn { title: win.trad("System Settings"); iconName: "settings"; onActivated: barRoot.runCmd("settings") }
+                    CompactSep { visible: compactRow.grenze > 9 }
+                    CompactBtn { visible: compactRow.zeigt(9); title: win.trad("System information"); iconName: "info"; onActivated: barRoot.runCmd("specs") }
+                    CompactBtn { visible: compactRow.zeigt(10); title: win.trad("System Settings"); iconName: "settings"; onActivated: barRoot.runCmd("settings") }
                     CompactBtn {   // Einstellungen von DriveDeck (Issue #5) ; außerdem Strg+, und der Rechtsklick auf die Leiste
                         objectName: "configureBtnCompact"
+                        visible: compactRow.zeigt(11)
                         title: win.trad("Configure DriveDeck")
                         iconName: "configure"
                         kuerzel: win.trad("Ctrl+,")
                         onActivated: win.openSettings("")
                     }
-                    CompactBtn { title: win.trad("About"); iconName: "about"; onActivated: barRoot.runCmd("about") }
+                    CompactBtn { visible: compactRow.zeigt(12); title: win.trad("About"); iconName: "about"; onActivated: barRoot.runCmd("about") }
+                    CompactBtn {
+                        id: mehrKnopf
+                        objectName: "compactMore"
+                        visible: compactRow.grenze < compactRow.da.length
+                        title: win.trad("More")
+                        iconName: "view-more-symbolic"
+                        onActivated: mehrMenuL.openMenu(null, mehrKnopf)
+                    }
+                    LazyMenu {
+                        id: mehrMenuL
+                        objectName: "compactMoreMenu"
+                        sourceComponent: QQC2.Menu {
+                            MehrEintrag { platz: 1; text: win.trad("Open"); icon.name: "folder-open"; enabled: da && barRoot.canOpen; onTriggered: barRoot.runCmd("open") }
+                            MehrEintrag { platz: 2; text: win.trad("Refresh"); icon.name: "view-refresh"; onTriggered: barRoot.runCmd("refresh") }
+                            MehrEintrag { platz: 3; text: win.trad("Add a network location"); icon.name: "folder-network"; onTriggered: barRoot.runCmd("add") }
+                            MehrEintrag { platz: 4; text: win.trad("System monitor"); icon.name: "utilities-system-monitor"; onTriggered: barRoot.runCmd("monitor") }
+                            MehrEintrag { platz: 5; text: win.trad("Analyze storage"); icon.name: "filelight"; onTriggered: barRoot.runCmd("analyze") }
+                            MehrEintrag {
+                                platz: 6
+                                text: win.trad("SSD optimization")
+                                icon.name: "drive-harddisk"
+                                enabled: da && backend.trimSupported && !backend.trimRunning
+                                onTriggered: trimDialog.open()
+                            }
+                            MehrEintrag { platz: 7; text: win.trad("Trash"); icon.name: "user-trash"; onTriggered: backend.openTrash() }
+                            MehrEintrag { platz: 8; text: win.trad("Terminal"); icon.name: "utilities-terminal"; onTriggered: backend.launchTool("terminal", "") }
+                            MehrEintrag { platz: 9; text: win.trad("System information"); icon.name: "documentinfo"; onTriggered: barRoot.runCmd("specs") }
+                            MehrEintrag { platz: 10; text: win.trad("System Settings"); icon.name: "preferences-system"; onTriggered: barRoot.runCmd("settings") }
+                            MehrEintrag { platz: 11; text: win.trad("Configure DriveDeck"); icon.name: "configure"; onTriggered: win.openSettings("") }
+                            MehrEintrag { platz: 12; text: win.trad("About"); icon.name: "help-about"; onTriggered: barRoot.runCmd("about") }
+                        }
+                    }
                 }
             }
             // Inspector-Schalter mit Systemrahmen (kein eigenes Titelband) : rechtes Ende der Leiste, nicht mitgescrollt ;
@@ -12998,6 +13414,13 @@ QQC2.ApplicationWindow {
                                             backend.openFolder(modelData.mountpoint)
                                     }
                                 }
+                                Connections {   // Menü-Taste bzw. Umschalt+F10
+                                    target: win
+                                    function onMenueFuer(key) {
+                                        if (key === modelData.mountpoint)
+                                            diskMenuL.openMenu(null, diskMenuL.parent)
+                                    }
+                                }
                                 LazyMenu {
                                     id: diskMenuL
                                     sourceComponent: QQC2.Menu {
@@ -13206,9 +13629,7 @@ QQC2.ApplicationWindow {
                                     }
                                     function activate() {
                                         if (offline) {
-                                            msgDialog.title = win.trad("Location unavailable")
-                                            msgLabel.text = win.trad("“{name}” is not responding. Check that it is turned on and connected to the network.").replace("{name}", modelData.label)
-                                            msgDialog.open()
+                                            win.netzWeg(modelData)
                                         } else {
                                             backend.openFolder(modelData.mountpoint)
                                         }
@@ -13222,6 +13643,13 @@ QQC2.ApplicationWindow {
                                             netMenuL.openMenu()
                                         else if (win.singleClick && mouse.button === Qt.LeftButton && win.activationAllowed())
                                             activate()
+                                    }
+                                }
+                                Connections {   // Menü-Taste bzw. Umschalt+F10
+                                    target: win
+                                    function onMenueFuer(key) {
+                                        if (key === modelData.mountpoint)
+                                            netMenuL.openMenu(null, netMenuL.parent)
                                     }
                                 }
                                 LazyMenu {
@@ -13392,6 +13820,13 @@ QQC2.ApplicationWindow {
                                             backend.openFolder(modelData.path)
                                     }
                                 }
+                                Connections {   // Menü-Taste bzw. Umschalt+F10
+                                    target: win
+                                    function onMenueFuer(key) {
+                                        if (key === "folder:" + modelData.path)
+                                            folderMenuL.openMenu(null, folderMenuL.parent)
+                                    }
+                                }
                                 LazyMenu {
                                     id: folderMenuL
                                     sourceComponent: QQC2.Menu {
@@ -13548,7 +13983,7 @@ QQC2.ApplicationWindow {
                                                     Rectangle {   // Füllung, wächst von unten
                                                         property real shown: 0
                                                         Component.onCompleted: shown = modelData.level
-                                                        Behavior on shown { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
+                                                        Behavior on shown { NumberAnimation { duration: win.dauer(600); easing.type: Easing.OutCubic } }
                                                         anchors.bottom: parent.bottom
                                                         width: parent.width
                                                         height: Math.max(parent.width, parent.height * shown / 100)
@@ -13620,6 +14055,13 @@ QQC2.ApplicationWindow {
                                             printerMenuL.openMenu()
                                         else if (win.singleClick && mouse.button === Qt.LeftButton && win.activationAllowed())
                                             activate()
+                                    }
+                                }
+                                Connections {   // Menü-Taste bzw. Umschalt+F10
+                                    target: win
+                                    function onMenueFuer(key) {
+                                        if (key === modelData.key)
+                                            printerMenuL.openMenu(null, printerMenuL.parent)
                                     }
                                 }
                                 LazyMenu {
@@ -13764,6 +14206,7 @@ QQC2.ApplicationWindow {
                     RowLayout {
                         spacing: 8
                         QQC2.Label {
+                            textFormat: Text.PlainText
                             text: win.title
                             font.family: win.uiFont
                             font.weight: Font.DemiBold
@@ -13848,6 +14291,13 @@ QQC2.ApplicationWindow {
                     icon.name: "edit-copy"
                     onTriggered: backend.copyPath(rowMenu.t.path)
                 }
+                QQC2.MenuItem {
+                    text: win.trad("Safely remove")
+                    icon.name: "media-eject"
+                    visible: rowMenu.t.removable === true
+                    height: visible ? implicitHeight : 0
+                    onTriggered: backend.ejectDevice(rowMenu.t.device, rowMenu.t.label)
+                }
                 QQC2.MenuSeparator {}
                 QQC2.MenuItem {
                     text: win.trad("Move up")
@@ -13890,7 +14340,7 @@ QQC2.ApplicationWindow {
             cacheBuffer: 0   // keine Vorab-Erzeugung außerhalb des Sichtbereichs : beim Beenden bleiben so keine halb erzeugten Zeilen zurück
             spacing: 0   // 32-px-Takt ; die Pillen sind oben und unten 1 px eingerückt (2 px Luft zwischen zwei Pillen)
             QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
-            displaced: Transition { NumberAnimation { properties: "y"; duration: 160; easing.type: Easing.OutCubic } }
+            displaced: Transition { NumberAnimation { properties: "y"; duration: win.dauer(160); easing.type: Easing.OutCubic } }
             delegate: Item {
                 id: row
                 readonly property var r: seitenModell.daten[index] || ({ type: "hint" })
@@ -13965,6 +14415,7 @@ QQC2.ApplicationWindow {
                     anchors.rightMargin: 16
                     spacing: 4
                     QQC2.Label {   // Abschnitt : 11,5 px DemiBold (als Punktgröße : pixelSize kennt keine halben Pixel)
+                        textFormat: Text.PlainText
                         text: r.label || ""
                         font.family: win.uiFont
                         font.pixelSize: win.fs(11)
@@ -14050,6 +14501,7 @@ QQC2.ApplicationWindow {
                             QQC2.Label {
                                 id: rowName
                                 Layout.fillWidth: true
+                                textFormat: Text.PlainText
                                 text: r.label || ""
                                 font.family: win.uiFont
                                 font.pixelSize: win.fs(13)
@@ -14152,7 +14604,7 @@ QQC2.ApplicationWindow {
                         }
                     }
                     onDoubleClicked: function(mouse) {
-                        if (row.isNode && mouse.button === Qt.LeftButton)
+                        if (row.isNode && r.path && mouse.button === Qt.LeftButton)   // ohne Pfad : nicht eingebunden
                             backend.openFolder(r.path)   // Doppelklick öffnet in Dolphin
                     }
                 }
@@ -14160,8 +14612,8 @@ QQC2.ApplicationWindow {
                 QQC2.ToolTip.visible: rowHover.hovered && (!!r.path || rowName.truncated || (isHead && r.key === "pc"))
                 QQC2.ToolTip.delay: 700
                 QQC2.ToolTip.text: (isHead && r.key === "pc") ? win.trad("Customize the application name (e.g. This PC, CyberDeck)")
-                                 : (rowName.truncated ? (r.label || "") + (r.path ? "\\n" : "") : "")
-                                   + ((isPinRow && r.exists === false) ? win.trad("Folder not found") : (r.path || ""))
+                                 : win.tipPlain((rowName.truncated ? (r.label || "") + (r.path ? "\\n" : "") : "")
+                                   + ((isPinRow && r.exists === false) ? win.trad("Folder not found") : (r.path || "")))
             }
         }
     }
@@ -14379,10 +14831,19 @@ QQC2.ApplicationWindow {
                         spacing: 8
                         Repeater {
                             model: detCol.aktionen
+                            onItemAdded: Qt.callLater(win.inspFokusPruefen)
+                            onItemRemoved: Qt.callLater(win.inspFokusPruefen)
                             delegate: QQC2.Button {
+                                id: aktKnopf
                                 required property var modelData
                                 required property int index
                                 readonly property bool nurSymbol: index > 0
+                                readonly property bool inspStop: true
+                                Keys.onTabPressed: win.inspMove(aktKnopf, 1)
+                                Keys.onBacktabPressed: win.inspMove(aktKnopf, -1)
+                                Keys.onEscapePressed: win.inspVerlassen()
+                                Keys.onReturnPressed: clicked()
+                                Keys.onEnterPressed: clicked()
                                 objectName: "inspAction_" + modelData.a
                                 text: modelData.t
                                 icon.name: modelData.i
@@ -14393,10 +14854,11 @@ QQC2.ApplicationWindow {
                                 icon.width: win.zs(17)
                                 icon.height: win.zs(17)
                                 width: nurSymbol ? height : implicitWidth
-                                focusPolicy: Qt.NoFocus   // die Pfeiltasten bleiben bei der Tastatursteuerung des Hauptbereichs
+                                focusPolicy: Qt.NoFocus   // Mausklick nimmt den Fokus nicht ; per Tab erreichbar über win.inspStops
+                                FocusRing { shown: aktKnopf.visualFocus; innerRadius: win.rControl }
                                 onClicked: win.inspRun(modelData.a, win.inspectorItem)
                                 Accessible.name: modelData.t
-                                QQC2.ToolTip.visible: nurSymbol && hovered
+                                QQC2.ToolTip.visible: nurSymbol && (hovered || visualFocus)
                                 QQC2.ToolTip.delay: 400
                                 QQC2.ToolTip.text: modelData.t
                             }
@@ -14452,6 +14914,7 @@ QQC2.ApplicationWindow {
                                 Accessible.role: Accessible.StaticText
                                 Accessible.name: modelData.name + " " + modelData.level + " %"
                                 QQC2.Label {
+                                    textFormat: Text.PlainText
                                     text: modelData.name
                                     font: win.inspLabelFont
                                     color: win.textSecondary
@@ -14551,8 +15014,19 @@ QQC2.ApplicationWindow {
                         }
                         QQC2.Button {   // einmal pkexec ; derselbe Lauf füllt auch den Bericht unter « Eigenschaften » (60 s gemerkt)
                             visible: smartCard.info !== undefined && smartCard.info.none === true
+                            id: smartLesen
+                            objectName: "smartLesen"
+                            readonly property bool inspStop: true
+                            focusPolicy: Qt.NoFocus
                             text: win.trad("Read SMART\u2026")
                             icon.name: "security-high"
+                            Keys.onTabPressed: win.inspMove(smartLesen, 1)
+                            Keys.onBacktabPressed: win.inspMove(smartLesen, -1)
+                            Keys.onEscapePressed: win.inspVerlassen()
+                            Keys.onReturnPressed: clicked()
+                            Keys.onEnterPressed: clicked()
+                            onVisibleChanged: if (!visible) Qt.callLater(win.inspFokusPruefen)
+                            FocusRing { shown: smartLesen.visualFocus; innerRadius: win.rControl }
                             onClicked: backend.readSmartUsb(smartCard.dev)
                         }
                         QQC2.Label {   // Quelle der Werte, wenn sie aus einem smartctl-Bericht stammen (USB-Bridge)
@@ -14573,7 +15047,15 @@ QQC2.ApplicationWindow {
                             }
                         }
                         RowLayout {   // Aufklapper « Details »
+                            id: smartMore
                             objectName: "smartMore"
+                            readonly property bool inspStop: true
+                            Keys.onTabPressed: win.inspMove(smartMore, 1)
+                            Keys.onBacktabPressed: win.inspMove(smartMore, -1)
+                            Keys.onEscapePressed: win.inspVerlassen()
+                            Keys.onReturnPressed: win.smartOffen = !win.smartOffen
+                            Keys.onEnterPressed: win.smartOffen = !win.smartOffen
+                            Keys.onSpacePressed: win.smartOffen = !win.smartOffen
                             visible: smartCard.rest.length > 0
                             Layout.fillWidth: true
                             Layout.preferredHeight: Math.round(24 * win.fontGrow)
@@ -14592,7 +15074,8 @@ QQC2.ApplicationWindow {
                                 text: win.trad("Details")
                                 Layout.fillWidth: true
                                 font: win.inspLabelFont
-                                color: smartMoreHover.hovered ? Kirigami.Theme.textColor : win.textSecondary
+                                FocusRing { shown: smartMore.activeFocus; innerRadius: win.rSmall }
+                                color: smartMoreHover.hovered || smartMore.activeFocus ? Kirigami.Theme.textColor : win.textSecondary
                             }
                             HoverHandler { id: smartMoreHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: win.smartOffen = !win.smartOffen }
@@ -14725,7 +15208,7 @@ QQC2.ApplicationWindow {
 """
 
 
-APP_VERSION = '3.1.0'
+APP_VERSION = '3.1.1'
 APP_AUTEUR = """Original Copyright (C) 2026 naykkalak
 Modified and maintained by Christian (2026), with help from his son Leon"""
 APP_LICENCE = 'GPL-3.0-or-later'

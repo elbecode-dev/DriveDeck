@@ -149,6 +149,122 @@ class LostDriveLink(unittest.TestCase):
         self.assertEqual(self.drive(["S1"], disk=(None, None)), "")
 
 
+class SafeRemoval(unittest.TestCase):
+    """A drive may only be called safe to unplug when nothing on it is in use any more."""
+    def eject(self, power_off, busy=(), crypt=False, lsblk_works=True, second="/media/b"):
+        """Run _eject on a stick with two mounted partitions; returns (udisksctl calls, messages)."""
+        mounted = {"/dev/sdq1": "/media/a", "/dev/sdq2": second}
+        calls, messages = [], []
+
+        def run(args, **_kwargs):
+            if args[0] == "lsblk":
+                if not lsblk_works:
+                    return app.subprocess.CompletedProcess(args, 1, "", "error")
+                parts = [{"path": p, "type": "part", "mountpoints": [mounted.get(p)]} for p in ("/dev/sdq1", "/dev/sdq2")]
+                if crypt:
+                    parts.append({"path": "/dev/sdq3", "type": "part", "mountpoints": [None], "children": [
+                        {"path": "/dev/mapper/x", "type": "crypt", "mountpoints": [None]}]})
+                return app.subprocess.CompletedProcess(args, 0, json.dumps({"blockdevices": [
+                    {"path": "/dev/sdq", "type": "disk", "mountpoints": [None], "children": parts}]}), "")
+            verb, target = args[1], args[3]
+            calls.append((verb, target))
+            if verb == "unmount" and target in busy:
+                return app.subprocess.CompletedProcess(args, 1, "", "target is busy")
+            if verb == "unmount":
+                mounted.pop(target, None)
+            if verb == "power-off":
+                return app.subprocess.CompletedProcess(args, *power_off)
+            return app.subprocess.CompletedProcess(args, 0, "", "")
+
+        class Fake:
+            messageRequested = mock.Mock(emit=lambda title, text: messages.append((title, text)))
+            _diskWake = app.threading.Event()
+        with mock.patch.object(app.subprocess, "run", run):
+            app.Backend._eject(Fake(), "/dev/sdq1", "STICK")
+        return calls, messages
+
+    def test_every_partition_is_unmounted_before_power_off(self):
+        calls, messages = self.eject((0, "", ""), crypt=True)
+        self.assertEqual(calls, [("unmount", "/dev/sdq1"), ("unmount", "/dev/sdq2"), ("lock", "/dev/sdq3"),
+                                 ("power-off", "/dev/sdq")])
+        self.assertEqual(messages, [])
+
+    def test_a_busy_partition_stops_everything(self):
+        calls, messages = self.eject((0, "", ""), busy=("/dev/sdq2",))
+        self.assertNotIn(("power-off", "/dev/sdq"), calls)
+        self.assertEqual(len(messages), 1)
+        self.assertNotIn("unplug", messages[0][1])
+
+    def test_the_running_system_is_left_alone(self):
+        calls, messages = self.eject((1, "", "in use"), crypt=True, second="/")
+        self.assertEqual([c for c in calls if c[0] != "power-off"], [("unmount", "/dev/sdq1")])
+        self.assertIn("Do not unplug it yet", messages[0][1])
+
+    def test_unplugging_is_only_suggested_when_nothing_is_in_use(self):
+        _calls, messages = self.eject((1, "", "not supported"))
+        self.assertIn("You can still unplug it", messages[0][1])
+        for crypt, lsblk_works in ((True, True), (False, False)):   # still unlocked; state unknown
+            _calls, messages = self.eject((1, "", "in use"), crypt=crypt, lsblk_works=lsblk_works)
+            self.assertIn("Do not unplug it yet", messages[0][1], (crypt, lsblk_works))
+
+
+class DolphinPlaces(unittest.TestCase):
+    def test_only_own_bookmarks_are_replaced(self):
+        def bookmark(href, title, ident):
+            return ' <bookmark href="%s">\n  <title>%s</title>\n  <info><metadata><ID>%s</ID></metadata></info>\n </bookmark>\n' % (
+                href, title, ident)
+        own = bookmark("smb://nas/old", "old", "drivedeck-0123456789")
+        users = [bookmark("file:///home/x/drivedeck-backup", "Backup", "1700000000/1"),
+                 bookmark("file:///home/x/y", "drivedeck-notes", "1700000000/2")]
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        path = os.path.join(folder, "user-places.xbel")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('<xbel xmlns:bookmark="x">\n' + own + "".join(users) + "</xbel>\n")
+        with mock.patch.object(app, "PLACES", path):
+            app._sync_places([{"name": "", "host": "nas", "share": "new", "user": "me"}])
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            for entry in users:
+                self.assertIn(entry, text)
+            self.assertNotIn("smb://nas/old", text)
+            self.assertIn("smb://me@nas/new", text)
+            app._sync_places([])   # and its own new entry can be found again
+            with open(path, encoding="utf-8") as f:
+                self.assertNotIn("smb://", f.read())
+
+
+class Health(unittest.TestCase):
+    """The card and the notification judge a drive like the inspector."""
+    def setUp(self):
+        app._SANTE.clear()
+        app._SMART_BERICHT.clear()
+        self.addCleanup(app._SANTE.clear)
+        self.addCleanup(app._SMART_BERICHT.clear)
+
+    def health(self, values, seq="1"):
+        with mock.patch.object(app, "smart_udisks", lambda _device: values), \
+                mock.patch.object(app, "_sante_simple", lambda _name: ""), \
+                mock.patch.object(app, "_diskseq", lambda _name: seq):
+            return app.disk_health("/dev/sdq1")
+
+    def test_same_verdict_as_the_inspector(self):
+        for state, shown in (("warn", "warn"), ("fail", "fail"), ("good", "")):
+            app._SANTE.clear()
+            self.assertEqual(self.health({"state": state}), shown)
+
+    def test_smartctl_report_of_a_usb_enclosure_counts(self):
+        app._SMART_BERICHT["/dev/sdq"] = (0.0, "report", {"state": "warn"}, "1")
+        self.assertEqual(self.health(None), "warn")
+        app._SANTE.clear()
+        self.assertEqual(self.health(None, seq="2"), "", "the report belongs to another drive")
+
+    def test_another_drive_with_the_same_name_starts_clean(self):
+        self.assertEqual(self.health({"state": "fail"}, seq="1"), "fail")
+        self.assertEqual(self.health({"state": "fail"}, seq="1"), "fail")
+        self.assertEqual(self.health({"state": "good"}, seq="2"), "")
+
+
 class LiveLists(unittest.TestCase):
     """The lists and values the window keeps between two readings."""
     @classmethod
@@ -173,12 +289,54 @@ class LiveLists(unittest.TestCase):
         self.backend._setDisks([drive, other])
         for device in ("/dev/sdw1", "/dev/sdx1"):
             self.backend._smartSetzen(device, {"state": "good"})
-            app._SMART_BERICHT[device[:-1]] = (0.0, "report", {"state": "good"})
+            app._SMART_BERICHT[device[:-1]] = (0.0, "report", {"state": "good"}, "")
         self.backend._setDisks([other])
         self.assertEqual(list(self.backend.smartInfo), ["/dev/sdx1"])
         self.assertEqual(list(app._SMART_BERICHT), ["/dev/sdx"])
         self.assertNotIn("/dev/sdw1", self.backend._smartZeit)   # the next drive with this name is read at once
         app._SMART_BERICHT.clear()
+
+    def test_two_clicks_ask_for_the_password_once(self):
+        started, release, runs = app.threading.Event(), app.threading.Event(), []
+
+        def read(_device, _base, run):
+            runs.append(run)
+            started.set()
+            release.wait(5)
+        with mock.patch.object(self.backend, "_smartLesen", read):
+            first = app.threading.Thread(target=self.backend._smart, args=("/dev/sdq1", False))
+            first.start()
+            started.wait(5)
+            self.backend._smart("/dev/sdq1", True)   # second click while the first still waits: returns at once
+            release.set()
+            first.join(5)
+            self.assertEqual(runs, [{"bericht": True}])   # one run, but the report window is wanted now
+            self.backend._smart("/dev/sdq1", True)
+        self.assertEqual(len(runs), 2, "a later click works again")
+
+    def test_input_is_checked_before_a_dialog_closes(self):
+        check = self.backend.networkError
+        self.assertEqual(check("nas", "media", "me", "", False), "")
+        for host, share, user, password, remember in (("", "media", "me", "", False), ("na s", "media", "me", "", False),
+                                                      ("nas", "", "me", "", False), ("nas", "media", "", "", False),
+                                                      ("nas", "media", "a@b", "", False), ("nas", "media", "me", "", True)):
+            self.assertNotEqual(check(host, share, user, password, remember), "", (host, share, user))
+        self.assertEqual(self.backend.volumeNameError("exfat", "STICK"), "")
+        self.assertNotEqual(self.backend.volumeNameError("vfat", "far too long for FAT"), "")
+        self.assertNotEqual(self.backend.volumeNameError("iso9660", "x"), "")
+
+    def test_low_space_is_judged_like_the_bar(self):
+        """ext4 keeps some space for root: used + free is less than the total."""
+        self.backend._einst["notifications"] = True
+        self.backend._warn = 20
+        sent = []
+        drive = {"device": "/dev/sdq1", "label": "x", "total": 1000, "used": 760, "free": 190}
+        with mock.patch.object(app, "desktop_benachrichtigung", lambda *a: sent.append(a)):
+            self.backend._warnungenPruefen([drive])
+            self.assertNotIn(("platz", "/dev/sdq1"), self.backend._gemeldet)
+            self.backend._warnungenPruefen([dict(drive, used=800, free=150)])
+            self.assertIn(("platz", "/dev/sdq1"), self.backend._gemeldet)
+        self.backend._einst["notifications"] = False
 
     def test_scan_program_is_never_searched_in_the_window_thread(self):
         threads = []

@@ -38,6 +38,10 @@ parser.add_argument("--color-scheme", help="KDE .colors file (needs the KDE plat
 parser.add_argument("--icon-theme", help="name of an installed icon theme")
 parser.add_argument("--opengl", action="store_true", help="draw with OpenGL (shadows and effects, for pictures)")
 parser.add_argument("--wait", type=int, default=2500, help="milliseconds to wait after the drives are listed")
+parser.add_argument("--steps", help="""JSON list of steps after the drives are listed: ["key", "Shift+F10"] presses a key,
+                    ["qml", "expression"] evaluates one (results in "steps"), ["shot", "out.png"] saves a picture""")
+parser.add_argument("--font-size", type=int, help="size of the system font in points")
+parser.add_argument("--no-animations", action="store_true", help="animation speed \"instant\" as in the system settings")
 args = parser.parse_args()
 
 # ---- isolate: must happen before the application module is imported --------------------------------------------------
@@ -75,6 +79,8 @@ if args.icon_theme:
         kdeglobals.add_section("Icons")
     kdeglobals.set("Icons", "Theme", args.icon_theme)
     os.environ["QT_QPA_PLATFORMTHEME"] = "kde"
+if args.no_animations:
+    kdeglobals["KDE"] = {**(kdeglobals["KDE"] if kdeglobals.has_section("KDE") else {}), "AnimationDurationFactor": "0"}
 if kdeglobals.sections():
     with open(os.path.join(os.environ["XDG_CONFIG_HOME"], "kdeglobals"), "w", encoding="utf-8") as f:
         kdeglobals.write(f, space_around_delimiters=False)
@@ -96,6 +102,8 @@ computer = FakeComputer()
 computer.install()
 
 from PyQt6.QtCore import QTimer, qInstallMessageHandler   # noqa: E402
+from PyQt6.QtGui import QFont, QKeySequence   # noqa: E402
+from PyQt6.QtTest import QTest   # noqa: E402
 from PyQt6.QtQml import QQmlEngine, QQmlExpression   # noqa: E402
 from PyQt6.QtQuick import QQuickWindow   # noqa: E402
 from PyQt6.QtWidgets import QApplication   # noqa: E402
@@ -196,6 +204,27 @@ def done():
     os._exit(0)
 
 
+def run_steps(steps):
+    """One step every 250 ms, so that menus and dialogs have time to open."""
+    if not steps:
+        finish()
+        return
+    kind, value = steps[0]
+    try:
+        if kind == "key":
+            combination = QKeySequence(value)[0]
+            target = QApplication.focusWindow() or window()
+            getattr(QTest, "keyClick")(target, combination.key(), combination.keyboardModifiers())
+        elif kind == "qml":
+            report.setdefault("steps", []).append(json.loads(qml("JSON.stringify([%s])" % value))[0])
+        elif kind == "shot":
+            window().grabWindow().save(value)
+    except Exception as error:
+        report["error"] = "%s %r: %r" % (kind, value, error)
+        done()
+    QTimer.singleShot(250, lambda: run_steps(steps[1:]))
+
+
 def act():
     try:
         report["drives"] = json.loads(qml("JSON.stringify(backend.disks.map(d => d.label))"))
@@ -220,7 +249,7 @@ def act():
     except Exception as error:
         report["error"] = repr(error)
         done()
-    QTimer.singleShot(args.wait, finish)
+    QTimer.singleShot(args.wait, lambda: run_steps(json.loads(args.steps or "[]")))
 
 
 waited = [0]
@@ -245,6 +274,10 @@ real_exec = QApplication.exec
 
 
 def exec_with_script(*_args):
+    if args.font_size:
+        font = QFont(QApplication.font())
+        font.setPointSize(args.font_size)
+        QApplication.setFont(font)
     QTimer.singleShot(250, wait_for_drives)
     QTimer.singleShot(60000, done)
     return real_exec()

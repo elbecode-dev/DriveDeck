@@ -84,6 +84,53 @@ class Window(unittest.TestCase):
         self.check(report)
         self.assertTrue(report["dialogVisible"])
 
+    def steps(self, steps, *args):
+        report = start("--steps", json.dumps(steps), *args)
+        self.check(report)
+        return report["steps"]
+
+    def test_settings_fit_into_a_small_window(self):
+        result = self.steps([["qml", 'win.openSettings("")'],
+                             ["qml", "settingsDialogLoader.item.height <= win.height && settingsDialogLoader.item.y >= 0"],
+                             ["qml", "settingsDialogLoader.item.contentItem.contentHeight > settingsDialogLoader.item.contentItem.height"],
+                             ["key", "F2"], ["qml", "renameDialog.visible"]], "--size", "850x584")
+        self.assertEqual(result[1:], [True, True, False])
+
+    def test_compact_toolbar_never_leaves_its_place(self):
+        for points, size in ((10, "800x520"), (14, "800x520"), (14, "1500x800"), (10, "1100x700")):
+            with self.subTest(points=points, size=size):
+                overflow = ("(function() { let right = 0, n = 0; for (const c of compactRow.children) if (c.visible && c.width > 0) {"
+                            " right = Math.max(right, c.x + c.width); n += c.usable !== undefined ? 1 : 0 }"
+                            " return [right <= compactRow.Layout.maximumWidth + 1, n > 1, mehrKnopf.visible, compactRow.grenze] })()")
+                fits, buttons, more, limit = self.steps([["qml", "backend.setCompactToolbar(true)"], ["qml", overflow]],
+                                                        "--font-size", str(points), "--size", size)[-1]
+                self.assertTrue(fits and buttons)
+                self.assertEqual(more, limit < 13)
+
+    def test_a_stick_can_be_removed_without_a_mouse(self):
+        name = '(win.activeFocusItem ? win.activeFocusItem.objectName : "")'
+        result = self.steps([["qml", 'win.selectedKey = "/media/demo/Stick"'], ["key", "Tab"], ["key", "Tab"], ["key", "Tab"],
+                             ["qml", name], ["key", "Escape"], ["qml", "[keyHandler.activeFocus, win.selectedKey]"],
+                             ["key", "Menu"], ["qml", 'String(win.activeFocusItem).indexOf("MenuItem") >= 0'], ["key", "Escape"],
+                             ["key", "Shift+F10"], ["qml", 'String(win.activeFocusItem).indexOf("MenuItem") >= 0'], ["key", "Escape"],
+                             ["qml", "keyHandler.activeFocus"]], "--size", "1600x900")
+        self.assertEqual(result[1:], ["inspAction_eject", [True, "/media/demo/Stick"], True, True, True])
+
+    def test_instant_animation_speed_stops_all_motion(self):
+        self.assertEqual(self.steps([["qml", "[win.bewegung, win.animMs, win.fliessend, win.dauer(600)]"]], "--no-animations"),
+                         [[False, 0, False, 0]])
+
+    def test_network_dialog_keeps_wrong_input(self):
+        ok = "addNetDialogLoader.item.standardButton(QQC2.Dialog.Ok).enabled"
+        host = "win.activeFocusItem.text"
+        result = self.steps([["qml", 'barRoot.runCmd("add")'], ["qml", ok], ["qml", host + ' = "smb://me@nas/media"'], ["qml", ok],
+                             ["qml", host + ' = "na s"'], ["qml", ok]])
+        self.assertEqual([result[1], result[3], result[5]], [False, True, False])
+
+    def test_drive_kinds_are_translated(self):
+        self.assertEqual(self.steps([["qml", '["usb-stick", "usb-ssd"].map(win.artText)']], "--lang", "de_DE"),
+                         [["USB-Stick", "Externe SSD"]])
+
 
 if __name__ == "__main__":
     unittest.main()

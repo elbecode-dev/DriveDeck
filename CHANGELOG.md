@@ -10,6 +10,34 @@ hidden and everything else works).
 
 ---
 
+## 3.1.1 – 2026-12-23
+
+A bug-fix release: the 20 errors found in a full audit of 3.1.0.
+
+### Fixed
+- **"Safely remove" could suggest unplugging a drive that was still in use.** All partitions of the drive are now unmounted and
+  encrypted containers locked before it is powered off, and the hint "You can still unplug it" only appears when nothing on the
+  drive is in use any more.
+- **Your own Dolphin bookmarks could disappear** at the start of the program when their address or title contained `drivedeck-`.
+  Only entries with the program's own ID are touched now.
+- **Settings** no longer run out of a small window: the content scrolls.
+- **Compact toolbar:** buttons that do not fit (small window, large font) move into a "More" menu instead of leaving the bar.
+- **Keyboard:** the Menu key and Shift+F10 open the context menu of the selected card or sidebar row, and Tab reaches the buttons
+  of the inspector. Unmounting, ejecting and disconnecting no longer need a mouse. Enter on an unreachable share says so, and F2
+  and Ctrl+, no longer open a second dialog on top of another one.
+- **SMART:** the card and the notification judge a drive like the inspector, including `smartctl` reports of USB enclosures. Values of
+  a drive no longer stick to another one with the same device name. A double click asks for the password only once.
+- **Dialogs:** wrong input when adding a share or renaming a volume is reported before the dialog closes, so nothing is lost.
+- The low space notification uses the same value as the bar.
+- A double click on a drive that is not mounted in the sidebar no longer opens an empty Dolphin window.
+- Names of drives and shares are always shown as plain text.
+- **Colours:** the keyboard focus ring reaches 3 : 1, text, status and rate colours 4.5 : 1 on medium-dark schemes such as Nordic too.
+- **Animation speed "Instant"** in the system settings now stops all motion in the program.
+- Drive kinds, data units and the uptime are translated.
+- `install.sh` no longer promises fan presets that do not exist.
+
+---
+
 ## 3.1.0 – 2026-12-23
 
 The System information window follows the new look, and SMART values of internal NVMe drives no longer ask for a password.

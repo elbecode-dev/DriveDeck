@@ -355,7 +355,7 @@ if [ "$EXTRAS" = 1 ] && [ "$DEPS" = 1 ] && [ -t 0 ] && [ -t 1 ] && { [ "$(id -u)
     if [ "$offered" = 1 ]; then echo; fi
     # never set up automatically : a fan curve depends on your hardware
     if ! { command -v systemctl >/dev/null && systemctl is-active --quiet fancontrol 2>/dev/null; }; then
-        echo "Fan curves: DriveDeck shows whether the BIOS or fancontrol controls the fans and offers simple presets."
+        echo "Fan curves: DriveDeck shows whether the BIOS or fancontrol controls the fans."
         echo "For your own curve, run  sudo pwmconfig  once and then  sudo systemctl enable --now fancontrol"
         echo "(both come with lm_sensors; on Debian and Ubuntu install the fancontrol package)."
     fi
