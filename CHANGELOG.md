@@ -10,7 +10,9 @@ hidden and everything else works).
 
 ---
 
-## Unreleased
+## 3.1.0 – 2026-12-23
+
+The System information window follows the new look, and SMART values of internal NVMe drives no longer ask for a password.
 
 ### Changed
 - **System information** has the look of the main window: glass cards with shadows, background lights, larger device symbols, a

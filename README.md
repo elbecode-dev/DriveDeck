@@ -69,6 +69,14 @@ Folders, drives, network shares, printers and a full hardware inspector – in o
 
 ## 🆕 What's new
 
+**3.1.0**
+
+- 🖥️ **System information in the new look:** glass cards, soft lights, larger device symbols and usage bars, just like the
+  main window.
+- 🔧 **Fixes:** SMART values of internal NVMe drives no longer ask for the administrator password when the system service
+  udisks2 has lost track of the drive – the warning for failing drives works again in that case too. Long labels in the
+  inspector no longer break inside a word.
+
 **3.0.0 – the big redesign**
 
 - 🎨 **A completely new look:** drives, folders, network locations and printers sit on glass cards with soft shadows and
@@ -390,6 +398,10 @@ The window remembers its size, supports 13 languages and uses your own system co
 <br>
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
+
+### 3.1.0 – 2026-12-23
+
+The System information window in the new look; SMART of internal NVMe drives without a password again when udisks2 has lost the link to the drive; no more labels broken inside a word.
 
 ### 3.0.0 – 2026-12-23
 
