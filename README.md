@@ -407,6 +407,10 @@ The System information window in the new look; SMART of internal NVMe drives wit
 
 The big redesign: glass cards, glowing usage bars, gliding graphs, a calmer toolbar with show/hide pills and coloured sidebar icons. All functions and settings stay.
 
+### 2.8.4 – 2026-12-23
+
+Bug fix for the look of 2.8: SMART of internal NVMe drives without a password again when udisks2 has lost the link to the drive, and the warning for failing drives works in that case too.
+
 ### 2.8.3 – 2026-12-22
 
 Far fewer frames and much less CPU while idle (warning pulses and bar animations), quicker load bars and a slightly faster start.

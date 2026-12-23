@@ -58,6 +58,17 @@ and the dialogs keep their layout.
 
 ---
 
+## 2.8.4 – 2026-12-23
+
+A bug-fix release for everyone who stays with the look of 2.8. The new look and this fix are in 3.1.0.
+
+### Fixed
+- **SMART values of internal NVMe drives asked for the administrator password** when udisks2 had lost the link between a partition
+  and its drive (`Drive` is `/`). The drive is now found by serial number and model. The warning for failing drives and the
+  temperature without a kernel sensor use the same way and work again too.
+
+---
+
 ## 2.8.3 – 2026-12-22
 
 A smoothness release. Nothing looks different; DriveDeck draws far fewer frames while you are not touching it.
