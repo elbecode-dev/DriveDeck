@@ -1608,3 +1608,9 @@ msgstr "„{name}“ kann nur ein Administrator trennen, weil die Freigabe nicht
 
 msgid "“{name}” is not responding. Check that it is turned on and connected to the network."
 msgstr "„{name}“ antwortet nicht. Prüfen Sie, ob das Gerät eingeschaltet und mit dem Netzwerk verbunden ist."
+
+msgid "{label} was unmounted but could not be powered off:\n{detail}\n\nDo not unplug it yet: the drive may still be in use."
+msgstr "{label} wurde ausgehängt, konnte aber nicht ausgeschaltet werden:\n{detail}\n\nZiehen Sie es noch nicht ab: Das Laufwerk ist möglicherweise noch in Benutzung."
+
+msgid "The drive did not answer in time."
+msgstr "Das Laufwerk hat nicht rechtzeitig geantwortet."

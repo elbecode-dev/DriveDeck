@@ -1608,3 +1608,9 @@ msgstr "Somente um administrador pode desconectar “{name}”, porque não est�
 
 msgid "“{name}” is not responding. Check that it is turned on and connected to the network."
 msgstr "“{name}” não está respondendo. Verifique se está ligado e conectado à rede."
+
+msgid "{label} was unmounted but could not be powered off:\n{detail}\n\nDo not unplug it yet: the drive may still be in use."
+msgstr "{label} foi desmontado, mas não foi possível desligá-lo:\n{detail}\n\nNão o desconecte ainda: a unidade pode ainda estar em uso."
+
+msgid "The drive did not answer in time."
+msgstr "A unidade não respondeu a tempo."

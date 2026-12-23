@@ -1608,3 +1608,9 @@ msgstr "Alleen een beheerder kan ‘{name}’ ontkoppelen, omdat het niet voor g
 
 msgid "“{name}” is not responding. Check that it is turned on and connected to the network."
 msgstr "‘{name}’ reageert niet. Controleer of het is ingeschakeld en met het netwerk is verbonden."
+
+msgid "{label} was unmounted but could not be powered off:\n{detail}\n\nDo not unplug it yet: the drive may still be in use."
+msgstr "{label} is ontkoppeld, maar kon niet worden uitgeschakeld:\n{detail}\n\nKoppel het nog niet los: het station is mogelijk nog in gebruik."
+
+msgid "The drive did not answer in time."
+msgstr "Het station heeft niet op tijd geantwoord."

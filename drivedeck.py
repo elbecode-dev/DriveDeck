@@ -337,6 +337,33 @@ def get_base_disk_device(device):
     return "/dev/" + m.group(1) if m else device
 
 
+def platte_in_gebrauch(base):
+    """Was auf einer ganzen Platte noch benutzt wird : ([(Gerät, Einhängepunkt)…], [offene LUKS-Container…]), auch in
+    verschlüsselten Bereichen und LVM. None, wenn lsblk nichts sagt : dann gilt die Platte nicht als frei."""
+    for spalte in ("MOUNTPOINTS", "MOUNTPOINT"):   # MOUNTPOINTS : util-linux 2.37 et plus récent
+        try:
+            r = subprocess.run(["lsblk", "-J", "-o", "PATH,TYPE," + spalte, base], capture_output=True, text=True, timeout=5)
+            baum = json.loads(r.stdout)["blockdevices"] if r.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+            baum = None
+        if baum:
+            break
+    else:
+        return None
+    belegt, container = [], []
+
+    def gehen(knoten, eltern):
+        punkte = knoten.get("mountpoints") or [knoten.get("mountpoint")]
+        belegt.extend((knoten.get("path") or "", p) for p in punkte if p)
+        if knoten.get("type") == "crypt" and eltern:
+            container.append(eltern)
+        for kind in knoten.get("children") or []:
+            gehen(kind, knoten.get("path") or "")
+    for knoten in baum:
+        gehen(knoten, "")
+    return belegt, container
+
+
 def _vrai(valeur):
     return str(valeur).strip().lower() in ("1", "true")
 
@@ -1142,6 +1169,7 @@ def net_url(loc):
 PLACES = os.path.expanduser("~/.local/share/user-places.xbel")
 # Bewusst unverändert : so findet das Programm die schon angelegten Dolphin-Favoriten weiter und kann sie sauber entfernen.
 PLACES_TAG = "drivedeck-"
+PLACES_ID = re.compile(r"<ID>\s*" + PLACES_TAG + r"[0-9a-f]{10}\s*</ID>")
 
 
 def _sync_places(locs):
@@ -1156,8 +1184,8 @@ def _sync_places(locs):
         return
     from xml.sax.saxutils import escape
 
-    def enlever(m):
-        return "" if PLACES_TAG in m.group(0) else m.group(0)
+    def enlever(m):   # nur die eigene Kennung zählt : « drivedeck-… » in Adresse oder Titel gehört dem Benutzer
+        return "" if PLACES_ID.search(m.group(0)) else m.group(0)
 
     base = re.sub(r'[ \t]*<bookmark href="[^"]*">(?:(?!</bookmark>).)*</bookmark>[ \t]*\n?',
                   enlever, texte, flags=re.S)
@@ -6457,38 +6485,61 @@ class Backend(QObject):
                          daemon=True).start()
 
     def _eject(self, device, label):
+        """Sicher entfernen : alle Partitionen der Platte aushängen, verschlüsselte Bereiche schließen, dann abschalten.
+        « Du kannst es abziehen » steht nur da, wenn nachweislich nichts mehr in Gebrauch ist."""
         titre = tr("Cannot eject")
+        base = get_base_disk_device(device)
+
+        def befehl(verb, ziel, limit):
+            return subprocess.run(["udisksctl", verb, "-b", ziel], capture_output=True, text=True, timeout=limit)
+
+        belegt, container = platte_in_gebrauch(base) or ([], [])
+        system = any(p == "/" for _, p in belegt)   # das laufende System liegt auf dieser Platte : nur das gewählte Volume aushängen
+        ziele = [device] + ([] if system else list(dict.fromkeys(g for g, _ in belegt if g != device)))
+        for ziel in ziele:
+            # dasselbe Volume kann mehrfach eingehängt sein (btrfs-Subvolumes) : je Einhängepunkt ein Aufruf
+            for _ in range(max(1, sum(1 for g, _ in belegt if g == ziel))):
+                try:
+                    result = befehl("unmount", ziel, 30)
+                except FileNotFoundError:
+                    self.messageRequested.emit(
+                        titre, tr("The udisksctl command was not found on this system."))
+                    return
+                except (subprocess.SubprocessError, OSError):
+                    self.messageRequested.emit(
+                        titre, tr("Unmounting {label} timed out.").format(label=label))
+                    return
+                if result.returncode != 0:
+                    detail = result.stderr.strip() or tr("unknown error")
+                    self.messageRequested.emit(
+                        titre,
+                        tr("Could not unmount {label}:\n{detail}\n\n"
+                           "Check that no file is still open on this drive.").format(label=label, detail=detail))
+                    self._diskWake.set()
+                    return
+        detail = ""
         try:
-            result = subprocess.run(
-                ["udisksctl", "unmount", "-b", device],
-                capture_output=True, text=True, timeout=15)
-        except FileNotFoundError:
-            self.messageRequested.emit(
-                titre, tr("The udisksctl command was not found on this system."))
-            return
-        except (subprocess.SubprocessError, OSError):
-            self.messageRequested.emit(
-                titre, tr("Unmounting {label} timed out.").format(label=label))
-            return
-        if result.returncode != 0:
-            detail = result.stderr.strip() or tr("unknown error")
-            self.messageRequested.emit(
-                titre,
-                tr("Could not unmount {label}:\n{detail}\n\n"
-                   "Check that no file is still open on this drive.").format(label=label, detail=detail))
-            return
-        try:
-            result = subprocess.run(
-                ["udisksctl", "power-off", "-b", get_base_disk_device(device)],
-                capture_output=True, text=True, timeout=15)
-            if result.returncode != 0:
-                detail = result.stderr.strip() or tr("unknown error")
-                self.messageRequested.emit(
-                    tr("Partial eject"),
-                    tr("{label} was unmounted but could not be powered off:\n{detail}\n\n"
-                       "You can still unplug it.").format(label=label, detail=detail))
-        except (OSError, subprocess.SubprocessError):
-            pass
+            for ziel in [] if system else container:   # LUKS : offene Container schließen, sonst bleibt die Platte in Gebrauch
+                result = befehl("lock", ziel, 30)
+                detail = detail or (result.stderr.strip() if result.returncode != 0 else "")
+            result = befehl("power-off", base, 30)
+            if result.returncode == 0:
+                return
+            detail = result.stderr.strip() or detail or tr("unknown error")
+        except subprocess.TimeoutExpired:
+            detail = tr("The drive did not answer in time.")
+        except (OSError, subprocess.SubprocessError) as e:
+            detail = str(e)
+        finally:
+            self._diskWake.set()
+        rest = platte_in_gebrauch(base)
+        if rest is not None and not rest[0] and not rest[1]:
+            text = tr("{label} was unmounted but could not be powered off:\n{detail}\n\n"
+                      "You can still unplug it.")
+        else:
+            text = tr("{label} was unmounted but could not be powered off:\n{detail}\n\n"
+                      "Do not unplug it yet: the drive may still be in use.")
+        self.messageRequested.emit(tr("Partial eject"), text.format(label=label, detail=detail))
 
     @pyqtSlot(str)
     def showSmart(self, device):
@@ -14275,7 +14326,7 @@ QQC2.ApplicationWindow {
 """
 
 
-APP_VERSION = '2.8.4'
+APP_VERSION = '2.8.5'
 APP_AUTEUR = """Original Copyright (C) 2026 naykkalak
 Modified and maintained by Christian (2026), with help from his son Leon"""
 APP_LICENCE = 'GPL-3.0-or-later'

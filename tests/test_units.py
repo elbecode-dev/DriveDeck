@@ -149,6 +149,91 @@ class LostDriveLink(unittest.TestCase):
         self.assertEqual(self.drive(["S1"], disk=(None, None)), "")
 
 
+class SafeRemoval(unittest.TestCase):
+    """A drive may only be called safe to unplug when nothing on it is in use any more."""
+    def eject(self, power_off, busy=(), crypt=False, lsblk_works=True, second="/media/b"):
+        """Run _eject on a stick with two mounted partitions; returns (udisksctl calls, messages)."""
+        mounted = {"/dev/sdq1": "/media/a", "/dev/sdq2": second}
+        calls, messages = [], []
+
+        def run(args, **_kwargs):
+            if args[0] == "lsblk":
+                if not lsblk_works:
+                    return app.subprocess.CompletedProcess(args, 1, "", "error")
+                parts = [{"path": p, "type": "part", "mountpoints": [mounted.get(p)]} for p in ("/dev/sdq1", "/dev/sdq2")]
+                if crypt:
+                    parts.append({"path": "/dev/sdq3", "type": "part", "mountpoints": [None], "children": [
+                        {"path": "/dev/mapper/x", "type": "crypt", "mountpoints": [None]}]})
+                return app.subprocess.CompletedProcess(args, 0, json.dumps({"blockdevices": [
+                    {"path": "/dev/sdq", "type": "disk", "mountpoints": [None], "children": parts}]}), "")
+            verb, target = args[1], args[3]
+            calls.append((verb, target))
+            if verb == "unmount" and target in busy:
+                return app.subprocess.CompletedProcess(args, 1, "", "target is busy")
+            if verb == "unmount":
+                mounted.pop(target, None)
+            if verb == "power-off":
+                return app.subprocess.CompletedProcess(args, *power_off)
+            return app.subprocess.CompletedProcess(args, 0, "", "")
+
+        class Fake:
+            messageRequested = mock.Mock(emit=lambda title, text: messages.append((title, text)))
+            _diskWake = app.threading.Event()
+        with mock.patch.object(app.subprocess, "run", run):
+            app.Backend._eject(Fake(), "/dev/sdq1", "STICK")
+        return calls, messages
+
+    def test_every_partition_is_unmounted_before_power_off(self):
+        calls, messages = self.eject((0, "", ""), crypt=True)
+        self.assertEqual(calls, [("unmount", "/dev/sdq1"), ("unmount", "/dev/sdq2"), ("lock", "/dev/sdq3"),
+                                 ("power-off", "/dev/sdq")])
+        self.assertEqual(messages, [])
+
+    def test_a_busy_partition_stops_everything(self):
+        calls, messages = self.eject((0, "", ""), busy=("/dev/sdq2",))
+        self.assertNotIn(("power-off", "/dev/sdq"), calls)
+        self.assertEqual(len(messages), 1)
+        self.assertNotIn("unplug", messages[0][1])
+
+    def test_the_running_system_is_left_alone(self):
+        calls, messages = self.eject((1, "", "in use"), crypt=True, second="/")
+        self.assertEqual([c for c in calls if c[0] != "power-off"], [("unmount", "/dev/sdq1")])
+        self.assertIn("Do not unplug it yet", messages[0][1])
+
+    def test_unplugging_is_only_suggested_when_nothing_is_in_use(self):
+        _calls, messages = self.eject((1, "", "not supported"))
+        self.assertIn("You can still unplug it", messages[0][1])
+        for crypt, lsblk_works in ((True, True), (False, False)):   # still unlocked; state unknown
+            _calls, messages = self.eject((1, "", "in use"), crypt=crypt, lsblk_works=lsblk_works)
+            self.assertIn("Do not unplug it yet", messages[0][1], (crypt, lsblk_works))
+
+
+class DolphinPlaces(unittest.TestCase):
+    def test_only_own_bookmarks_are_replaced(self):
+        def bookmark(href, title, ident):
+            return ' <bookmark href="%s">\n  <title>%s</title>\n  <info><metadata><ID>%s</ID></metadata></info>\n </bookmark>\n' % (
+                href, title, ident)
+        own = bookmark("smb://nas/old", "old", "drivedeck-0123456789")
+        users = [bookmark("file:///home/x/drivedeck-backup", "Backup", "1700000000/1"),
+                 bookmark("file:///home/x/y", "drivedeck-notes", "1700000000/2")]
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        path = os.path.join(folder, "user-places.xbel")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('<xbel xmlns:bookmark="x">\n' + own + "".join(users) + "</xbel>\n")
+        with mock.patch.object(app, "PLACES", path):
+            app._sync_places([{"name": "", "host": "nas", "share": "new", "user": "me"}])
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            for entry in users:
+                self.assertIn(entry, text)
+            self.assertNotIn("smb://nas/old", text)
+            self.assertIn("smb://me@nas/new", text)
+            app._sync_places([])   # and its own new entry can be found again
+            with open(path, encoding="utf-8") as f:
+                self.assertNotIn("smb://", f.read())
+
+
 class LiveLists(unittest.TestCase):
     """The lists and values the window keeps between two readings."""
     @classmethod

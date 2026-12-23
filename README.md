@@ -69,6 +69,11 @@ Folders, drives, network shares, printers and a full hardware inspector – in o
 
 ## 🆕 What's new
 
+**2.8.5**
+
+- 🛟 **Safer:** "Safely remove" unmounts every partition of a drive and only says that you can unplug it when nothing on it is in
+  use any more. Your own Dolphin bookmarks with `drivedeck-` in their name or address are never touched.
+
 **2.8.4**
 
 - 🔧 **Fix:** SMART values of internal NVMe drives no longer ask for the administrator password when the system service
@@ -386,6 +391,10 @@ The window remembers its size, supports 13 languages and uses your own system co
 <br>
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
+
+### 2.8.5 – 2026-12-23
+
+Bug fixes for the look of 2.8: safe removal of drives with several partitions, and own Dolphin bookmarks are kept.
 
 ### 2.8.4 – 2026-12-23
 

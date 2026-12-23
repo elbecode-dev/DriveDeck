@@ -1608,3 +1608,9 @@ msgstr "“{name}” normal kullanıcılar için ayarlanmadığından (/etc/fsta
 
 msgid "“{name}” is not responding. Check that it is turned on and connected to the network."
 msgstr "“{name}” yanıt vermiyor. Açık ve ağa bağlı olduğunu denetleyin."
+
+msgid "{label} was unmounted but could not be powered off:\n{detail}\n\nDo not unplug it yet: the drive may still be in use."
+msgstr "{label} bağlantısı kesildi ancak kapatılamadı:\n{detail}\n\nHenüz çıkarmayın: sürücü hâlâ kullanımda olabilir."
+
+msgid "The drive did not answer in time."
+msgstr "Sürücü zamanında yanıt vermedi."

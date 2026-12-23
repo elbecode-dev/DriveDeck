@@ -1608,3 +1608,9 @@ msgstr "Solo un amministratore può disconnettere «{name}», perché non è con
 
 msgid "“{name}” is not responding. Check that it is turned on and connected to the network."
 msgstr "«{name}» non risponde. Verifica che sia acceso e collegato alla rete."
+
+msgid "{label} was unmounted but could not be powered off:\n{detail}\n\nDo not unplug it yet: the drive may still be in use."
+msgstr "{label} è stato smontato ma non è stato possibile spegnerlo:\n{detail}\n\nNon scollegarlo ancora: l'unità potrebbe essere ancora in uso."
+
+msgid "The drive did not answer in time."
+msgstr "L'unità non ha risposto in tempo."

@@ -1608,3 +1608,9 @@ msgstr "Tylko administrator może rozłączyć „{name}”, ponieważ udział n
 
 msgid "“{name}” is not responding. Check that it is turned on and connected to the network."
 msgstr "„{name}” nie odpowiada. Sprawdź, czy jest włączony i połączony z siecią."
+
+msgid "{label} was unmounted but could not be powered off:\n{detail}\n\nDo not unplug it yet: the drive may still be in use."
+msgstr "{label} został odmontowany, ale nie udało się go wyłączyć:\n{detail}\n\nNie odłączaj go jeszcze: dysk może być nadal używany."
+
+msgid "The drive did not answer in time."
+msgstr "Dysk nie odpowiedział na czas."
