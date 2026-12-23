@@ -1644,8 +1644,8 @@ desktop (size, margins, noise, smoothness).
 - Warning colours returned as strings reached `barTone()` without `r/g/b`: white bars. Now `Qt.color(…)`.
 - Mask threshold 0 filled the graphs completely; 0.5 with a spread of 1.0 gives smooth lines.
 - Noise against colour banding was far too strong and is removed.
-- Qt's animation clock ran fast without vsync, so graphs stopped before the next reading. They follow one `FrameAnimation` with the
-  measured frame time.
+- Qt's animation clock ran fast without vsync, so graphs stopped before the next reading. They follow one clock with the
+  measured time.
 - Pills with a yellow or green accent in the light theme reached 3.3 : 1; `satt()` darkens the accent until it reaches 4.8 : 1.
 - The telemetry tiles and the system card were cut off without the inspector.
 
@@ -1660,6 +1660,20 @@ desktop (size, margins, noise, smoothness).
 - Contrast of the pill text, measured in screenshots: 4.7 : 1 or better with Breeze Light and Dark and accents in blue, yellow, green and red.
 - Memory with software OpenGL settles at 480 MB after repeated folding and sliding (2.8.3: 360 MB). The effect textures are in main memory there.
 
+### GPU load on real hardware
+
+RTX 4080, 2560 × 1440 at 164 Hz, Plasma on Wayland, graphs moving. `nvidia-smi pmon`, mean of 7 to 8 readings of the DriveDeck process.
+The card runs at a low clock here, so the percentages compare the variants and are no absolute load.
+
+| Clock of the graphs | GPU | CPU (one core) |
+|---|---|---|
+| every frame (164 Hz) | 22 % | 21 % |
+| 16 ms | 9 % | 16 % |
+| 33 ms (used now) | 3 to 4 % | 10 % |
+| graphs standing still | 0 % | 2 % |
+
+The graphs move 3 to 7 px per second, so a step of 33 ms is at most 0.23 px. The table above was measured with one step per frame.
+
 ### Checked
 
 - 39 tests, `pyright` 0 errors; more than 1000 random state changes without a QML message.
@@ -1669,7 +1683,7 @@ desktop (size, margins, noise, smoothness).
 
 ### Not verified
 
-GPU load and power draw on real hardware, gliding on screens with other refresh rates, Orca, and Qt versions older than 6.12.
+Power draw, GPU load on other graphics cards, gliding on screens with other refresh rates, Orca, and Qt versions older than 6.12.
 
 ---
 

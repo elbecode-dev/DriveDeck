@@ -26,7 +26,8 @@ A new look for the main window. The hardware window and the dialogs keep their l
 - **Sidebar and inspector:** coloured folder icons, drive size next to the name, name and state of the selected drive in the
   inspector header, actions on top, rarely needed SMART values folded away.
 - **Graphs glide.** The live graphs move continuously between two readings while the window is active; in the background they
-  step once per reading to save power. Rates use a square-root scale so that small values stay visible.
+  step once per reading to save power. They move 30 times per second in steps below one pixel, independent of the refresh rate of
+  the screen. Rates use a square-root scale so that small values stay visible.
 - Sections fold, and sidebar and inspector slide, with a short animation.
 - Own symbol for *Configure DriveDeck*.
 - The properties ring and the preview in the settings use the same colour steps as the cards.

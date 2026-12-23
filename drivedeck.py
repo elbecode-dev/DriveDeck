@@ -7872,11 +7872,21 @@ QQC2.ApplicationWindow {
     readonly property color kartenRand: darkTheme ? Qt.rgba(1, 1, 1, 0.050) : Qt.rgba(0.10, 0.14, 0.22, 0.10)
     // Durchgehend bewegte Anzeigen nur im aktiven Fenster : im Hintergrund springen die Kurven je Messwert und sparen Strom
     readonly property bool fliessend: win.active && win.fensterAktiv && effekte
-    // Gemeinsamer Bildtakt der Kurven mit der gemessenen Bildzeit : unabhängig von der Bildfrequenz gleich schnell
+    // Gemeinsamer Takt der Kurven, 30-mal je Sekunde mit der gemessenen Zeit : sie wandern nur wenige Pixel je Sekunde, jeder
+    // Schritt bleibt unter einem Pixel. Mit jedem Bild eines 164-Hz-Monitors kostete dasselbe die fünffache GPU-Last
     signal bild(real dt)
-    FrameAnimation {
+    Timer {
+        property double vorher: 0
+        interval: 33
+        repeat: true
         running: win.fliessend && (win.inspectorShown || (backend && backend.driveIo))
-        onTriggered: win.bild(Math.min(0.1, smoothFrameTime))
+        onRunningChanged: vorher = 0
+        onTriggered: {
+            const jetzt = Date.now()
+            if (vorher > 0)
+                win.bild(Math.max(0, Math.min(0.1, (jetzt - vorher) / 1000)))
+            vorher = jetzt
+        }
     }
     readonly property bool effekte: GraphicsInfo.api !== GraphicsInfo.Software   // Shader-Effekte brauchen ein Grafik-Backend
     // Textstufen als Farbe statt opacity : gemessen ≥ 4,5 : 1 auf Breeze Hell/Dunkel und dunklen Schemata (WCAG AA, auch 11 px)
