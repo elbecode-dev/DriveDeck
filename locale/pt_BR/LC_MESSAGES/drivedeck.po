@@ -1608,3 +1608,18 @@ msgstr "Somente um administrador pode desconectar “{name}”, porque não est�
 
 msgid "“{name}” is not responding. Check that it is turned on and connected to the network."
 msgstr "“{name}” não está respondendo. Verifique se está ligado e conectado à rede."
+
+msgid "Drives"
+msgstr "Unidades"
+
+msgid "Printers"
+msgstr "Impressoras"
+
+msgid "System info"
+msgstr "Info. sistema"
+
+msgid "Monitor"
+msgstr "Monitor"
+
+msgid "SSD trim"
+msgstr "Trim SSD"

@@ -1608,3 +1608,18 @@ msgstr "「{name}」は通常のユーザー向けに設定されていないた
 
 msgid "“{name}” is not responding. Check that it is turned on and connected to the network."
 msgstr "「{name}」が応答しません。電源が入っていて、ネットワークに接続されていることを確認してください。"
+
+msgid "Drives"
+msgstr "ドライブ"
+
+msgid "Printers"
+msgstr "プリンター"
+
+msgid "System info"
+msgstr "システム情報"
+
+msgid "Monitor"
+msgstr "モニター"
+
+msgid "SSD trim"
+msgstr "SSD Trim"

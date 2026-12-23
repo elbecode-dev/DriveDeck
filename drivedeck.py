@@ -15,6 +15,7 @@ import fcntl
 import gc
 import hashlib
 import ipaddress
+import functools
 import json
 import re
 import shlex
@@ -474,6 +475,34 @@ def disk_icon(names):
         if symbol_vorhanden(n):
             return n
     return names[-1]
+
+
+@functools.lru_cache(maxsize=256)
+def _grosses_symbol(thema, name, wurzeln):
+    """Datei der großen, farbigen Fassung (64, 96, 48 px) eines Ordnersymbols im Thema oder seinen Vorfahren, sonst "".
+    Kleine Fassungen sind oft nur Umrisse ; aus der Datei rechnet Qt das große Bild scharf auf jede Größe."""
+    if not re.fullmatch(r"[A-Za-z0-9._+-]+", name) or not re.fullmatch(r"[^/\\0]+", thema or ""):
+        return ""
+    offen, gesehen = [thema], set()
+    while offen:
+        t = offen.pop(0)
+        if t in gesehen or t in ("hicolor", ""):
+            continue
+        gesehen.add(t)
+        for w in wurzeln:
+            basis = os.path.join(w, t)
+            if not os.path.isdir(basis):
+                continue
+            for g in ("64", "96", "48"):
+                for unter in ("places/" + g, g + "x" + g + "/places", g + "/places", "scalable/places"):
+                    p = os.path.join(basis, unter, name + ".svg")
+                    if os.path.isfile(p):
+                        # Symbole, die KDE nach dem Farbschema einfärbt, müssen über den Namen laufen
+                        return "" if "ColorScheme-" in (_lire_texte(p) or "ColorScheme-") else QUrl.fromLocalFile(p).toString()
+            m = re.search(r"^Inherits=(.*)$", _lire_texte(os.path.join(basis, "index.theme")) or "", re.M)
+            if m:
+                offen += [x.strip() for x in m.group(1).split(",")]
+    return ""
 
 
 def symbole_vorwaermen():
@@ -6649,6 +6678,11 @@ class Backend(QObject):
         if not ok:
             self.messageRequested.emit(titre, detail)
 
+    @pyqtSlot(str, result="QString")
+    def grossesSymbol(self, name):
+        """Datei der großen Fassung eines Ordnersymbols für die Seitenleiste, "" = den Namen verwenden."""
+        return "" if "/" in name else _grosses_symbol(QIcon.themeName(), name, tuple(p for p in QIcon.themeSearchPaths() if not p.startswith(":")))
+
     @pyqtSlot(str)
     def openFolder(self, path):
         if path.startswith("optical:"):
@@ -6720,7 +6754,7 @@ QQC2.ApplicationWindow {
     readonly property bool sysDeko: winDecoInit === true
     flags: sysDeko ? Qt.Window : (Qt.Window | Qt.FramelessWindowHint)
     color: "transparent"
-    readonly property real glassBody: glassFx.active ? 0.93 : 1.0   // Inhalt und Fußzeile
+    readonly property real glassBody: glassFx.active ? 0.985 : 1.0   // Inhalt und Fußzeile
     readonly property bool framed: !sysDeko && visibility !== 4 && visibility !== 5   // eigener Rahmen, weder maximiert noch Vollbild : Rand und Griffe
     readonly property real cornerR: framed ? 12 : 0   // Eckenradius (Python liest ihn für die Blur-Region)
     function toggleMax() {
@@ -6739,28 +6773,17 @@ QQC2.ApplicationWindow {
         property bool selected: false
         property bool pressed: false
         z: -1
-        radius: win.rCard
+        radius: win.rKarte
         opacity: (hovered || selected || pressed) ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-        // dieselbe Sprache wie die Seitenleiste : Hover neutral, Auswahl im Akzent, Drücken eine Stufe kräftiger
-        color: pressed ? (selected ? Qt.alpha(Kirigami.Theme.highlightColor, 0.24) : win.pressFill)
-                       : (selected ? win.selFill(true) : win.hoverFill)
-        Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-        Shape {   // Lichtkante (nur dunkel : auf hellem Grund ist Weiß unsichtbar) : obere Hälfte des Rundrechtecks, 1 px
-            anchors.fill: parent
-            visible: win.darkTheme && gh.opacity > 0
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                strokeColor: Qt.rgba(1, 1, 1, 0.12)
-                strokeWidth: 1
-                fillColor: "transparent"
-                capStyle: ShapePath.RoundCap
-                PathSvg {
-                    path: "M0.5," + gh.radius + " A" + (gh.radius - 0.5) + "," + (gh.radius - 0.5) + " 0 0 1 " + gh.radius + ",0.5 H" + (gh.width - gh.radius)
-                          + " A" + (gh.radius - 0.5) + "," + (gh.radius - 0.5) + " 0 0 1 " + (gh.width - 0.5) + "," + gh.radius
-                }
-            }
+        // Hover : die Karte wird heller ; Auswahl : Verlauf im Akzent mit feinem Rand
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: gh.selected ? Qt.alpha(win.glanzA, gh.pressed ? 0.30 : 0.20) : (gh.pressed ? win.pressFill : win.hoverFill) }
+            GradientStop { position: 1; color: gh.selected ? Qt.alpha(win.glanzA, gh.pressed ? 0.18 : 0.08) : (gh.pressed ? win.pressFill : win.hoverFill) }
         }
+        border.width: 1
+        border.color: gh.selected ? Qt.alpha(win.glanzA, 0.55) : win.kartenRand
     }
     // Sparkline der letzten 60 s : Linie mit weich auslaufender Fläche darunter
     // Label, das beim Kürzen (…) den vollen Text als Tooltip zeigt : Titel, Namen und Statuszeilen mit variabler Länge
@@ -6780,42 +6803,381 @@ QQC2.ApplicationWindow {
         property var values: []
         property real maxV: 100
         property color tone: "#1e88e5"
-        // Die Form liegt in einem Item : so hängt die Breite nicht an der Pfadgröße (sonst Binding-Schleife über implicitWidth)
-        function pts(geschlossen) {
-            var n = values.length, out = [], step = width / 59
-            if (n === 0)
-                return out
-            var x0 = width - (n - 1) * step
-            if (geschlossen)
-                out.push(Qt.point(x0, height))
-            for (let i = 0; i < n; i++)
-                out.push(Qt.point(x0 + i * step, height - 1 - (height - 3) * Math.min(1, values[i] / Math.max(1e-9, maxV))))
-            if (geschlossen)
-                out.push(Qt.point(width, height))
-            return out
+        property color tone2: tone
+        property bool wurzel: false   // Raten : Wurzelmaßstab, sonst verschwindet Kleines neben einer Spitze
+        property real boden: 1   // Luft unter der Nulllinie : in Karten bleibt die Linie von den runden Ecken weg
+        readonly property int fenster: 40   // so viele Messwerte sind zu sehen
+        readonly property real schritt: width / (fenster - 1)
+        // Der neueste Wert entsteht rechts neben dem Rand, dann gleitet das ganze Band bis zum nächsten Messwert nach links.
+        // Je Bild ändert sich nur die Verschiebung, die Kurve selbst wird einmal je Messwert gebaut
+        property real versatz: 0        // Rest des Wegs in Messwerten
+        property real hoehe: 1          // Übergang, wenn sich der Maßstab ändert
+        property double zuletzt: 0
+        property real abstand: 0        // ms zwischen zwei Messwerten
+        property real tempo: 0          // Messwerte je Sekunde
+        property real maxAlt: maxV
+        readonly property bool gleitet: win.fliessend && visible
+        onGleitetChanged: if (!gleitet) versatz = 0
+        onValuesChanged: {
+            const jetzt = Date.now(), takt = Math.max(300, Math.min(4000, jetzt - zuletzt))
+            const erster = zuletzt === 0
+            zuletzt = jetzt
+            if (!gleitet || erster || values.length < 2)
+                return
+            versatz = Math.min(2, versatz + 1)
+            // Tempo aus dem gemittelten Abstand der Messwerte, eine Spur langsamer : das Band steht nie still, bevor der nächste kommt
+            abstand = abstand > 0 ? abstand * 0.7 + takt * 0.3 : takt
+            tempo = versatz / (abstand / 1000 * 1.04)
         }
+        onMaxVChanged: {
+            if (gleitet && maxAlt > 0 && maxV > 0) {
+                const v = maxV / maxAlt
+                hub.stop()
+                hoehe = Math.max(0.3, Math.min(3, hoehe * (wurzel ? Math.sqrt(v) : v)))
+                hub.start()
+            }
+            maxAlt = maxV
+        }
+        Connections {
+            target: win
+            enabled: sp.gleitet && sp.versatz > 0
+            function onBild(dt) { sp.versatz = Math.max(0, sp.versatz - sp.tempo * dt) }
+        }
+        NumberAnimation { id: hub; target: sp; property: "hoehe"; to: 1; duration: 500; easing.type: Easing.OutCubic }
+        function anteil(v) {
+            const a = Math.min(1, Math.max(0, v) / Math.max(1e-9, maxV))
+            return wurzel ? Math.sqrt(a) : a
+        }
+        // Weiche Kurve durch die Messwerte, der letzte am rechten Rand ; vor dem ersten Messwert liegt sie auf der Nulllinie
+        function weg(geschlossen) {
+            const n = Math.min(values.length, fenster + 3), ab = values.length - n, unten = height - boden
+            if (n === 0 || width <= 0)
+                return ""
+            const y = function(i) { return unten - (unten - 3) * anteil(values[ab + i]) }
+            const f = function(v) { return v.toFixed(1) }
+            let x = width - (n - 1) * schritt, vor = y(0), p = ""
+            const links = -3 * schritt
+            if (x > links) {
+                const m = x - schritt / 2
+                p = "M" + f(links) + "," + f(unten) + " H" + f(x - schritt) + " C" + f(m) + "," + f(unten) + " " + f(m) + "," + f(vor) + " " + f(x) + "," + f(vor)
+            } else {
+                p = "M" + f(x) + "," + f(vor)
+            }
+            const start = Math.min(x, links)
+            for (let i = 1; i < n; i++) {
+                const nx = x + schritt, ny = y(i), m = (x + nx) / 2
+                p += " C" + f(m) + "," + f(vor) + " " + f(m) + "," + f(ny) + " " + f(nx) + "," + f(ny)
+                x = nx
+                vor = ny
+            }
+            return geschlossen ? p + " V" + f(height) + " H" + f(start) + " Z" : p
+        }
+        clip: true
         Shape {
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
+            width: sp.width
+            height: sp.height
+            transform: [ Scale { origin.y: sp.height - sp.boden; yScale: sp.hoehe }, Translate { x: sp.versatz * sp.schritt } ]
+            preferredRendererType: Shape.GeometryRenderer   // nur die Fläche, ihre Kante deckt die Linie
             ShapePath {
                 strokeColor: "transparent"
                 fillGradient: LinearGradient {
                     x1: 0; y1: 0; x2: 0; y2: sp.height
-                    GradientStop { position: 0.0; color: Qt.alpha(sp.tone, 0.28) }
-                    GradientStop { position: 1.0; color: Qt.alpha(sp.tone, 0.0) }
+                    GradientStop { position: 0.0; color: Qt.alpha(sp.tone2, 0.50) }
+                    GradientStop { position: 1.0; color: Qt.alpha(sp.tone, 0.04) }
                 }
-                PathPolyline { path: sp.pts(true) }
+                PathSvg { path: sp.weg(true) }
             }
-            ShapePath {
-                strokeColor: sp.tone
-                strokeWidth: 1.5
-                fillColor: "transparent"
-                joinStyle: ShapePath.RoundJoin
-                PathPolyline { path: sp.pts(false) }
+        }
+        Item {   // die Linie ; mit Grafik-Backend nur als Maske für den Verlauf darunter
+            id: spLinie
+            anchors.fill: parent
+            visible: !win.effekte
+            layer.enabled: win.effekte
+            layer.samples: 4
+            Shape {
+                width: sp.width
+                height: sp.height
+                transform: [ Scale { origin.y: sp.height - sp.boden; yScale: sp.hoehe }, Translate { x: sp.versatz * sp.schritt } ]
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeColor: sp.tone
+                    strokeWidth: 1.8
+                    fillColor: "transparent"
+                    joinStyle: ShapePath.RoundJoin
+                    capStyle: ShapePath.RoundCap
+                    PathSvg { path: sp.weg(false) }
+                }
+            }
+        }
+        Rectangle {
+            id: spVerlauf
+            anchors.fill: parent
+            visible: false
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: sp.tone }
+                GradientStop { position: 1; color: sp.tone2 }
+            }
+        }
+        MultiEffect {
+            anchors.fill: parent
+            visible: win.effekte
+            source: spVerlauf
+            maskEnabled: true
+            maskSource: spLinie
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0   // weiche Kanten statt harter Schwelle
+        }
+    }
+    // Füllstandsbalken (Karten, Seitenleiste, Inspector) : anteil 0…1, stufe 0 normal, 1 Warnschwelle, 2 kurz vor voll
+    component CapacityBar: Rectangle {
+        id: cap
+        property real anteil: 0
+        property int stufe: 0
+        implicitHeight: 4
+        radius: height / 2
+        color: Qt.alpha(Kirigami.Theme.textColor, 0.10)   // Spur
+        Item {
+            id: capFill
+            z: 1
+            property real gezeigt: 0
+            property bool gleiten: true   // unter 1 px springt der Balken : sonst 600 ms neu zeichnen für nichts Sichtbares
+            readonly property real ziel: Math.max(0, Math.min(1, cap.anteil))
+            onZielChanged: {
+                gleiten = Math.abs(ziel - gezeigt) * cap.width >= 1
+                gezeigt = ziel
+            }
+            Component.onCompleted: gezeigt = ziel
+            Behavior on gezeigt { enabled: capFill.gleiten; NumberAnimation { id: capLauf; duration: 600; easing.type: Easing.OutCubic } }
+            width: cap.width * gezeigt
+            height: cap.height
+            visible: width > 0
+            Shape {   // als Form gezeichnet : schmale Rechtecke mit Verlauf bekommen sonst eckige Enden
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeColor: "transparent"
+                    fillGradient: LinearGradient {
+                        x1: 0; y1: 0; x2: Math.max(1, capFill.width); y2: 0
+                        GradientStop { position: 0; color: win.barTone(win.stufeA(cap.stufe)) }
+                        GradientStop { position: 1; color: win.barTone(win.stufeB(cap.stufe)) }
+                    }
+                    PathSvg {
+                        path: {
+                            const h = capFill.height, r = Math.min(h, capFill.width) / 2, w = capFill.width, b = h / 2, a = " A" + r + "," + b + " 0 0 1 "
+                            return "M" + r + ",0 H" + (w - r) + a + (w - r) + "," + h + " H" + r + a + r + ",0 Z"
+                        }
+                    }
+                }
+            }
+        }
+        MultiEffect {   // Leuchten : weicher Schein um den gefüllten Teil, über der Spur, unter der Füllung
+            anchors.fill: capFill
+            source: capFill
+            visible: win.effekte && capFill.width > 2 && opacity > 0
+            autoPaddingEnabled: false
+            paddingRect: Qt.rect(24, 24, 24, 24)
+            blurEnabled: true
+            blur: 1.0
+            blurMax: cap.height > 5 ? 24 : 14
+            opacity: capLauf.running ? 0 : (win.darkTheme ? 0.75 : 0.35)
+            Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+        }
+    }
+    // Balken, darunter « … frei von … » links und der Prozentwert rechts (dieselbe Stufe wie der Balken)
+    component SpeicherBlock: ColumnLayout {
+        id: spb
+        property real anteil: 0
+        property int stufe: 0
+        property string text: ""
+        property string frei: ""   // Teil von text, der hervorgehoben wird
+        property bool gefuellt: true   // false : ausgehängt oder ohne Größe, dann nur der Text
+        property bool gedaempft: false
+        property int balkenHoehe: win.z(8)
+        property int px: win.fBody
+        property int pxWert: win.fValue
+        spacing: win.z(10)
+        CapacityBar {
+            visible: spb.gefuellt
+            Layout.fillWidth: true
+            Layout.preferredHeight: spb.balkenHoehe
+            anteil: spb.anteil
+            stufe: spb.stufe
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: win.f(17)
+            Layout.maximumHeight: win.f(17)
+            spacing: 8
+            QQC2.Label {
+                id: spbText
+                Layout.fillWidth: true
+                readonly property string esc: spb.text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                textFormat: Text.StyledText
+                text: spb.frei !== "" && spb.gefuellt && !spb.gedaempft
+                      ? esc.replace(spb.frei, "<font color='" + win.textHell + "'><b>" + spb.frei + "</b></font>") : esc
+                HoverHandler { id: spbHover }
+                QQC2.ToolTip.visible: spbHover.hovered && spbText.truncated
+                QQC2.ToolTip.delay: 400
+                QQC2.ToolTip.text: win.tipPlain(spb.text)
+                font.family: win.uiFont
+                font.pixelSize: spb.px
+                font.features: { "tnum": 1 }
+                color: spb.gedaempft ? win.textTertiary : win.textSecondary
+                elide: Text.ElideRight
+            }
+            QQC2.Label {
+                visible: spb.gefuellt
+                text: Math.round(spb.anteil * 100) + " %"
+                font.family: win.uiFont
+                font.pixelSize: spb.pxWert
+                font.weight: Font.DemiBold
+                font.features: { "tnum": 1 }
+                color: spb.stufe === 0 ? win.glanzText : (win.darkTheme ? Qt.tint(win.stufeB(spb.stufe), Qt.rgba(1, 1, 1, 0.25)) : Qt.darker(win.stufeB(spb.stufe), 1.2))
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text + (spb.stufe > 0 ? ", " + win.trad("Almost full") : "")
+                HoverHandler { id: prozentHover }
+                QQC2.ToolTip.visible: prozentHover.hovered && spb.stufe > 0
+                QQC2.ToolTip.delay: 300
+                QQC2.ToolTip.text: win.trad("Almost full")
             }
         }
     }
-    // Live-Karte im Inspector : Symbol, Titel, Wert (Messschrift, Tabellenziffern), darunter die Sparkline
+    // Pfeil und Rate (Lesen / Empfangen nach unten, Schreiben / Senden nach oben)
+    component RateFeld: RowLayout {
+        id: rf
+        property bool schreiben: false
+        property string text: ""
+        property bool ruhig: false
+        property int px: win.fMeta
+        spacing: 4
+        QQC2.Label {
+            text: rf.schreiben ? "\u2191" : "\u2193"
+            font.family: win.uiFont
+            font.pixelSize: rf.px
+            font.weight: Font.Bold
+            color: rf.schreiben ? win.rateWriteColor : win.rateReadColor
+        }
+        QQC2.Label {
+            Layout.fillWidth: true
+            text: rf.text
+            font.family: win.uiFont
+            font.pixelSize: rf.px
+            font.features: { "tnum": 1 }
+            color: rf.ruhig ? win.textTertiary : win.textSecondary
+        }
+    }
+    // Lesen und Schreiben eines Laufwerks : zwei feste Felder und die Sparkline der letzten 60 s, daneben (Karte) oder
+    // darunter (gestapelt, Inspector). Unter 64 KB/s tritt alles zurück. Die Texte sind string-Eigenschaften : ändert sich
+    // der Wert nicht, wird nichts neu gesetzt oder gelayoutet.
+    component IoLine: Item {
+        id: iol
+        property var daten   // Eintrag aus backend.ioStats oder undefined
+        property bool gestapelt: false   // im Inspector : darunter und in dessen Schriftgröße
+        readonly property int px: gestapelt ? win.fs(12) : win.fMeta
+        readonly property string lesen: daten ? win.rateShort(daten.readRate) : "-"
+        readonly property string schreiben: daten ? win.rateShort(daten.writeRate) : "-"
+        readonly property bool liest: daten !== undefined && daten.readRate > 65536
+        readonly property bool schreibt: daten !== undefined && daten.writeRate > 65536
+        readonly property bool ruhig: !liest && !schreibt
+        readonly property real zeilenH: win.f(16)
+        readonly property real feldB: win.f(80)
+        implicitHeight: gestapelt ? zeilenH + 8 + win.z(40) : zeilenH
+        implicitWidth: 2 * feldB + 8 + 34
+        Accessible.role: Accessible.StaticText
+        Accessible.name: win.trad("Read") + " " + lesen + ", " + win.trad("Write") + " " + schreiben
+        RateFeld { px: iol.px; id: feldL; width: iol.feldB; height: iol.zeilenH; text: iol.lesen; ruhig: !iol.liest }
+        RateFeld { px: iol.px; x: iol.feldB + 8; width: iol.feldB; height: iol.zeilenH; schreiben: true; text: iol.schreiben; ruhig: !iol.schreibt }
+        Item {
+            id: kurve
+            x: iol.gestapelt ? 0 : Math.max(2 * iol.feldB + 16, iol.width - win.f(150))
+            y: iol.gestapelt ? iol.zeilenH + 8 : -2
+            width: Math.max(0, iol.width - x)
+            height: iol.gestapelt ? win.z(40) : iol.zeilenH + 4
+            visible: iol.daten !== undefined && width >= 24
+            readonly property real peak: iol.daten ? Math.max(262144, Math.max.apply(null, iol.daten.read.concat(iol.daten.write))) : 262144
+            Spark { anchors.fill: parent; values: iol.daten ? iol.daten.write : []; maxV: kurve.peak; wurzel: true; tone: win.rateWriteColor; opacity: iol.schreibt ? 0.9 : 0.25 }
+            Spark { anchors.fill: parent; values: iol.daten ? iol.daten.read : []; maxV: kurve.peak; wurzel: true; tone: win.glanzB; tone2: win.glanzA; opacity: iol.ruhig ? 0.85 : 1 }
+        }
+        HoverHandler { id: iolHover }
+        QQC2.ToolTip.visible: iolHover.hovered && iol.daten !== undefined
+        QQC2.ToolTip.delay: 300
+        QQC2.ToolTip.text: iol.daten ? ("\u2193 " + win.rateText(iol.daten.readRate) + "   \u2191 " + win.rateText(iol.daten.writeRate)) : ""
+    }
+    // Fläche einer Laufwerks- oder Netzwerkkarte : liegt unter Hover und Auswahl (GlassHover)
+    component KartenFlaeche: Item {
+        id: kf
+        property bool schatten: true
+        anchors.fill: parent
+        z: -2
+        Item {   // weicher, nach unten versetzter Schlagschatten ; unter der Glasfläche ausgespart, sonst trübt er sie
+            id: kfSchatten
+            readonly property int luft: 40
+            anchors.fill: parent
+            anchors.margins: -luft
+            visible: kf.schatten && win.effekte
+            opacity: win.darkTheme ? 0.26 : 0.10
+            layer.enabled: visible
+            layer.effect: MultiEffect {
+                maskEnabled: true
+                maskInverted: true
+                maskSource: kfLoch
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
+            }
+            Rectangle {
+                id: kfQuelle
+                anchors.fill: parent
+                anchors.margins: kfSchatten.luft
+                radius: win.rKarte
+                color: "black"
+                visible: false
+            }
+            MultiEffect {
+                anchors.fill: kfQuelle
+                anchors.topMargin: 10
+                anchors.bottomMargin: -10
+                source: kfQuelle
+                autoPaddingEnabled: true
+                blurEnabled: true
+                blur: 1.0
+                blurMax: 28
+            }
+        }
+        Item {
+            id: kfLoch
+            anchors.fill: kfSchatten
+            visible: false
+            layer.enabled: kfSchatten.visible
+            Rectangle { anchors.fill: parent; anchors.margins: kfSchatten.luft; radius: win.rKarte; color: "white" }
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: win.rKarte
+            border.width: 1
+            border.color: win.kartenRand
+            gradient: Gradient {
+                GradientStop { position: 0; color: win.kartenOben }
+                GradientStop { position: 1; color: win.kartenUnten }
+            }
+        }
+        Shape {   // Lichtkante am oberen Rand (nur dunkel : auf hellem Grund ist Weiß unsichtbar)
+            anchors.fill: parent
+            visible: win.darkTheme && kf.width > 2 * win.rKarte
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: Qt.rgba(1, 1, 1, 0.13)
+                strokeWidth: 1
+                fillColor: "transparent"
+                capStyle: ShapePath.RoundCap
+                PathSvg {
+                    readonly property real r: win.rKarte
+                    path: "M" + (r * 0.29) + "," + (r * 0.29 + 0.5) + " A" + (r - 0.5) + "," + (r - 0.5) + " 0 0 1 " + r + ",0.5 H" + (kf.width - r)
+                          + " A" + (r - 0.5) + "," + (r - 0.5) + " 0 0 1 " + (kf.width - r * 0.29) + "," + (r * 0.29 + 0.5)
+                }
+            }
+        }
+    }
     // ---- Seitenspalten im Finder-Stil : Material, Haarlinien, Abschnitte, Schlüssel/Wert-Raster
     // Fläche einer Seitenspalte : nur eine Luminanzstufe, außen den Fensterecken folgend, innen eine 1-px-Haarlinie zur Mitte
     component SideMaterial: Item {
@@ -6828,13 +7190,27 @@ QQC2.ApplicationWindow {
             width: parent.width + win.cornerR
             height: parent.height
             radius: win.cornerR
-            color: win.sideTint
+            gradient: Gradient {
+                GradientStop { position: 0; color: win.darkTheme ? Qt.rgba(1, 1, 1, 0.055) : Qt.rgba(1, 1, 1, 0.55) }
+                GradientStop { position: 1; color: win.darkTheme ? Qt.rgba(1, 1, 1, 0.024) : Qt.rgba(1, 1, 1, 0.30) }
+            }
         }
         Rectangle {
             x: sm.linkeSeite ? parent.width - win.dividerW : 0
             width: win.dividerW
             height: parent.height
             color: win.hairline
+        }
+    }
+    component SanfteLinie: Rectangle {   // läuft an beiden Enden aus
+        id: sl
+        property bool senkrecht: false
+        gradient: Gradient {
+            orientation: sl.senkrecht ? Gradient.Vertical : Gradient.Horizontal
+            GradientStop { position: 0; color: Qt.alpha(win.hairline, 0) }
+            GradientStop { position: 0.2; color: Qt.tint(win.hairline, Qt.alpha(win.glanzA, 0.10)) }
+            GradientStop { position: 0.8; color: Qt.tint(win.hairline, Qt.alpha(win.glanzA, 0.10)) }
+            GradientStop { position: 1; color: Qt.alpha(win.hairline, 0) }
         }
     }
     component Hairline: Rectangle {
@@ -6848,6 +7224,13 @@ QQC2.ApplicationWindow {
         font.pixelSize: win.px11
         font.weight: Font.DemiBold
         color: win.textTertiary
+        elide: Text.ElideRight
+    }
+    component InspTitel: QQC2.Label {
+        font.family: win.uiFont
+        font.pixelSize: win.fs(14)
+        font.weight: Font.DemiBold
+        color: Kirigami.Theme.textColor
         elide: Text.ElideRight
     }
     // Zeile im Inspector-Raster : Label rechtsbündig in fester Spalte (gedämpft), Wert linksbündig daneben (Tabellenziffern) ;
@@ -6889,19 +7272,22 @@ QQC2.ApplicationWindow {
         id: kvr
         property string k: ""
         property string v: ""
+        property int zeilen: 1   // 2 : der Wert darf umbrechen (Systemübersicht), sonst wird er in der Mitte gekürzt
+        property color tone: win.textHell
         Layout.fillWidth: true
-        Layout.minimumHeight: Math.round(20 * win.fontGrow)
+        Layout.minimumHeight: win.zs(28)
         spacing: 8
         Accessible.role: Accessible.StaticText
         Accessible.name: kvr.k + ": " + kvr.v
         QQC2.Label {   // lange Bezeichnungen (andere Sprachen) brechen um, statt gekürzt zu werden
             text: kvr.k
-            font: win.kvLabelFont
+            font: win.inspLabelFont
             color: win.textSecondary
-            horizontalAlignment: Text.AlignRight
             Layout.preferredWidth: win.inspLabelW
             Layout.maximumWidth: win.inspLabelW
             Layout.alignment: Qt.AlignTop
+            Layout.topMargin: win.zs(5)
+            Layout.bottomMargin: win.zs(5)
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
@@ -6909,10 +7295,15 @@ QQC2.ApplicationWindow {
         QQC2.Label {
             id: kvrVal
             text: kvr.v
-            font: win.kvFont
+            font: win.inspFont
+            color: kvr.tone
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
-            elide: Text.ElideMiddle
+            Layout.topMargin: win.zs(5)
+            Layout.bottomMargin: win.zs(5)
+            wrapMode: kvr.zeilen > 1 ? Text.Wrap : Text.NoWrap
+            maximumLineCount: kvr.zeilen
+            elide: kvr.zeilen > 1 ? Text.ElideRight : Text.ElideMiddle
             HoverHandler { id: kvrHover }
             QQC2.ToolTip.visible: kvrHover.hovered && kvrVal.truncated
             QQC2.ToolTip.delay: 400
@@ -6967,28 +7358,56 @@ QQC2.ApplicationWindow {
             color: win.badgeText(sbd.tone)
         }
     }
-    // Auslastung im Inspector (Modus A) : Name links, Wert rechts, darunter die Sparkline über die volle Breite
-    component LiveRow: ColumnLayout {
+    // Auslastung im Inspector (Modus A) : Name links, Wert rechts (ohne Symbole), darunter die Sparkline über die volle Breite
+    component LiveRow: Item {
         id: lr
         property int idx: 0
+        readonly property var paar: idx >= 2 ? win.liveRaten(idx) : ["", ""]
         Layout.fillWidth: true
-        spacing: 4
+        implicitHeight: win.zs(80)
         Accessible.role: Accessible.StaticText
         Accessible.name: win.liveTitle(idx) + ": " + win.liveText(idx)
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-            Kirigami.Icon { source: win.liveIcon(lr.idx); Layout.preferredWidth: 16; Layout.preferredHeight: 16; color: win.textSecondary }
-            QQC2.Label { text: win.liveTitle(lr.idx); font: win.kvLabelFont; color: win.textSecondary }
-            Item { Layout.fillWidth: true }
-            QQC2.Label { text: win.liveText(lr.idx); font: win.kvFont }
-        }
+        KartenFlaeche {}
         Spark {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 24
+            anchors.fill: parent
+            anchors.topMargin: win.zs(34)
+            anchors.leftMargin: 1
+            anchors.rightMargin: 1
+            anchors.bottomMargin: 1
+            boden: win.zs(7)
             values: win.liveHist(lr.idx)
             maxV: win.liveMax(lr.idx)
             tone: win.liveTone(lr.idx)
+            tone2: win.liveTone2(lr.idx)
+            wurzel: lr.idx >= 2
+            layer.enabled: win.effekte   // Ecken wie die Karte
+            layer.effect: MultiEffect { maskEnabled: true; maskSource: lrMaske; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+        }
+        Item {   // Maske : Karte ohne den oberen Teil
+            id: lrMaske
+            anchors.fill: parent
+            anchors.topMargin: win.zs(34)
+            anchors.leftMargin: 1
+            anchors.rightMargin: 1
+            anchors.bottomMargin: 1
+            visible: false
+            clip: true
+            layer.enabled: win.effekte
+            Rectangle { y: -win.zs(34); width: parent.width; height: parent.height + win.zs(34); radius: win.rKarte - 1; color: "white" }
+        }
+        RowLayout {
+            x: win.zs(14)
+            y: win.zs(11)
+            width: parent.width - 2 * x
+            spacing: 8
+            ElideLabel { text: win.liveTitle(lr.idx); font: win.inspLabelFont; color: win.textSecondary; elide: Text.ElideRight; Layout.fillWidth: true }
+            QQC2.Label {
+                visible: lr.idx < 2
+                text: win.liveText(lr.idx)
+                font.family: win.uiFont; font.pixelSize: win.fs(12); font.weight: Font.DemiBold; font.features: { "tnum": 1 }
+            }
+            RateFeld { px: win.fs(12); visible: lr.idx >= 2; text: lr.paar[0]; Layout.fillWidth: false }
+            RateFeld { px: win.fs(12); visible: lr.idx >= 2; schreiben: true; text: lr.paar[1]; Layout.fillWidth: false }
         }
     }
     // Kleiner Stift neben dem Namen : erscheint, sobald die Maus über dem Kopfbereich steht ; Klick öffnet « Umbenennen »
@@ -7234,9 +7653,9 @@ QQC2.ApplicationWindow {
         }
     }
 
-    // Sektionskopf des Hauptbereichs : Kategorie-Überschrift (12 px DemiBold, Versalien, gesperrt), drehender Chevron, Zähler als
-    // Glas-Pille im Akzent mit weichem Glow und eine Glaslinie, die nach rechts ausläuft. Knopf (Chevron + Titel + Pille) mit
-    // Hover-Fläche, Tastaturfokus (Tab-Kette der Sektionsköpfe, Leertaste/Eingabe klappen) und Screenreader-Namen.
+    // Sektionskopf des Hauptbereichs : Überschrift in normaler Schreibweise (fSection) und Anzahl als Nebentext. Der Chevron
+    // steht links im Seitenrand und zeigt sich nur beim Überfahren, mit Tastaturfokus oder eingeklappt (sein Platz bleibt frei).
+    // Knopf mit Hover-Fläche, Tastaturfokus (Tab-Kette der Sektionsköpfe, Leertaste/Eingabe klappen) und Screenreader-Namen.
     component SectionHeader: Item {
         id: sh
         property string fmt: ""
@@ -7244,14 +7663,13 @@ QQC2.ApplicationWindow {
         property bool collapsed: false
         signal toggled()
         readonly property string titel: fmt.replace(" ({n})", "").replace("({n})", "").replace("（{n}）", "")
-        readonly property color accent: Kirigami.Theme.highlightColor
-        readonly property bool aktiv: shHover.hovered || shKnopf.activeFocus
         readonly property Item knopf: shKnopf
-        implicitHeight: Math.round(28 * win.fontGrow)
+        implicitHeight: win.z(28)
         Item {
             id: shKnopf
             objectName: "sectionHeader"
-            width: shRow.implicitWidth + 16
+            x: -20   // 4 px Luft + 12 px Chevron + 4 px : der Titel fluchtet mit dem Inhalt darunter
+            width: shRow.implicitWidth + 8
             height: parent.height
             Accessible.role: Accessible.Button
             Accessible.name: sh.titel + ", " + sh.count
@@ -7262,25 +7680,27 @@ QQC2.ApplicationWindow {
             Keys.onTabPressed: win.sectionMove(sh, 1)
             Keys.onBacktabPressed: win.sectionMove(sh, -1)
             Keys.onEscapePressed: { keyHandler.forceActiveFocus(); win.enterMain() }
-            Rectangle {   // Hover : zarte Glasfläche
+            Rectangle {
                 anchors.fill: parent
-                radius: win.rCard
-                color: win.darkTheme ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.04)
+                radius: win.rControl
+                color: win.hoverFill
                 opacity: shHover.hovered ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
             }
-            FocusRing { shown: shKnopf.activeFocus; innerRadius: 8 }
+            FocusRing { shown: shKnopf.activeFocus; innerRadius: win.rControl }
             RowLayout {
                 id: shRow
-                x: 8
+                x: 4
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 8
+                spacing: 4
                 Kirigami.Icon {   // Chevron : zeigt nach rechts (eingeklappt) und dreht sich beim Aufklappen um 90° nach unten
                     source: "arrow-right"
                     Layout.preferredWidth: 12
                     Layout.preferredHeight: 12
                     Layout.alignment: Qt.AlignVCenter
-                    color: shTitel.color
+                    color: win.textSecondary
+                    opacity: (shHover.hovered || shKnopf.activeFocus || sh.collapsed) ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
                     rotation: sh.collapsed ? 0 : 90
                     Behavior on rotation { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
                 }
@@ -7288,72 +7708,32 @@ QQC2.ApplicationWindow {
                     id: shTitel
                     text: sh.titel
                     font.family: win.uiFont
-                    font.pixelSize: win.px12
+                    font.pixelSize: win.fSection
                     font.weight: Font.DemiBold
-                    font.capitalization: Font.AllUppercase
-                    font.letterSpacing: 0.8
-                    color: win.darkTheme ? Qt.rgba(1, 1, 1, 0.72) : Qt.rgba(0, 0, 0, 0.62)
+                    color: win.textHell
                     Layout.alignment: Qt.AlignVCenter
                 }
-                Item {   // Zähler : Glas-Pille mit weichem Glow dahinter
-                    implicitWidth: shPill.width
-                    implicitHeight: shPill.height
+                Rectangle {
+                    implicitWidth: Math.max(height, shZahl.implicitWidth + win.z(18))
+                    implicitHeight: win.f(18)
+                    radius: height / 2
+                    color: Qt.alpha(win.glanzA, 0.18)
+                    Layout.leftMargin: 6
                     Layout.alignment: Qt.AlignVCenter
-                    Rectangle {   // Quelle des Glows (unsichtbar ; MultiEffect zeichnet sie weichgezeichnet)
-                        id: shGlowQuelle
-                        anchors.fill: shPill
-                        radius: shPill.radius
-                        color: sh.accent
-                        visible: false
-                    }
-                    MultiEffect {   // nur mit Grafik-Backend : bei Software-Rendering gibt es keine Shader-Effekte
-                        anchors.fill: shPill
-                        source: shGlowQuelle
-                        visible: GraphicsInfo.api !== GraphicsInfo.Software
-                        autoPaddingEnabled: true
-                        blurEnabled: true
-                        blur: 1.0
-                        blurMax: 16
-                        opacity: sh.aktiv ? 0.34 : 0.20
-                        Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-                    }
-                    Rectangle {
-                        id: shPill
-                        height: Math.round(20 * win.fontGrow)
-                        width: Math.max(height, shZahl.implicitWidth + 16)
-                        radius: height / 2
-                        color: Qt.alpha(sh.accent, 0.16)
-                        border.width: 1
-                        border.color: Qt.alpha(sh.accent, 0.34)
-                        QQC2.Label {
-                            id: shZahl
-                            anchors.centerIn: parent
-                            text: sh.count
-                            font.family: win.uiFont
-                            font.pointSize: 11.5 * 0.75 * win.fontGrow
-                            font.weight: Font.DemiBold
-                            font.features: { "tnum": 1 }
-                            // leuchtender Akzent, aber lesbar bei jedem Akzentton : mit Weiß (dunkel) bzw. Schwarz (hell) gemischt
-                            // (Qt.lighter hellt dunkle, satte Töne wie Violett kaum auf) ; ≥ 4,5 : 1 auf der Tönung
-                            color: Qt.tint(sh.accent, win.darkTheme ? Qt.rgba(1, 1, 1, 0.6) : Qt.rgba(0, 0, 0, 0.5))
-                        }
+                    QQC2.Label {
+                        id: shZahl
+                        anchors.centerIn: parent
+                        text: sh.count
+                        font.family: win.uiFont
+                        font.pixelSize: win.f(11)
+                        font.weight: Font.DemiBold
+                        font.features: { "tnum": 1 }
+                        color: win.glanzText
                     }
                 }
             }
             HoverHandler { id: shHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sh.toggled() }
-        }
-        Rectangle {   // Glaslinie : läuft nach rechts ins Transparente aus
-            anchors.left: shKnopf.right
-            anchors.leftMargin: 8
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            height: win.sectionLineW
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: win.hairline }
-                GradientStop { position: 1.0; color: Qt.alpha(win.hairline, 0) }
-            }
         }
     }
 
@@ -7416,16 +7796,17 @@ QQC2.ApplicationWindow {
     // Live-Werte : jeder Zugriff auf backend.… wandelt das ganze Python-Dict um (ioStats : 120 Zahlen je Laufwerk). Deshalb
     // einmal je Messung hier, alle Bindungen lesen diese Kopie
     readonly property var ioNow: (backend && backend.ioStats) ? backend.ioStats : ({})
+    readonly property bool ioDa: Object.keys(ioNow).length > 0   // ohne NumPy gibt es gar keine Werte : dann keine Ratenzeile
     readonly property var statsNow: (backend && backend.sysStats) ? backend.sysStats : ({})
     readonly property var tempsNow: (backend && backend.temps) ? backend.temps : ({})
     readonly property var pinsNow: (backend && backend.pins) ? backend.pins : []
     // Verstellbare Seitenspalten : an der Trennlinie ziehen, Doppelklick = Standardbreite (gespeichert in settings.json).
     // Standard und Grenzen wachsen mit der Schrift ; die Mitte behält immer middleMin. Ein schmales Fenster verkleinert nur
     // eine gespeicherte Übergröße, nie unter die Standardbreite (so verhält sich ohne eigene Breite alles wie bisher).
-    readonly property real sideDefault: Math.round(248 * fontGrow)   // 248 : « Lokaler Datenträger » und die Größe passen auch mit 13-px-Schrift und 18-px-Symbol
+    readonly property real sideDefault: fs(268)   // 248 : « Lokaler Datenträger » und die Größe passen auch mit 13-px-Schrift und 18-px-Symbol
     readonly property real sideMin: Math.round(200 * fontGrow)
     readonly property real sideMax: Math.round(440 * fontGrow)
-    readonly property real inspDefault: Math.round(300 * fontGrow)
+    readonly property real inspDefault: fs(300)
     readonly property real inspMin: Math.round(260 * fontGrow)
     readonly property real inspMax: Math.round(480 * fontGrow)
     readonly property real middleMin: Math.round(560 * fontGrow)
@@ -7457,22 +7838,47 @@ QQC2.ApplicationWindow {
     readonly property color hairline: darkTheme ? Qt.rgba(0.80, 0.86, 0.96, 0.12) : Qt.rgba(0.10, 0.14, 0.22, 0.11)
     // Akzent als Schrift auf Glas (Plaketten, Versions-Kacheln) : mit Weiß bzw. Schwarz gemischt, damit sie lesbar bleibt
     readonly property color accentInk: Qt.tint(Kirigami.Theme.highlightColor, darkTheme ? Qt.rgba(1, 1, 1, 0.6) : Qt.rgba(0, 0, 0, 0.5))
-    readonly property real dividerW: 2      // Spaltentrenner und Kopflinien
-    readonly property real sectionLineW: 1.5   // innere Abschnittslinien (Inspector, Einstellungen, Ribbon-Gruppen)
+    readonly property real dividerW: 1      // Spaltentrenner und Kopflinien
+    readonly property real sectionLineW: 1   // innere Abschnittslinien (Inspector, Einstellungen, Ribbon-Gruppen)
+    // Flächen : Grund (hell eine Spur unter der View-Farbe, damit sich Karten abheben) und Kartenfläche, beides aus dem Schema
+    readonly property color groundColor: darkTheme ? viewProbe.bg : Qt.tint(viewProbe.bg, Qt.rgba(0, 0, 0, 0.03))
+    readonly property color cardFill: darkTheme ? Qt.rgba(1, 1, 1, 0.05) : viewProbe.bg
+    // Zweiter Ton zum Akzent (Violett und Blau laufen nach Cyan) und die Lichter im Hintergrund, alles aus der Akzentfarbe
+    readonly property real tonA: themeProbe.accent.hslSaturation < 0.08 ? 0.62 : themeProbe.accent.hslHue
+    readonly property real tonB: tonA > 0.58 && tonA < 0.86 ? 0.54 : (tonA - 0.07 + 1) % 1
+    readonly property color glanzA: darkTheme ? Qt.hsla(tonA, 1.0, 0.70, 1) : Qt.hsla(tonA, 0.62, 0.52, 1)
+    readonly property color glanzB: darkTheme ? Qt.hsla(tonB, 0.85, 0.62, 1) : Qt.hsla(tonB, 0.80, 0.42, 1)
+    readonly property color glanzText: Qt.tint(glanzA, darkTheme ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(0, 0, 0, 0.30))
+    function stufeA(st) { return st === 0 ? glanzA : (st === 1 ? (darkTheme ? Qt.color("#ffbf5e") : Qt.color("#d98613")) : (darkTheme ? Qt.color("#ff9a5a") : Qt.color("#e0701f"))) }
+    function stufeB(st) { return st === 0 ? glanzB : (st === 1 ? (darkTheme ? Qt.color("#ff8f52") : Qt.color("#c9560c")) : (darkTheme ? Qt.color("#ff5f7a") : Qt.color("#cc2347"))) }
+    readonly property color textHell: darkTheme ? Qt.tint(Kirigami.Theme.textColor, Qt.rgba(1, 1, 1, 0.45)) : Kirigami.Theme.textColor   // Namen und Werte
+    readonly property color kartenOben: darkTheme ? Qt.rgba(1, 1, 1, 0.080) : Qt.rgba(1, 1, 1, 0.96)
+    readonly property color kartenUnten: darkTheme ? Qt.rgba(1, 1, 1, 0.032) : Qt.rgba(1, 1, 1, 0.74)
+    readonly property color kartenRand: darkTheme ? Qt.rgba(1, 1, 1, 0.050) : Qt.rgba(0.10, 0.14, 0.22, 0.10)
+    // Durchgehend bewegte Anzeigen nur im aktiven Fenster : im Hintergrund springen die Kurven je Messwert und sparen Strom
+    readonly property bool fliessend: win.active && win.fensterAktiv && effekte
+    // Gemeinsamer Bildtakt der Kurven mit der gemessenen Bildzeit : unabhängig von der Bildfrequenz gleich schnell
+    signal bild(real dt)
+    FrameAnimation {
+        running: win.fliessend && (win.inspectorShown || (backend && backend.driveIo))
+        onTriggered: win.bild(Math.min(0.1, smoothFrameTime))
+    }
+    readonly property bool effekte: GraphicsInfo.api !== GraphicsInfo.Software   // Shader-Effekte brauchen ein Grafik-Backend
     // Textstufen als Farbe statt opacity : gemessen ≥ 4,5 : 1 auf Breeze Hell/Dunkel und dunklen Schemata (WCAG AA, auch 11 px)
-    readonly property color textSecondary: Qt.alpha(Kirigami.Theme.textColor, darkTheme ? 0.70 : 0.72)   // Werte, Untertitel, Größen
-    readonly property color textTertiary: Qt.alpha(Kirigami.Theme.textColor, darkTheme ? 0.62 : 0.70)    // Abschnittsköpfe, Hinweise (hell 0.70 : 4,9 : 1 auch auf grauen Kacheln)
+    readonly property color textSecondary: Qt.alpha(Kirigami.Theme.textColor, 0.78)   // Werte, Untertitel, Größen
+    readonly property color textTertiary: Qt.alpha(Kirigami.Theme.textColor, 0.70)    // Abschnittsköpfe, Hinweise (≥ 4,5 : 1 auf Breeze Hell und Dunkel)
     // Hover neutral, Auswahl im Akzent (aktive Zone 0,18, sonst 0,10) : eine Sprache für Seitenleiste, Karten und Ribbon
     readonly property color hoverFill: Qt.alpha(Kirigami.Theme.textColor, 0.07)
     readonly property color pressFill: Qt.alpha(Kirigami.Theme.textColor, 0.11)
     function selFill(aktiv) { return Qt.alpha(Kirigami.Theme.highlightColor, aktiv ? 0.18 : 0.10) }
-    // Radien : 4 Chips/Balken, 6 Bedienelemente, 8 Karten-Hover/Kacheln im Panel, 12 Fenster/Panel (konzentrisch : 12 = 8 + 4)
+    // Radien : 4 Chips/Balken, 6 Bedienelemente, 10 Karten und Kacheln, 12 Fenster/Panel
     readonly property int rSmall: 4
     readonly property int rControl: 6
     readonly property int rCard: 8
+    readonly property int rKarte: z(16)   // Karten des Hauptfensters
     readonly property int rPanel: 12
     readonly property int animMs: 150   // alle Zustandswechsel : 150 ms OutCubic
-    // Warn-Pulse (voller Balken, Auslastungs-Chip ab 90 %, leere Tinte) : ein gemeinsamer Takt mit 30 Schritten je Sekunde.
+    // Warn-Puls (Auslastungs-Chip im Ribbon ab 90 %) : ein Takt mit 30 Schritten je Sekunde.
     // Eine Endlos-Animation zeichnet dagegen das ganze Fenster mit der Bildschirmfrequenz neu (bei 164 Hz 164-mal je Sekunde).
     property int pulsNutzer: 0   // Zahl der pulsierenden Elemente : ohne sie steht der Takt
     property real puls: 0        // 0 → 1 → 0 in 1,8 s, an beiden Enden weich (InOutQuad)
@@ -7504,23 +7910,49 @@ QQC2.ApplicationWindow {
     readonly property int px13: Math.round(13 * fontGrow)
     readonly property int px14: Math.round(14 * fontGrow)
     readonly property int px15: Math.round(15 * fontGrow)
+    // Maßstab des Hauptfensters : folgt nur der Systemschrift, nie der Fenstergröße
+    // Eine Stellschraube für die Größe des Hauptfensters ; Flächen, Symbole und Abstände (z) sind kompakter als die Schrift (f)
+    readonly property real groesse: 0.90
+    readonly property real mass: fontGrow * 0.82 * groesse
+    function z(x) { return Math.round(x * mass) }
+    function f(x) { return Math.round(x * fontGrow * groesse) }
+    // Seitenleiste und Inspector : beide im selben Maß etwas größer als die Mitte
+    readonly property real seiten: 1.12
+    function zs(x) { return Math.round(x * mass * seiten) }
+    function fs(x) { return Math.round(x * fontGrow * groesse * seiten) }
+    // Schriftstufen (nur pixelSize, Zahlen mit tnum)
+    readonly property int fTitle: f(16)     // Objektname im Inspector
+    readonly property int fSection: f(14)   // Abschnitt der Mitte, App-Name
+    readonly property int fCard: f(13)      // Karten- und Gerätename
+    readonly property int fBody: f(13)      // Seitenleiste, Kacheln
+    readonly property int fMeta: f(12)      // Raten, Temperatur, Schlüssel/Wert
+    readonly property int fValue: f(12.5)     // Prozentwert
+    readonly property int fCaption: f(11)   // Abschnitte in Seitenleiste und Inspector, Plaketten
     readonly property font kvLabelFont: Qt.font({ family: win.uiFont, pixelSize: px12, letterSpacing: win.uiTracking })
     readonly property font kvFont: Qt.font({ family: win.uiFont, pixelSize: px12, letterSpacing: win.uiTracking, features: { "tnum": 1 } })
-    readonly property int inspLabelW: Math.round((inspectorW - 32) * 0.40)   // Label-Spalte des Inspector-Rasters
+    readonly property font barFont: Qt.font({ family: win.uiFont, pixelSize: f(12), letterSpacing: win.uiTracking })
+    readonly property font inspLabelFont: Qt.font({ family: win.uiFont, pixelSize: fs(12), letterSpacing: win.uiTracking })
+    readonly property font inspFont: Qt.font({ family: win.uiFont, pixelSize: fs(12), letterSpacing: win.uiTracking, features: { "tnum": 1 } })
+    readonly property int inspLabelW: Math.round((inspectorW - 40) * 0.33)   // Label-Spalte des Inspector-Rasters
     // Statusfarben (Apple-Systemfarben, im Dunkeln die helleren Varianten)
     readonly property color sysGreen: darkTheme ? "#30d158" : "#248a3d"
     readonly property color sysOrange: darkTheme ? "#ff9f0a" : "#c93400"
     readonly property color sysRed: darkTheme ? "#ff6961" : "#d70015"
     readonly property color sysBlue: darkTheme ? "#0a84ff" : "#007aff"
-    readonly property color sysPurple: darkTheme ? "#bf5af2" : "#8944ab"
-    readonly property color sysTeal: darkTheme ? "#40c8e0" : "#0e7c86"
     // Text auf getönter Plakette : im Hellen eine Stufe dunkler, sonst reicht der Kontrast auf der Tönung nicht
-    function badgeText(ton) { return darkTheme ? ton : Qt.darker(ton, 1.25) }
+    // Im Dunkeln eine Spur heller : Rot kommt sonst auf der Kartenfläche nur auf 4,49 : 1
+    function badgeText(ton) { return darkTheme ? Qt.tint(ton, Qt.rgba(1, 1, 1, 0.15)) : Qt.darker(ton, 1.25) }
+    function fuellStufe(anteil, optisch) {   // 0 normal, 1 ab der Warnschwelle, 2 ab der Hälfte zwischen Schwelle und voll
+        if (optisch || anteil < alertFrac)
+            return 0
+        return anteil >= (1 + alertFrac) / 2 ? 2 : 1
+    }
+    function stufenFarbe(stufe) { return stufe === 0 ? gaugeBlue : (stufe === 1 ? sysOrange : sysRed) }
     function badgeFill(ton) { return Qt.alpha(ton, darkTheme ? 0.16 : 0.12) }
     readonly property real panelMinW: Math.round(170 * fontGrow)   // Telemetrie-Panel : wächst mit der Schrift, sonst werden « Storage » und « Network » abgeschnitten
-    readonly property real ribbonBtnH: Math.round(84 * fontGrow)
-    readonly property real ribbonH: Math.round(122 * fontGrow)
-    readonly property real sepGap: Kirigami.Units.largeSpacing * 2   // Abstand links und rechts der Ribbon-Trennlinien (16 px)
+    readonly property real ribbonBtnH: f(66)
+    readonly property real ribbonH: f(84)
+    readonly property real sepGap: z(8)   // Abstand links und rechts der Ribbon-Trennlinien (16 px)
     // systemZentrale : die letzte Ribbon-Gruppe füllt die ganze restliche Breite ; was hineinpasst, hängt vom Platz ab.
     // Die festen Gruppen davor bestimmen, ab wann das Ribbon waagerecht scrollt ; die Gruppe selbst hebt die Mindestbreite nicht an.
     readonly property real sysAvail: ribbonRow.width - sysGrp.x   // Breite, die die « System-Zentrale » hat
@@ -7533,20 +7965,43 @@ QQC2.ApplicationWindow {
     // ---- Kompakte Symbolleiste (48 px) : sobald die festen Ribbon-Gruppen nicht in die Mittelspalte passen, oder immer
     // (backend.compactToolbar). Der Bedarf wird nur im vollen Modus gemessen und im kompakten Modus festgehalten : so hängt
     // die Umschaltung nie von ihrem eigenen Ergebnis ab (kein Binding-Loop, kein Flackern an der Grenze).
-    property real ribbonNeedW: 0
+    property real ribbonNeedR: 0   // Bedarf bei Maßstab 1
+    readonly property real ribbonNeedW: ribbonNeedR * mass   // mit dem kleinsten Innenabstand der 13 Knöpfe
+    // Innenabstand der Knöpfe : nimmt, was die Breite hergibt (2 bis 38 px), so bleibt die Leiste auch auf kleineren Fenstern beschriftet
+    readonly property real barPad: Math.max(z(2), Math.min(z(38), Math.floor(z(2) + (ribbonAvailW - ribbonNeedW) / 26)))
     // Messwert live (aussagekräftig nur im vollen Modus) ; übernommen wird er erst nach dem laufenden Auswertungsdurchlauf
     // (Qt.callLater) : so löst die Übernahme nie eine Neuberechnung in derselben Kette aus
     readonly property real ribbonNeedNow: sysGrp.x - (ribLeadItem.visible ? ribLeadItem.width : 0) + sysButtonsW + 10
     onRibbonNeedNowChanged: Qt.callLater(ribbonNeedUebernehmen)
+    onMassChanged: Qt.callLater(ribbonNeedUebernehmen)
     onRibbonCompactChanged: Qt.callLater(ribbonNeedUebernehmen)
     function ribbonNeedUebernehmen() {
-        if (!ribbonCompact && ribbonFlick.width > 0 && sysGrp.x > 0 && Math.abs(ribbonNeedW - ribbonNeedNow) > 0.5)
-            ribbonNeedW = ribbonNeedNow
+        // aus den kleinsten Knopfbreiten gerechnet, nicht aus dem Layout : das hinkt beim Umschalten einen Durchlauf hinterher
+        let klein = 10 + 2 * (sectionLineW + 2 * sepGap), n = 0
+        const stapel = [ribbonRow]
+        while (stapel.length > 0) {
+            const it = stapel.pop()
+            for (let i = 0; i < it.children.length; i++) {
+                const c = it.children[i]
+                if (c.visible && c.kleinB !== undefined) {
+                    klein += c.kleinB
+                    n++
+                } else if (c.visible) {
+                    stapel.push(c)
+                }
+            }
+        }
+        klein += 2 * Math.max(0, n - 3)   // 2 px zwischen den Knöpfen der drei Gruppen
+        if (!ribbonCompact && ribbonFlick.width > 0 && sysGrp.x > 0 && Math.abs(ribbonNeedW - klein) > 0.5)
+            ribbonNeedR = klein / mass
     }
     // Inspector-Schalter am rechten Ende der Leiste (nur mit Systemrahmen) : Schalter und sein Abstand zum Inhalt davor ;
     // so viel Breite fehlt Ribbon und kompakter Leiste
     readonly property real barToggleW: barInspToggle.visible ? barInspToggle.width + Kirigami.Units.largeSpacing : 0
-    readonly property real ribbonAvailW: barRoot.width - 2 * Kirigami.Units.largeSpacing - barToggleW
+    readonly property real ribbonAvailW: Math.min(barRoot.width - 76, inhaltMax - 16) - barToggleW   // 20 px Reserve für den Rollbalken darunter
+    readonly property real rollW: Math.max(0, scroll.width - scroll.availableWidth)
+    readonly property real barOben: sysDeko || inspectorShown ? 16 : 4   // Luft über der Leisten-Karte
+    readonly property real barKarteH: ribbonCompact ? z(56) : ribbonH
     readonly property bool ribbonCompact: (backend && backend.compactToolbar === true) || (ribbonNeedW > 0 && ribbonNeedW > ribbonAvailW + 0.5)
     readonly property real compactBarH: Math.round(48 * fontGrow)
     // Gemeinsame Kopfhöhe der drei Spalten : oben das Titelband (Fenstertitel, Fensterknöpfe), darunter ein Band so hoch wie die
@@ -7555,6 +8010,9 @@ QQC2.ApplicationWindow {
     // an KWins Titelleiste an ; der Inspector-Schalter steht dann am rechten Ende von Ribbon bzw. kompakter Leiste
     readonly property real titleBarH: sysDeko ? 0 : Math.round(88 * fontGrow) - compactBarH
     readonly property real topBarH: compactBarH + titleBarH
+    readonly property real kopfH: zs(80)              // Kopf der Seitenleiste
+    readonly property real inspKnopfH: sysDeko ? 8 : 40   // Zeile der Fensterknöpfe im Inspector
+    readonly property real inspKopfH: inspKnopfH + zs(66)
     function sizeShort(b) {   // Dezimalzeichen wie überall (trDecimal, Sprache der Oberfläche), nicht Qt.locale() : sonst « 2,9 MB » neben « 173.1 GB »
         if (b < 1048576)
             return Math.max(1, Math.round(b / 1024)) + " KB"
@@ -7572,6 +8030,7 @@ QQC2.ApplicationWindow {
     component QuickBtn: Item {
         id: qb
         property string title: ""
+        property string voll: ""      // ganzer Name, wenn title eine Kurzform ist
         property string sub: ""
         property string iconName: ""
         property bool usable: true
@@ -7579,7 +8038,7 @@ QQC2.ApplicationWindow {
         property string kuerzel: ""   // Tastenkürzel : erscheint im Tooltip und für den Screenreader
         signal activated()
         Accessible.role: Accessible.Button
-        Accessible.name: qb.title + (qb.sub !== "" ? ", " + qb.sub : "")
+        Accessible.name: (qb.voll || qb.title) + (qb.sub !== "" ? ", " + qb.sub : "")
         Accessible.description: qb.kuerzel
         Accessible.onPressAction: if (qb.usable) qb.activated()
         // Tastatur : Halt in der Tab-Kette des Ribbons (win.ribbonStops) ; Eingabe/Leertaste lösen aus
@@ -7592,13 +8051,15 @@ QQC2.ApplicationWindow {
         Keys.onEscapePressed: win.leaveWinButtons(true)
         // Breite : so schmal, dass der Titel genau in zwei Zeilen passt (beste Aufteilung der Wörter), mindestens minW.
         // Nur das längste Wort zu messen reicht nicht : « Ajouter un emplacement réseau » bräuchte sonst drei Zeilen.
-        width: Math.max(minW, Math.ceil(zweiZeilenW) + 2 * Kirigami.Units.largeSpacing)
+        width: kleinB + Math.max(0, Math.min(2 * (win.barPad - win.z(2)), Math.ceil(zweiZeilenW) + 4 + 2 * win.barPad - kleinB))
+        readonly property real kleinB: Math.max(win.f(54), Math.ceil(zweiZeilenW) + 4 + 2 * win.z(2))   // kleinste Breite (barPad)
         height: win.ribbonBtnH
         FontMetrics {
             id: qbFm
-            font: win.badgeFont
+            font: win.barFont
         }
         readonly property real zweiZeilenW: {
+            void qbFm.font.pixelSize   // advanceWidth ist eine Funktion : bei neuer Schriftgröße neu messen
             const w = qb.title.split(" ")
             if (qb.sub !== "" || w.length < 2)   // mit Untertext ist der Titel einzeilig
                 return qbFm.advanceWidth(qb.title)
@@ -7609,25 +8070,25 @@ QQC2.ApplicationWindow {
             const ganz = qbFm.advanceWidth(qb.title)
             return ganz <= best * 1.35 ? ganz : best
         }
-        readonly property real labelY: Kirigami.Units.largeSpacing + Kirigami.Units.iconSizes.medium + Kirigami.Units.smallSpacing
+        readonly property real labelY: win.f(35)
         Rectangle {   // Hover neutral, weich eingeblendet ; Tastaturfokus als Ring außen
             anchors.fill: parent
-            radius: win.rCard
+            radius: win.z(12)
             color: qbMouse.pressed ? win.pressFill : win.hoverFill
             opacity: qb.usable && (qbMouse.containsMouse || qbMouse.pressed) ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
             Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
         }
-        FocusRing { shown: qb.activeFocus; innerRadius: win.rCard }
+        FocusRing { shown: qb.activeFocus; innerRadius: win.z(12) }
         Item {
             id: qbIcon
             x: (parent.width - width) / 2
-            y: Kirigami.Units.largeSpacing
-            width: Kirigami.Units.iconSizes.medium
-            height: Kirigami.Units.iconSizes.medium
+            y: win.f(3)
+            width: win.f(28)
+            height: win.f(28)
             // Ruhezustand : Symbol zurückgenommen (0,72) ; beim Überfahren leuchtet es auf volle Stärke auf. Bewusst ohne Shader-Effekt :
             // läuft auch mit Software-Rendering
-            opacity: !qb.usable ? 0.42 : ((qbMouse.containsMouse || qbMouse.pressed || qb.activeFocus) ? 1.0 : 0.72)
+            opacity: !qb.usable ? 0.42 : ((qbMouse.containsMouse || qbMouse.pressed || qb.activeFocus) ? 1.0 : 0.94)
             Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
             // farbiger Ribbon-Satz bzw. Symbol des Themas ; einfarbig : -symbolic-Variante als Maske in der Textfarbe
             readonly property bool mono: backend.monoToolbarIcons
@@ -7637,8 +8098,8 @@ QQC2.ApplicationWindow {
                 anchors.fill: parent
                 visible: qbIcon.isFile
                 source: qbIcon.isFile ? qbIcon.src : ""
-                sourceSize.width: 64
-                sourceSize.height: 64
+                sourceSize.width: 96
+                sourceSize.height: 96
                 fillMode: Image.PreserveAspectFit
                 smooth: true
                 mipmap: true
@@ -7647,34 +8108,35 @@ QQC2.ApplicationWindow {
                 anchors.fill: parent
                 visible: !qbIcon.isFile
                 source: qbIcon.isFile ? "" : qbIcon.src
+                roundToIconSize: false
                 isMask: qbIcon.mono
                 color: Kirigami.Theme.textColor
             }
         }
         QQC2.Label {
-            x: Kirigami.Units.smallSpacing
+            x: 2
             y: qb.labelY
-            width: parent.width - 2 * Kirigami.Units.smallSpacing
-            height: qb.sub !== "" ? win.lineH + Kirigami.Units.smallSpacing : win.ribbonBtnH - qb.labelY - Kirigami.Units.smallSpacing
+            width: parent.width - 2 * 2
+            height: qb.sub !== "" ? qbFm.height + 2 : win.ribbonBtnH - qb.labelY - 2
             text: qb.title
-            wrapMode: Text.Wrap
+            wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignTop
             elide: Text.ElideRight
             maximumLineCount: qb.sub !== "" ? 1 : 2
-            font: win.badgeFont
+            font: win.barFont
             color: Kirigami.Theme.textColor
             opacity: qb.usable ? 1.0 : 0.42
         }
         QQC2.Label {
             visible: qb.sub !== ""
-            x: Kirigami.Units.smallSpacing
-            y: qb.labelY + win.lineH + Kirigami.Units.smallSpacing
-            width: parent.width - 2 * Kirigami.Units.smallSpacing
+            x: 2
+            y: qb.labelY + qbFm.height + 2
+            width: parent.width - 2 * 2
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
             text: qb.sub
-            font: win.badgeFont
+            font: win.barFont
             color: win.textSecondary
         }
         MouseArea {
@@ -7685,9 +8147,9 @@ QQC2.ApplicationWindow {
             onClicked: qb.activated()
         }
         // Titel steht schon auf dem Knopf : ein Tooltip nur, wenn es ein Tastenkürzel zu nennen gibt
-        QQC2.ToolTip.visible: qb.kuerzel !== "" && (qbMouse.containsMouse || qb.activeFocus)
+        QQC2.ToolTip.visible: (qb.kuerzel !== "" || qb.voll !== "") && (qbMouse.containsMouse || qb.activeFocus)
         QQC2.ToolTip.delay: 400
-        QQC2.ToolTip.text: qb.title + " (" + qb.kuerzel + ")"
+        QQC2.ToolTip.text: (qb.voll || qb.title) + (qb.kuerzel !== "" ? " (" + qb.kuerzel + ")" : "")
     }
     // Knopf der kompakten Symbolleiste (48 px) : nur Symbol, Name im Tooltip und für den Screenreader ; Halt der Tab-Kette
     component CompactBtn: Item {
@@ -7709,7 +8171,7 @@ QQC2.ApplicationWindow {
         Keys.onEnterPressed: if (cb.usable) cb.activated()
         Keys.onSpacePressed: if (cb.usable) cb.activated()
         Keys.onEscapePressed: win.leaveWinButtons(true)
-        implicitWidth: Math.round(36 * win.fontGrow)
+        implicitWidth: win.f(36)
         implicitHeight: implicitWidth
         // schmales Fenster (Mindestbreite 800 px) : die Knöpfe geben nach, bis 28 px ; das Symbol bleibt 22 px groß
         Layout.fillWidth: true
@@ -7727,9 +8189,9 @@ QQC2.ApplicationWindow {
         Item {
             id: cbIcon
             anchors.centerIn: parent
-            width: Math.round(22 * win.fontGrow)
+            width: Math.max(22, win.f(22))
             height: width
-            opacity: !cb.usable ? 0.42 : ((cbMouse.containsMouse || cb.activeFocus) ? 1.0 : 0.8)
+            opacity: !cb.usable ? 0.42 : ((cbMouse.containsMouse || cb.activeFocus) ? 1.0 : 0.94)
             Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
             // farbiger Ribbon-Satz bzw. Symbol des Themas ; einfarbig : -symbolic-Variante als Maske in der Textfarbe
             readonly property bool mono: backend.monoToolbarIcons
@@ -7763,6 +8225,72 @@ QQC2.ApplicationWindow {
         QQC2.ToolTip.visible: cbMouse.containsMouse || cb.activeFocus
         QQC2.ToolTip.delay: 400
         QQC2.ToolTip.text: cb.title + (cb.sub !== "" ? " \u00B7 " + cb.sub : "") + (cb.kuerzel !== "" ? " (" + cb.kuerzel + ")" : "")
+    }
+    // Hülle eines Bereichs : Höhe und Deckkraft gehen weich auf und zu, geschnitten wird nur während der Bewegung (Schatten)
+    component Klappe: Item {
+        id: kl
+        property bool offen: true
+        property Item inhalt: null
+        property real auf: offen ? 1 : 0
+        Behavior on auf { enabled: win.fensterAktiv && win.effekte; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+        Layout.fillWidth: true
+        Layout.leftMargin: win.rand
+        Layout.rightMargin: win.rand
+        Layout.preferredHeight: inhalt ? inhalt.implicitHeight * auf : 0
+        visible: auf > 0
+        opacity: auf
+        clip: auf < 1
+    }
+    component AnzeigePille: QQC2.AbstractButton {
+        id: ap
+        property bool warnung: false
+        readonly property bool pille: true
+        readonly property bool ribbonStop: true
+        implicitHeight: win.f(23)
+        implicitWidth: apZeile.implicitWidth + win.f(20)
+        focusPolicy: Qt.TabFocus
+        Keys.onTabPressed: win.ribbonMove(ap, 1)
+        Keys.onBacktabPressed: win.ribbonMove(ap, -1)
+        Keys.onEscapePressed: win.leaveWinButtons(true)
+        Keys.onReturnPressed: ap.click()
+        Keys.onEnterPressed: ap.click()
+        Accessible.role: ap.checkable ? Accessible.CheckBox : Accessible.Button
+        Accessible.name: ap.text
+        Accessible.checkable: ap.checkable
+        Accessible.checked: ap.checked
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        background: Rectangle {
+            radius: height / 2
+            color: ap.checked ? Qt.alpha(win.glanzA, (ap.hovered ? 0.32 : 0.23) * (win.darkTheme ? 1 : 0.55)) : Qt.alpha(Kirigami.Theme.textColor, ap.hovered ? 0.10 : 0.05)
+            Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
+            border.width: 1
+            border.color: ap.checked ? Qt.alpha(win.glanzA, 0.34) : win.kartenRand
+            FocusRing { shown: ap.activeFocus; innerRadius: parent.radius }
+        }
+        contentItem: Item {
+            Row {
+                id: apZeile
+                anchors.centerIn: parent
+                spacing: win.z(5)
+                Kirigami.Icon {
+                    visible: ap.warnung
+                    source: "data-warning"
+                    isMask: true
+                    color: win.warnColor
+                    width: win.z(14)
+                    height: width
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                QQC2.Label {
+                    text: ap.text
+                    font.family: win.uiFont
+                    font.pixelSize: win.f(12)
+                    font.weight: ap.checked ? Font.DemiBold : Font.Medium
+                    color: ap.checked ? win.glanzText : win.textSecondary
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+        }
     }
     component CompactSep: Rectangle {
         implicitWidth: win.sectionLineW
@@ -7817,14 +8345,72 @@ QQC2.ApplicationWindow {
     readonly property color healthWarnColor: sysOrange
     readonly property color rateReadColor: darkTheme ? "#64d2ff" : "#0071a4"    // lesen : Systemcyan
     readonly property color rateWriteColor: darkTheme ? "#ff6482" : "#d30f45"   // schreiben : Systempink
+    // Grundfarbe der Ansicht (eigener Farbsatz, aus demselben Grund sichtbar mit Größe 0 wie themeProbe)
+    Item {
+        id: viewProbe
+        width: 0
+        height: 0
+        Kirigami.Theme.colorSet: Kirigami.Theme.View
+        Kirigami.Theme.inherit: false
+        readonly property color bg: Kirigami.Theme.backgroundColor
+    }
+    // ---- Kontrast nach WCAG
+    function leuchte(r, g, b) {
+        const f = function(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+    }
+    function kontrast(a, b) { return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) }
+    // wunsch, solange es auf grund das Ziel erreicht (4,5 Text, 3 Grafik) ; sonst voll, notfalls Richtung Weiß bzw. Schwarz
+    // gemischt (manche Fremdschemata kommen sonst nur auf 2,5 : 1)
+    function lesbar(wunsch, voll, grund, ziel) {
+        const lg = leuchte(grund.r, grund.g, grund.b)
+        const a = wunsch.a
+        if (kontrast(leuchte(a * wunsch.r + (1 - a) * grund.r, a * wunsch.g + (1 - a) * grund.g, a * wunsch.b + (1 - a) * grund.b), lg) >= ziel)
+            return wunsch
+        const ende = kontrast(1, lg) >= kontrast(0, lg) ? 1 : 0
+        for (let i = 0; i < 10; i++) {
+            const t = i / 10
+            const r = voll.r + (ende - voll.r) * t, g = voll.g + (ende - voll.g) * t, b = voll.b + (ende - voll.b) * t
+            if (kontrast(leuchte(r, g, b), lg) >= ziel)
+                return Qt.rgba(r, g, b, 1)
+        }
+        return Qt.rgba(ende, ende, ende, 1)
+    }
+    // Balkenfarbe : c in 5-%-Schritten mit der Textfarbe mischen, bis 3 : 1 zur Balkenspur auf der Kartenfläche erreicht ist
+    function barTone(c) {
+        const spur = Qt.tint(Qt.tint(groundColor, cardFill), Qt.alpha(Kirigami.Theme.textColor, 0.10))
+        const ls = leuchte(spur.r, spur.g, spur.b)
+        const voll = Kirigami.Theme.textColor
+        for (let i = 0; i < 20; i++) {
+            const t = i / 20
+            const r = c.r + (voll.r - c.r) * t, g = c.g + (voll.g - c.g) * t, b = c.b + (voll.b - c.b) * t
+            if (kontrast(leuchte(r, g, b), ls) >= 3)
+                return Qt.rgba(r, g, b, 1)
+        }
+        return voll
+    }
     // Disque ou emplacement réseau sélectionné par un clic (point de montage), vide si aucun
     property string selectedKey: ""
 
     property var propsDisk: ({})
 
-    // grilleCartes : cartes de largeur fixe, autant de colonnes que la place le permet
-    // (zone utile = largeur du défilement - 10 - marges 2 x 15 ; 8 d'espacement entre colonnes)
-    readonly property real cardWidth: 340
+    // Fließende Karten : so viele Spalten, wie mit cardMin passen ; die Breite füllt den Platz bis cardMax.
+    // (avail = Breite des Scrollbereichs ohne die 20 px Seitenrand links und rechts)
+    // Bis sechs Laufwerke stehen in höchstens zwei Spalten, mehr in bis zu vier.
+    readonly property real cardGap: z(14)
+    readonly property real inhaltMax: f(2400)
+    readonly property int rand: Math.max(20, Math.min(f(48), Math.floor(scroll.availableWidth * 0.025)), Math.floor((scroll.availableWidth - inhaltMax) / 2))   // Seitenrand der Mitte
+    readonly property real cardAvail: scroll.availableWidth - 2 * rand
+    readonly property real cardWidth: Math.floor((cardAvail - (cardCols - 1) * cardGap) / cardCols)
+    readonly property bool cardEng: cardWidth < f(380)   // schmale Karte : kleineres Symbol, weniger Rand
+    readonly property int kPad: cardEng ? z(14) : z(20)
+    readonly property int kIcon: cardEng ? z(42) : z(64)
+    readonly property int kText: kPad + kIcon + (cardEng ? z(12) : z(18))
+    readonly property int devCols: Math.max(1, Math.min(3, Math.floor((cardAvail + cardGap) / (f(270) + cardGap))))
+    readonly property real devWidth: Math.floor((cardAvail - (devCols - 1) * cardGap) / devCols)
+    // Erster sichtbarer Abschnittskopf : in seiner Zeile stehen rechts die Anzeige-Pillen, wenn der Platz reicht
+    readonly property Item ersterKopf: disksShown ? hdrDisks : (netShown && fNets.length > 0 ? hdrNet
+                                       : (foldersShown ? hdrFolders : (printersShown && fPrinters.length > 0 ? hdrPrinters : null)))
     // Schriftstufen : Plasma-Systemschrift als Maßstab. Die « kleine » Systemschrift (oft nur 7 pt) ist für Beschriftungen zu
     // klein ; infoFont (Kartenuntertitel) = normale Schrift, badgeFont (Chips, Plaketten, Beschriftungen) ebenfalls die normale Schrift : nichts ist kleiner als der Systemtext.
     // Schriften : « Inter » (UI) und « JetBrains Mono » (Messwerte), wenn installiert ; sonst Systemschrift bzw. monospace
@@ -7845,7 +8431,7 @@ QQC2.ApplicationWindow {
     // Tabellenziffern (tnum) : Zahlen gleicher Breite, damit sich beim Aktualisieren nichts horizontal verschiebt
     readonly property font infoFontT: Qt.font({ family: win.uiFont,
                                                pointSize: Kirigami.Theme.defaultFont.pointSize, letterSpacing: win.uiTracking, features: { "tnum": 1 } })
-    readonly property int cardCols: Math.max(1, Math.floor((scroll.availableWidth - 32) / (cardWidth + 8)))
+    readonly property int cardCols: Math.max(1, Math.min(Math.max(fDisks.length, fNets.length) > 6 ? 4 : 2, Math.floor((cardAvail + cardGap) / (f(286) + cardGap))))
 
 
     // langues : texte traduit (table envoyée par le programme), texte anglais si absent
@@ -7977,7 +8563,16 @@ QQC2.ApplicationWindow {
         }
     }
     function liveTitle(i) { return i === 0 ? "CPU" : (i === 1 ? "RAM" : (i === 2 ? trad("Storage I/O") : trad("Network"))) }
-    function liveIcon(i) { return i === 0 ? liveIcons.cpu : (i === 1 ? liveIcons.ram : (i === 2 ? liveIcons.disk : liveIcons.net)) }
+    function liveRaten(i) {   // [lesen bzw. empfangen, schreiben bzw. senden]
+        var st = win.statsNow
+        if (st.cpu === undefined)
+            return ["\u2013", "\u2013"]
+        if (i === 2) {
+            let io = ioRates()
+            return [rateText(io.r), rateText(io.w)]
+        }
+        return [rateText(st.down), rateText(st.up)]
+    }
     function liveText(i) {
         var st = win.statsNow
         if (st.cpu === undefined)
@@ -7986,22 +8581,22 @@ QQC2.ApplicationWindow {
             return st.cpu + " %"
         if (i === 1)
             return taille(st.ramUsed) + " / " + taille(st.ramTotal)
-        if (i === 2) {
-            let io = ioRates()
-            return "\u25BC " + rateText(io.r) + "  \u25B2 " + rateText(io.w)
-        }
-        return "\u25BC " + rateText(st.down) + "  \u25B2 " + rateText(st.up)
+        const p = liveRaten(i)
+        return "\u2193 " + p[0] + "  \u2191 " + p[1]
     }
     function liveHist(i) { return i === 0 ? histCpu : (i === 1 ? histRam : (i === 2 ? histIo : histNet)) }
     function liveMax(i) {
-        if (i < 2)
+        if (i === 1)
             return 100
-        var h = liveHist(i), m = 65536
+        var h = liveHist(i), m = i === 0 ? 15 : 16384   // CPU und Raten : Maßstab folgt der Spitze der letzten Minute
         for (let k = 0; k < h.length; k++)
             m = Math.max(m, h[k])
-        return m * 1.15
+        return i === 0 ? Math.min(100, m * 1.4) : m * 1.6
     }
-    function liveTone(i) { return i === 0 ? gaugeBlue : (i === 1 ? sysPurple : (i === 2 ? rateReadColor : sysTeal)) }
+    function liveTone(i) {
+        return i === 0 ? glanzA : (i === 1 ? (darkTheme ? "#e07be0" : "#a83fa8") : (i === 2 ? glanzB : (darkTheme ? "#3fe0b0" : "#0f8a68")))
+    }
+    function liveTone2(i) { return i === 0 ? glanzB : (i === 1 ? glanzA : (i === 2 ? glanzA : glanzB)) }
     readonly property var sysInfoNow: (backend && backend.sysInfo) ? backend.sysInfo : ({})   // Systemdaten (system_info)
     // Systemzeilen der Kopfkarte im Inspector
     readonly property var sysRows: {
@@ -8075,31 +8670,11 @@ QQC2.ApplicationWindow {
             if (d.fstype) r.push({ k: trad("File system"), v: d.fstype, m: true })
             if (d.mountpoint && d.mountpoint.charAt(0) === "/") r.push({ k: trad("Mount point"), v: d.mountpoint, m: true })
             if (d.device) r.push({ k: trad("Device"), v: d.device, m: true })
-            if (d.total > 0) {
+            if (d.total > 0 && d.isUnmounted === true)   // eingehängt : Größe und Freiraum stehen im Speicherblock
                 r.push({ k: trad("Size"), v: taille(d.total), m: true })
-                if (d.isUnmounted !== true) {
-                    r.push({ k: trad("Free"), v: taille(d.free), m: true })
-                    r.push({ k: trad("Used"), v: Math.round(100 * d.used / d.total) + " %", m: true })
-                }
-            }
-            let t = win.tempsNow[d.device]
-            if (t !== undefined) r.push({ k: trad("Temperature"), v: Math.round(t.c) + " \u00B0C", m: true })
-            else {   // kein Live-Sensor : der Wert aus SMART (steht nicht mehr in der SMART-Liste darunter)
-                const sm = smartFuer(d.device)
-                if (sm && sm.temp !== null && sm.temp !== undefined) r.push({ k: trad("Temperature"), v: sm.temp + " \u00B0C", m: true })
-            }
-            let io = win.ioNow[d.device]
-            if (io) {
-                r.push({ k: trad("Read"), v: rateText(io.readRate), m: true })
-                r.push({ k: trad("Write"), v: rateText(io.writeRate), m: true })
-            }
             if (d.healthText) r.push({ k: trad("Health"), v: d.healthText, m: false })
         } else if (it.kind === "net") {
             r.push({ k: trad("Address"), v: d.mountpoint || "", m: true })
-            if (d.total > 0) {
-                r.push({ k: trad("Size"), v: taille(d.total), m: true })
-                r.push({ k: trad("Free"), v: taille(d.free), m: true })
-            }
         } else {
             r.push({ k: trad("Status"), v: d.statusText || "", m: false })
             if (d.device) r.push({ k: trad("Connection"), v: d.device, m: false })
@@ -8107,8 +8682,17 @@ QQC2.ApplicationWindow {
         }
         return r
     }
+    function inspTemp(it) {   // Temperatur eines Laufwerks : Live-Sensor, sonst der Wert aus SMART ; "" ohne beides
+        if (!it || it.kind !== "disk")
+            return ""
+        let t = win.tempsNow[it.d.device]
+        if (t !== undefined)
+            return Math.round(t.c) + " \u00B0C"
+        const sm = smartFuer(it.d.device)
+        return (sm && sm.temp !== null && sm.temp !== undefined) ? sm.temp + " \u00B0C" : ""
+    }
     // ---- SMART über udisks2 (backend.smartInfo, ohne Passwort) : Inspector Modus B und Eigenschaften-Dialog
-    property bool smartOffen: true   // Inspector : Sektion « SMART-Zustand » auf-/zugeklappt
+    property bool smartOffen: false   // Inspector : restliche SMART-Werte hinter « Details » auf-/zugeklappt
     function smartFuer(dev) {
         return dev ? ((backend && backend.smartInfo) ? backend.smartInfo : ({}))[dev] : undefined
     }
@@ -8153,14 +8737,14 @@ QQC2.ApplicationWindow {
         if (!info || info.none)
             return r
         if ((info.reasons || []).length > 0)
-            r.push({ k: trad("Note"), v: info.reasons.map(smartGrund).join(", "), m: false })
+            r.push({ haupt: true, k: trad("Note"), v: info.reasons.map(smartGrund).join(", "), m: false })
         if (info.lifeUsed !== null && info.lifeUsed !== undefined)
-            r.push({ k: trad("Wear"), v: info.lifeUsed + " %", m: true })
+            r.push({ haupt: true, k: trad("Wear"), v: info.lifeUsed + " %", m: true })
         if (info.spare !== null && info.spare !== undefined)
-            r.push({ k: trad("Spare"), v: info.spare + " %" + (info.spareThresh !== null && info.spareThresh !== undefined
+            r.push({ haupt: true, k: trad("Spare"), v: info.spare + " %" + (info.spareThresh !== null && info.spareThresh !== undefined
                                                                 ? " (" + trad("limit {n} %").replace("{n}", info.spareThresh) + ")" : ""), m: true })
         if (info.hours !== null && info.hours !== undefined)
-            r.push({ k: trad("Power-on time"), v: ganzzahl(info.hours) + " h", m: true })
+            r.push({ haupt: true, k: trad("Power-on time"), v: ganzzahl(info.hours) + " h", m: true })
         if (info.cycles !== null && info.cycles !== undefined)
             r.push({ k: trad("Power cycles"), v: ganzzahl(info.cycles), m: true })
         if (info.unsafe !== null && info.unsafe !== undefined)
@@ -8170,13 +8754,13 @@ QQC2.ApplicationWindow {
         if (info.read !== null && info.read !== undefined)
             r.push({ k: trad("Data read"), v: taille(info.read), m: true })
         if (info.mediaErrors !== null && info.mediaErrors !== undefined)
-            r.push({ k: trad("Media errors"), v: ganzzahl(info.mediaErrors), m: true })
+            r.push({ haupt: info.mediaErrors > 0, k: trad("Media errors"), v: ganzzahl(info.mediaErrors), m: true })
         if (info.reallocated !== null && info.reallocated !== undefined)
-            r.push({ k: trad("Reallocated sectors"), v: ganzzahl(info.reallocated), m: true })
+            r.push({ haupt: info.reallocated > 0, k: trad("Reallocated sectors"), v: ganzzahl(info.reallocated), m: true })
         if (info.pending !== null && info.pending !== undefined)
-            r.push({ k: trad("Pending sectors"), v: ganzzahl(info.pending), m: true })
+            r.push({ haupt: info.pending > 0, k: trad("Pending sectors"), v: ganzzahl(info.pending), m: true })
         if (info.uncorrectable !== null && info.uncorrectable !== undefined)
-            r.push({ k: trad("Uncorrectable sectors"), v: ganzzahl(info.uncorrectable), m: true })
+            r.push({ haupt: info.uncorrectable > 0, k: trad("Uncorrectable sectors"), v: ganzzahl(info.uncorrectable), m: true })
         if (info.selftest)
             r.push({ k: trad("Self-test"), v: info.selftest === "success" ? trad("Passed")
                                              : (info.selftest === "inprogress" ? trad("Running") : trad("Failed")), m: false })
@@ -8400,14 +8984,14 @@ QQC2.ApplicationWindow {
     }
     function navSections() {
         var res = []
-        if (foldersShown && !foldersCollapsed && fFolders.length > 0)
-            res.push({ cols: folderGrid.columns, items: navUnique(fFolders.map(function(f) { return { key: "folder:" + f.path, kind: "folder", e: f } })) })
         if (disksShown && !disksCollapsed && fDisks.length > 0)
             res.push({ cols: cardCols, items: navUnique(fDisks.map(function(d) { return { key: d.mountpoint, kind: "disk", e: d } })) })
         if (netShown && !netCollapsed && fNets.length > 0)
             res.push({ cols: cardCols, items: navUnique(fNets.map(function(d) { return { key: d.mountpoint, kind: "net", e: d } })) })
+        if (foldersShown && !foldersCollapsed && fFolders.length > 0)
+            res.push({ cols: ordnerKlappeGrid.columns, items: navUnique(fFolders.map(function(f) { return { key: "folder:" + f.path, kind: "folder", e: f } })) })
         if (printersShown && !printersCollapsed && fPrinters.length > 0)
-            res.push({ cols: cardCols, items: navUnique(fPrinters.map(function(p) { return { key: p.key, kind: "printer", e: p } })) })
+            res.push({ cols: devCols, items: navUnique(fPrinters.map(function(p) { return { key: p.key, kind: "printer", e: p } })) })
         return res
     }
     function navFind(secs, key) {
@@ -8475,7 +9059,7 @@ QQC2.ApplicationWindow {
     }
     // Sektionsköpfe des Hauptbereichs : eigener Abschnitt der Tab-Kette (Hauptbereich -> Köpfe -> Seitenleiste -> Ribbon …)
     function sectionStops() {
-        return [hdrFolders, hdrDisks, hdrNet, hdrPrinters].filter(function(h) { return h.parent.visible })
+        return [hdrDisks, hdrNet, hdrFolders, hdrPrinters].filter(function(h) { return h.parent.visible })
     }
     function enterSections(vorwaerts) {
         const s = sectionStops()
@@ -8548,7 +9132,7 @@ QQC2.ApplicationWindow {
     // (ohne verschachtelte Funktion : eine innere function schaltet bei qmllint die Prüfung « unqualified » für die ganze Datei ab)
     function ribbonStops() {
         const out = []
-        const stapel = [ribbonCompact ? compactRow : ribbonRow]
+        const stapel = [ribbonCompact ? compactRow : ribbonRow, pillen]
         while (stapel.length > 0) {   // Tiefensuche in Anzeigereihenfolge
             const it = stapel.shift()
             const kinder = []
@@ -8577,6 +9161,10 @@ QQC2.ApplicationWindow {
     function focusRibbonStop(c) {
         navZone = "ribbon"
         c.forceActiveFocus(Qt.TabFocusReason)
+        if (c.pille === true) {   // Anzeige-Pillen stehen oben im Hauptbereich
+            (scroll.contentItem as Flickable).contentY = 0
+            return
+        }
         if (c === inspToggle || c === barInspToggle || ribbonCompact)
             return
         const x = c.mapToItem(ribbonRow, 0, 0).x   // verdeckten Knopf ins Bild schieben (schmales Fenster : Ribbon scrollt)
@@ -8744,7 +9332,7 @@ QQC2.ApplicationWindow {
             return
         win.lastRevealed = it
         var y = it.mapToItem(fl.contentItem, 0, 0).y
-        var oben = y - 58   // Platz für die Überschrift des Bereichs über der ersten Zeile ; ganz oben bleibt es bei 0
+        var oben = y - 60   // Platz für die Überschrift des Bereichs über der ersten Zeile ; ganz oben bleibt es bei 0
         var unten = y + it.height + 10
         if (oben < fl.contentY)
             fl.contentY = Math.max(0, oben)
@@ -11228,10 +11816,38 @@ QQC2.ApplicationWindow {
     Rectangle {
         anchors.fill: parent
         radius: win.cornerR
-        Kirigami.Theme.colorSet: Kirigami.Theme.View
-        Kirigami.Theme.inherit: false
-        color: Qt.alpha(Kirigami.Theme.backgroundColor, win.glassBody)
+        color: Qt.alpha(win.groundColor, win.glassBody)
     }
+    component Licht: Shape {   // elliptischer Lichtkegel : in gestauchten Koordinaten gezeichnet, Ecken wie das Fenster
+        id: li
+        property real mx: 0.5
+        property real my: 0
+        property real rx: 0.4
+        property real ry: 0.4
+        property color ton: "transparent"
+        readonly property real k: Math.max(0.05, (ry * height) / Math.max(1, rx * width))
+        anchors.fill: parent
+        transform: Scale { yScale: li.k }
+        ShapePath {
+            strokeColor: "transparent"
+            fillGradient: RadialGradient {
+                centerX: li.width * li.mx; centerY: li.height * li.my / li.k; centerRadius: li.width * li.rx
+                focalX: centerX; focalY: centerY
+                GradientStop { position: 0; color: li.ton }
+                GradientStop { position: 1; color: Qt.alpha(li.ton, 0) }
+            }
+            PathSvg {
+                path: {
+                    const r = win.cornerR, w = li.width, h = li.height / li.k, q = r / li.k, a = " A" + r + "," + q + " 0 0 1 "
+                    return "M" + r + ",0 H" + (w - r) + a + w + "," + q + " V" + (h - q) + a + (w - r) + "," + h + " H" + r + a + "0," + (h - q) + " V" + q + a + r + ",0 Z"
+                }
+            }
+        }
+    }
+    readonly property real lichtKraft: darkTheme ? 1 : 0.5
+    Licht { mx: 0.24; my: -0.08; rx: 0.36; ry: 0.38; ton: Qt.hsla(win.tonA, 0.47, 0.46, 0.40 * win.lichtKraft) }
+    Licht { mx: 0.78; my: 1.08; rx: 0.32; ry: 0.41; ton: Qt.hsla(win.tonB, 0.71, 0.35, 0.33 * win.lichtKraft) }
+    Licht { mx: 0.96; my: 0; rx: 0.24; ry: 0.31; ton: Qt.hsla((win.tonA + 0.11) % 1, 0.42, 0.43, 0.24 * win.lichtKraft) }
     // Mittelspalte : Titel, Ribbon und Hauptbereich zwischen Seitenleiste und Inspector
     ColumnLayout {
         anchors.fill: parent
@@ -11244,7 +11860,7 @@ QQC2.ApplicationWindow {
         Item {
             Kirigami.Theme.colorSet: Kirigami.Theme.Header
             Kirigami.Theme.inherit: false
-            visible: !win.sysDeko   // mit dem Systemrahmen trägt KWins Titelleiste Titel und Knöpfe : kein eigenes Band
+            visible: !win.sysDeko && !win.inspectorShown   // mit dem Systemrahmen trägt KWins Titelleiste Titel und Knöpfe : kein eigenes Band
             Layout.fillWidth: true
             Layout.preferredHeight: win.titleBarH   // + kompakte Leiste = topBarH : Linie bündig mit den Seitenspalten
             DragHandler {   // Ziehen verschiebt das Fenster (Compositor-Bewegung)
@@ -11318,23 +11934,11 @@ QQC2.ApplicationWindow {
                                        + (st.cpuTemp != null ? "\\nCPU " + st.cpuTemp + " \u00B0C" : "") + (st.gpuTemp != null ? "   GPU " + st.gpuTemp + " \u00B0C" : "")
                 }
                 Item { Layout.fillWidth: true }
-                QQC2.ToolButton {   // Inspector ein-/ausblenden (Strg+I), nur bei breiten Fenstern ; mit Systemrahmen : barInspToggle
-                    id: inspToggle
-                    objectName: "inspToggle"
-                    visible: win.wideLayout && !win.sysDeko
-                    icon.name: win.inspectorWanted ? "sidebar-collapse-right" : "sidebar-expand-right"
-                    flat: true
-                    focusPolicy: Qt.NoFocus   // Mausklick nimmt den Fokus nicht ; per Tab erreichbar über win.ribbonStops
-                    onClicked: win.inspectorWanted = !win.inspectorWanted
-                    Keys.onTabPressed: win.ribbonMove(inspToggle, 1)
-                    Keys.onBacktabPressed: win.ribbonMove(inspToggle, -1)
-                    Keys.onReturnPressed: clicked()
-                    Keys.onEnterPressed: clicked()
-                    Keys.onEscapePressed: win.leaveWinButtons(true)
-                    Accessible.name: win.trad("Toggle inspector")
-                    QQC2.ToolTip.visible: hovered || visualFocus
-                    QQC2.ToolTip.delay: 400
-                    QQC2.ToolTip.text: win.trad("Toggle inspector") + " (" + win.trad("Ctrl+I") + ")"
+                Item {   // Platz des Inspector-Schalters
+                    id: titleTogSlot
+                    visible: win.wideLayout && !win.sysDeko   // nicht an inspToggle.visible binden : der Schalter liegt selbst hier drin
+                    Layout.preferredWidth: inspToggle.implicitWidth
+                    Layout.preferredHeight: inspToggle.implicitHeight
                 }
                 Item {   // Platz der Fensterknöpfe, solange der Inspector sie nicht in seiner Kopfleiste trägt
                     id: titleWinSlot
@@ -11351,8 +11955,7 @@ QQC2.ApplicationWindow {
             Kirigami.Theme.colorSet: Kirigami.Theme.Header
             Kirigami.Theme.inherit: false
             Layout.fillWidth: true
-            Layout.preferredHeight: win.ribbonCompact ? win.compactBarH
-                                                      : win.ribbonH + (ribbonHBarBox.noetig ? Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing / 2 : 0)
+            Layout.preferredHeight: win.barOben + win.barKarteH + (ribbonHBarBox.noetig ? Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing / 2 : 0)
             readonly property var sel: win.selEntry
             readonly property bool canOpen: sel !== null && sel.available !== false
             readonly property bool canProps: sel !== null && sel.isUnmounted !== true
@@ -11381,20 +11984,31 @@ QQC2.ApplicationWindow {
                     backend.launchTool("analyze", (sel !== null && sel.isUnmounted !== true
                                                    && sel.mountpoint.charAt(0) === "/") ? sel.mountpoint : "")
             }
-            Rectangle {   // Haarlinie unter Ribbon bzw. kompakter Leiste ; kompakt ohne Einzug : eine Linie mit den Seitenspalten
-                objectName: "barLine"
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.leftMargin: win.ribbonCompact ? 0 : Kirigami.Units.largeSpacing
-                anchors.rightMargin: win.ribbonCompact ? 0 : Kirigami.Units.largeSpacing
-                height: win.dividerW
-                color: win.hairline
+            DragHandler {   // freie Fläche der Leiste : Fenster verschieben, Doppelklick maximiert
+                enabled: !win.sysDeko
+                target: null
+                acceptedButtons: Qt.LeftButton
+                onActiveChanged: if (active) win.startSystemMove()
+            }
+            TapHandler {
+                enabled: !win.sysDeko
+                acceptedButtons: Qt.LeftButton
+                onDoubleTapped: win.toggleMax()
+            }
+            Item {   // Glasfläche der Leiste
+                anchors.fill: parent
+                anchors.leftMargin: win.rand
+                anchors.rightMargin: win.rand + win.rollW   // bündig mit den Karten
+                anchors.topMargin: win.barOben
+                KartenFlaeche {}
             }
 
             // ===== RUBAN ===== (seul mode de la barre)
             ColumnLayout {
                 anchors.fill: parent
+                anchors.leftMargin: win.rand + 8
+                anchors.rightMargin: win.rand + 8 + win.rollW
+                anchors.topMargin: win.barOben
                 spacing: 0
 
                 // Groupes du ruban
@@ -11406,10 +12020,9 @@ QQC2.ApplicationWindow {
                     visible: !win.ribbonCompact
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.topMargin: Kirigami.Units.largeSpacing
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing + win.barToggleW
-                    Layout.bottomMargin: Kirigami.Units.smallSpacing
+                    Layout.topMargin: win.z(11)
+                    Layout.rightMargin: win.barToggleW
+                    Layout.bottomMargin: win.z(9)
                     clip: true
                     contentWidth: ribbonRow.width
                     contentHeight: height
@@ -11445,6 +12058,8 @@ QQC2.ApplicationWindow {
                     // navigation : Eigenschaften, Öffnen, Aktualisieren, Netzwerkadresse hinzufügen
                     RowLayout {
                         id: navGrp
+                        Accessible.role: Accessible.Grouping
+                        Accessible.name: win.trad("Navigation")
                         Layout.fillHeight: true
                         spacing: 0
                         ColumnLayout {
@@ -11452,16 +12067,17 @@ QQC2.ApplicationWindow {
                             spacing: Kirigami.Units.smallSpacing
                             Row {
                                 Layout.alignment: Qt.AlignHCenter
-                                spacing: Kirigami.Units.smallSpacing
+                                spacing: 2
                                 Repeater {
                                     model: [
                                         { t: win.trad("Properties"), i: "props", a: "props", w: 84 },
                                         { t: win.trad("Open"), i: "open", a: "open", w: 72 },
                                         { t: win.trad("Refresh"), i: "refresh", a: "refresh", w: 84 },
-                                        { t: win.trad("Add a network location"), i: "add", a: "add", w: 112 }
+                                        { t: win.trad("Network") + " +", v: win.trad("Add a network location"), i: "add", a: "add", w: 112 }
                                     ]
                                     delegate: QuickBtn {
                                         title: modelData.t
+                                        voll: modelData.v || ""
                                         iconName: modelData.i
                                         minW: modelData.w
                                         usable: modelData.a === "open" ? barRoot.canOpen : (modelData.a === "props" ? barRoot.canProps : true)
@@ -11470,156 +12086,49 @@ QQC2.ApplicationWindow {
                                 }
                             }
                             Item { Layout.fillHeight: true }   // titresAlignes (1.1) : titre du groupe en bas du ruban
-                            QQC2.Label {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: win.trad("Navigation")
-                                font: win.badgeFont
-                                opacity: 0.75
-                                color: Kirigami.Theme.textColor
-                            }
                         }
-                        Rectangle {
+                        SanfteLinie {
                             id: navSep
                             Layout.preferredWidth: win.sectionLineW
                             Layout.fillHeight: true
                             Layout.topMargin: Kirigami.Units.largeSpacing
                             Layout.bottomMargin: Kirigami.Units.largeSpacing
-                            Layout.leftMargin: Kirigami.Units.largeSpacing
-                            Layout.rightMargin: Kirigami.Units.largeSpacing
-                            color: win.hairline
+                            Layout.leftMargin: win.sepGap
+                            Layout.rightMargin: win.sepGap
+                            senkrecht: true
                             // Die Seitenleiste endet genau auf dieser ersten Trennlinie
                             Component.onCompleted: { win.firstGrp = navGrp; win.firstSep = navSep }
                         }
                     }
 
-                    // groupeAfficher : une case par rubrique, décochée = rubrique masquée
-                    ColumnLayout {
-                        Layout.fillHeight: true
-                        spacing: Kirigami.Units.smallSpacing
-
-                        // casesAfficher : 1re colonne Dossiers / Périphériques / Réseau, Imprimantes à droite
-                        // de Dossiers ; la 1re ligne est au niveau des icônes des boutons (y = 8)
-                        Item {
-                            Layout.preferredHeight: win.ribbonBtnH
-                            Layout.preferredWidth: casesGrid.implicitWidth + Kirigami.Units.largeSpacing
-                            Grid {
-                                id: casesGrid
-                                x: Kirigami.Units.smallSpacing
-                                y: Kirigami.Units.largeSpacing
-                                flow: Grid.TopToBottom
-                                rows: 3
-                                columnSpacing: Kirigami.Units.largeSpacing * 2
-                                rowSpacing: Kirigami.Units.smallSpacing
-                                Repeater {
-                                    model: [
-                                        { t: win.trad("Folders ({n})"), k: "folders" },
-                                        { t: win.trad("Devices and drives ({n})"), k: "disks" },
-                                        { t: win.trad("Network locations ({n})"), k: "net" },
-                                        { t: win.trad("Printers and devices ({n})"), k: "printers" },
-                                        { t: win.trad("Quick access ({n})"), k: "quick" }
-                                    ]
-                                    delegate: QQC2.CheckBox {
-                                        id: showBox
-                                        readonly property bool ribbonStop: true
-                                        Keys.onTabPressed: win.ribbonMove(showBox, 1)
-                                        Keys.onBacktabPressed: win.ribbonMove(showBox, -1)
-                                        Keys.onEscapePressed: win.leaveWinButtons(true)
-                                        topPadding: 0
-                                        bottomPadding: 0
-                                        font: win.badgeFont
-                                        text: win.sectName(modelData.t)
-                                        checked: win[modelData.k + "Shown"]
-                                        onToggled: win[modelData.k + "Shown"] = checked
-                                    }
-                                }
-                                // warnschwelle : sechste Zelle (Spalte 2, unten). Ein echter Kontrollkasten (gleiche Maße, Schrift und Ausrichtung
-                                // wie die anderen), dessen Häkchen-Feld durch ein ⚠ ersetzt ist ; Klick öffnet die Einstellungen (Warnschwelle)
-                                QQC2.CheckBox {
-                                    id: warnRow
-                                    readonly property bool ribbonStop: true
-                                    Keys.onTabPressed: win.ribbonMove(warnRow, 1)
-                                    Keys.onBacktabPressed: win.ribbonMove(warnRow, -1)
-                                    Keys.onEscapePressed: win.leaveWinButtons(true)
-                                    topPadding: 0
-                                    bottomPadding: 0
-                                    checkable: false
-                                    font: win.badgeFont
-                                    text: win.trad("Warning threshold…")
-                                    onClicked: win.openSettings("threshold")   // Warnschwelle steht in den Einstellungen
-                                    Component.onCompleted: if (indicator) indicator.opacity = 0
-                                    background: Rectangle {   // Hover neutral ; Fokus als Ring außen
-                                        radius: win.rControl
-                                        color: win.hoverFill
-                                        opacity: warnRow.hovered ? 1 : 0
-                                        Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-                                        FocusRing { shown: warnRow.visualFocus }
-                                    }
-                                    contentItem: QQC2.Label {
-                                        leftPadding: warnRow.indicator ? warnRow.indicator.width + warnRow.spacing : 0
-                                        text: warnRow.text
-                                        font: warnRow.font
-                                        verticalAlignment: Text.AlignVCenter
-                                        color: Kirigami.Theme.textColor
-                                    }
-                                    Item {   // Warnsymbol (symbolisch, in Systemorange) an der Stelle des Kontrollkästchens
-                                        x: warnRow.indicator ? warnRow.indicator.x : 0
-                                        y: warnRow.indicator ? warnRow.indicator.y : 0
-                                        width: warnRow.indicator ? warnRow.indicator.width : Kirigami.Units.iconSizes.small
-                                        height: warnRow.indicator ? warnRow.indicator.height : Kirigami.Units.iconSizes.small
-                                        Kirigami.Icon {
-                                            anchors.centerIn: parent
-                                            width: Kirigami.Units.iconSizes.small
-                                            height: width
-                                            source: "data-warning"
-                                            isMask: true
-                                            color: win.warnColor
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Item { Layout.fillHeight: true }   // titresAlignes (1.1)
-                        QQC2.Label {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: win.trad("Show")
-                            font: win.badgeFont
-                            opacity: 0.75
-                            color: Kirigami.Theme.textColor
-                        }
-                    }
-                    Rectangle {
-                        Layout.preferredWidth: win.sectionLineW
-                        Layout.fillHeight: true
-                        Layout.topMargin: Kirigami.Units.largeSpacing
-                        Layout.bottomMargin: Kirigami.Units.largeSpacing
-                        Layout.leftMargin: win.sepGap
-                        Layout.rightMargin: win.sepGap
-                        color: win.hairline
-                    }
-
                     // aktionenUndWerkzeuge : Werkzeuge und Schnellaktionen in einer Gruppe
                     ColumnLayout {
+                        Accessible.role: Accessible.Grouping
+                        Accessible.name: win.trad("Actions & tools")
                         Layout.fillHeight: true
                         spacing: Kirigami.Units.smallSpacing
                         Row {
                             Layout.alignment: Qt.AlignHCenter
-                            spacing: Kirigami.Units.smallSpacing
+                            spacing: 2
                             QuickBtn {
-                                title: win.trad("System monitor")
+                                title: win.trad("Monitor")
+                                voll: win.trad("System monitor")
                                 iconName: "utilities-system-monitor"
                                 minW: 104
                                 visible: ((backend && backend.tools) ? backend.tools : ({})).monitor !== false
                                 onActivated: barRoot.runCmd("monitor")
                             }
                             QuickBtn {
-                                title: win.trad("Analyze storage")
+                                title: win.trad("Storage")
+                                voll: win.trad("Analyze storage")
                                 iconName: "filelight"
                                 minW: 90
                                 visible: ((backend && backend.tools) ? backend.tools : ({})).analyze !== false
                                 onActivated: barRoot.runCmd("analyze")
                             }
                             QuickBtn {
-                                title: win.trad("SSD optimization")
+                                title: win.trad("SSD trim")
+                                voll: win.trad("SSD optimization")
                                 sub: (backend && backend.trimRunning) ? win.trad("running…") : ""
                                 iconName: "drive-harddisk"
                                 minW: 100
@@ -11642,27 +12151,22 @@ QQC2.ApplicationWindow {
                             }
                         }
                         Item { Layout.fillHeight: true }
-                        QQC2.Label {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: win.trad("Actions & tools")
-                            font: win.badgeFont
-                            opacity: 0.75
-                            color: Kirigami.Theme.textColor
-                        }
                     }
-                    Rectangle {
+                    SanfteLinie {
+                        senkrecht: true
                         Layout.preferredWidth: win.sectionLineW
                         Layout.fillHeight: true
                         Layout.topMargin: Kirigami.Units.largeSpacing
                         Layout.bottomMargin: Kirigami.Units.largeSpacing
                         Layout.leftMargin: win.sepGap
                         Layout.rightMargin: win.sepGap
-                        color: win.hairline
                     }
 
                     // systemZentrale : Distribution und Rechner, die drei System-Schaltflächen und die Telemetrie (füllt den Rest)
                     ColumnLayout {
                         id: sysGrp
+                        Accessible.role: Accessible.Grouping
+                        Accessible.name: win.trad("System center")
                         Layout.fillWidth: !win.inspectorShown   // mit Inspector nur so breit wie die drei Knöpfe : der Titel steht mittig darunter
                         Layout.fillHeight: true
                         Layout.preferredWidth: win.sysButtonsW
@@ -11678,12 +12182,13 @@ QQC2.ApplicationWindow {
                                 Row {
                                     id: sysButtons
                                     Layout.alignment: Qt.AlignVCenter
-                                    spacing: Kirigami.Units.smallSpacing
-                                    QuickBtn { title: win.trad("System information"); iconName: "info"; minW: 100; onActivated: barRoot.runCmd("specs") }
-                                    QuickBtn { title: win.trad("System Settings"); iconName: "settings"; minW: 100; onActivated: barRoot.runCmd("settings") }
+                                    spacing: 2
+                                    QuickBtn { title: win.trad("System info"); voll: win.trad("System information"); iconName: "info"; minW: 100; onActivated: barRoot.runCmd("specs") }
+                                    QuickBtn { title: win.trad("Settings"); voll: win.trad("System Settings"); iconName: "settings"; minW: 100; onActivated: barRoot.runCmd("settings") }
                                     QuickBtn {   // Einstellungen von DriveDeck (Issue #5 : statt des Zahnrads in der Titelleiste)
                                         objectName: "configureBtn"
-                                        title: win.trad("Configure DriveDeck")
+                                        title: "DriveDeck"
+                                        voll: win.trad("Configure DriveDeck")
                                         iconName: "configure"
                                         kuerzel: win.trad("Ctrl+,")
                                         minW: 100
@@ -11920,13 +12425,6 @@ QQC2.ApplicationWindow {
                             }
                         }
                         Item { Layout.fillHeight: true }
-                        QQC2.Label {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: win.trad("System center")
-                            font: win.badgeFont
-                            opacity: 0.75
-                            color: Kirigami.Theme.textColor
-                        }
                     }
                     Item {
                         visible: win.inspectorShown
@@ -11964,7 +12462,7 @@ QQC2.ApplicationWindow {
                     // nie breiter als die Leiste (8 px Rand) : reicht der Platz nicht, werden die Knöpfe schmaler (CompactBtn) ;
                     // sonst so breit wie nötig und mittig (die dehnbaren Knöpfe sollen die Reihe nicht strecken)
                     Layout.fillWidth: false
-                    Layout.maximumWidth: barRoot.width - win.barToggleW - 2 * Kirigami.Units.largeSpacing
+                    Layout.maximumWidth: barRoot.width - win.barToggleW - 2 * win.rand - 16 - win.rollW
                     Layout.fillHeight: true
                     spacing: Kirigami.Units.smallSpacing
                     Repeater {
@@ -12034,9 +12532,8 @@ QQC2.ApplicationWindow {
                 objectName: "barInspToggle"
                 visible: win.wideLayout && win.sysDeko
                 anchors.right: parent.right
-                anchors.rightMargin: Kirigami.Units.largeSpacing
-                y: win.ribbonCompact ? Math.round((win.compactBarH - win.dividerW - height) / 2)
-                                     : ribbonFlick.y + Kirigami.Units.largeSpacing + Math.round((Kirigami.Units.iconSizes.medium - height) / 2)
+                anchors.rightMargin: win.rand + 8 + win.rollW
+                y: win.barOben + Math.round((win.barKarteH - height) / 2)
                 icon.name: win.inspectorWanted ? "sidebar-collapse-right" : "sidebar-expand-right"
                 flat: true
                 focusPolicy: Qt.NoFocus   // Mausklick nimmt den Fokus nicht ; per Tab erreichbar über win.ribbonStops
@@ -12106,28 +12603,8 @@ QQC2.ApplicationWindow {
                 height: visible ? Math.round(28 * win.fontGrow) : 0
                 onHeightChanged: if (height > 0) Qt.callLater(win.revealAfterStrip)
 
-                // Nebentextfarbe, solange sie auf diesem Grund 4,5 : 1 erreicht (WCAG AA) ; sonst volle Textfarbe, notfalls
-                // Richtung Weiß bzw. Schwarz gemischt (manche Fremdschemata kommen sonst nur auf 2,5 : 1)
-                function leuchte(r, g, b) {
-                    const f = function(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
-                    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
-                }
-                function lesbar(wunsch, voll, grund) {
-                    const lg = leuchte(grund.r, grund.g, grund.b)
-                    const kontrast = function(l) { return (Math.max(l, lg) + 0.05) / (Math.min(l, lg) + 0.05) }
-                    const a = wunsch.a
-                    if (kontrast(leuchte(a * wunsch.r + (1 - a) * grund.r, a * wunsch.g + (1 - a) * grund.g, a * wunsch.b + (1 - a) * grund.b)) >= 4.5)
-                        return wunsch
-                    const ziel = kontrast(1) >= kontrast(0) ? 1 : 0
-                    for (let i = 0; i < 10; i++) {
-                        const t = i / 10
-                        const r = voll.r + (ziel - voll.r) * t, g = voll.g + (ziel - voll.g) * t, b = voll.b + (ziel - voll.b) * t
-                        if (kontrast(leuchte(r, g, b)) >= 4.5)
-                            return Qt.rgba(r, g, b, 1)
-                    }
-                    return Qt.rgba(ziel, ziel, ziel, 1)
-                }
-                readonly property color schrift: lesbar(win.textSecondary, Kirigami.Theme.textColor, Kirigami.Theme.backgroundColor)
+                // Nebentextfarbe, solange sie auf diesem Grund 4,5 : 1 erreicht (WCAG AA)
+                readonly property color schrift: win.lesbar(win.textSecondary, Kirigami.Theme.textColor, win.groundColor, 4.5)
 
                 // Mausrad und Touchpad über dem Streifen scrollen die Liste darunter
                 WheelHandler {
@@ -12144,7 +12621,7 @@ QQC2.ApplicationWindow {
                 }
 
                 readonly property var st: win.statsNow
-                readonly property real innen: width - 56   // links 32 wie die Pfeile der Abschnittsköpfe, rechts 24
+                readonly property real innen: width - 2 * win.rand   // wie der Inhalt darunter
                 // Breiten aus dem längsten möglichen Text : Wahl der Fassung und Platz fürs Modell ändern sich nicht im Sekundentakt
                 TextMetrics { id: stripVollMax; font: win.monoBadgeFont; text: stripKurzMax.text + "   \u25BC 1023.9K \u25B2 1023.9K" }
                 TextMetrics { id: stripKurzMax; font: win.monoBadgeFont; text: "CPU 100 %   RAM 1023.9 " + win.trad("GB") }
@@ -12156,7 +12633,7 @@ QQC2.ApplicationWindow {
                     objectName: "stripTele"
                     visible: infoStrip.needTele
                     anchors.left: parent.left
-                    anchors.leftMargin: 32
+                    anchors.leftMargin: win.rand
                     anchors.verticalCenter: parent.verticalCenter
                     font: win.monoBadgeFont
                     color: infoStrip.schrift
@@ -12172,7 +12649,7 @@ QQC2.ApplicationWindow {
                     objectName: "stripModel"
                     visible: infoStrip.needModel
                     anchors.right: parent.right
-                    anchors.rightMargin: 24
+                    anchors.rightMargin: win.rand
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.min(implicitWidth, Math.max(0, infoStrip.innen - infoStrip.teleW - (infoStrip.needTele ? 24 : 0)))
                     elide: Text.ElideRight
@@ -12206,151 +12683,52 @@ QQC2.ApplicationWindow {
                 contentWidth: availableWidth
 
                 ColumnLayout {
-                    x: 8
-                    width: scroll.availableWidth - 8
+                    width: scroll.availableWidth
                     spacing: 0
 
-                    // En-tête de rubrique "Dossiers"
+                    // Anzeige-Pillen (Bereiche ein- und ausblenden, Warnschwelle) : rechts in der Zeile des ersten Abschnittskopfs.
+                    // Reicht der Platz dort nicht, stehen dieselben Schalter in den Einstellungen
                     Item {
-                        visible: win.foldersShown
+                        id: pillen
+                        objectName: "pillen"
+                        readonly property bool allein: win.ersterKopf === null
+                        visible: allein || win.cardAvail - win.ersterKopf.knopf.width - 16 >= pillRow.implicitWidth
                         Layout.fillWidth: true
-                        Layout.leftMargin: 16
-                        Layout.rightMargin: 16
-                        Layout.topMargin: 24
-                        Layout.bottomMargin: 8
-                        implicitHeight: hdrFolders.implicitHeight
-
-                        SectionHeader {
-                            id: hdrFolders
-                            anchors.left: parent.left
+                        Layout.preferredHeight: allein ? win.z(58) : 0
+                        z: 5
+                        Accessible.role: Accessible.Grouping
+                        Accessible.name: win.trad("Show")
+                        Row {
+                            id: pillRow
                             anchors.right: parent.right
-                            fmt: win.trad("Folders ({n})")
-                            count: win.fFolders.length
-                            collapsed: win.foldersCollapsed
-                            onToggled: win.foldersCollapsed = !win.foldersCollapsed
-                        }
-                    }
-
-                    // Grille des dossiers
-                    GridLayout {
-                        id: folderGrid
-                        visible: win.foldersShown && !win.foldersCollapsed
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 16
-                        Layout.rightMargin: 16
-                        Layout.bottomMargin: 8
-                        readonly property real cellWidth: Math.max(216, frameWidth)
-                        columns: Math.max(1, Math.floor((scroll.availableWidth - 32) / (cellWidth + 8)))
-                        columnSpacing: 8
-                        rowSpacing: 8
-                        uniformCellWidths: true
-
-                        // cadreDossiers : largeur du cadre = marge + icône + espace + nom le plus long + marge
-                        TextMetrics {
-                            id: folderLongest
-                            font: Qt.font({ family: win.uiFont, pointSize: Kirigami.Theme.defaultFont.pointSize, weight: Font.DemiBold })
-                            text: {
-                                var m = ""
-                                for (let i = 0; i < foldersModel.length; i++)
-                                    if (foldersModel[i].label.length > m.length)
-                                        m = foldersModel[i].label
-                                return m
+                            anchors.rightMargin: win.rand
+                            y: win.z(22) + Math.round((win.z(28) - height) / 2)
+                            spacing: win.z(8)
+                            Repeater {
+                                model: [
+                                    { t: win.trad("Folders ({n})"), k: "folders" },
+                                    { t: win.trad("Drives"), v: win.trad("Devices and drives ({n})"), k: "disks" },
+                                    { t: win.trad("Network"), v: win.trad("Network locations ({n})"), k: "net" },
+                                    { t: win.trad("Printers"), v: win.trad("Printers and devices ({n})"), k: "printers" },
+                                    { t: win.trad("Quick access ({n})"), k: "quick" }
+                                ]
+                                delegate: AnzeigePille {
+                                    objectName: "pille_" + modelData.k
+                                    text: win.sectName(modelData.t)
+                                    Accessible.name: win.sectName(modelData.v || modelData.t)
+                                    checkable: true
+                                    checked: win[modelData.k + "Shown"]
+                                    onToggled: {
+                                        win[modelData.k + "Shown"] = checked
+                                        checked = Qt.binding(function() { return win[modelData.k + "Shown"] })
+                                    }
+                                }
                             }
-                        }
-                        readonly property real frameWidth: 8 + 67 + 10 + Math.ceil(folderLongest.advanceWidth) + 16
-
-                        Repeater {
-                            model: win.fFolders
-                            delegate: Item {
-                                Layout.fillWidth: false
-                                Layout.preferredWidth: folderGrid.cellWidth
-                                Layout.preferredHeight: 80
-                                id: navRoot
-                                readonly property bool navSel: win.selectedKey === "folder:" + modelData.path
-                                onNavSelChanged: if (navSel) win.revealItem(navRoot)
-                                Accessible.role: Accessible.Button
-                                Accessible.name: modelData.label
-
-                                Row {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 8
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: Kirigami.Units.largeSpacing
-
-                                    Kirigami.Icon {
-                                        source: modelData.icon
-                                        width: 64; height: 64
-                                    }
-                                    QQC2.Label {
-                                        text: modelData.label
-                                        font.weight: Font.DemiBold
-                                        anchors.verticalCenter: parent.verticalCenter
-                                    }
-                                }
-                                GlassHover {
-                                    anchors.left: parent.left
-                                    anchors.top: parent.top
-                                    anchors.bottom: parent.bottom
-                                    width: Math.min(parent.width, folderGrid.frameWidth)
-                                    hovered: folderMouse.containsMouse
-                                    pressed: folderMouse.pressed
-                                    selected: navRoot.navSel
-                                }
-                                MouseArea {
-                                    id: folderMouse
-                                    anchors.left: parent.left
-                                    anchors.top: parent.top
-                                    anchors.bottom: parent.bottom
-                                    width: Math.min(parent.width, folderGrid.frameWidth)
-                                    hoverEnabled: true
-                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                    onPressed: { win.selectedKey = "folder:" + modelData.path; keyHandler.forceActiveFocus() }
-                                    onDoubleClicked: function(mouse) {
-                                        if (!win.singleClick && mouse.button === Qt.LeftButton)
-                                            backend.openFolder(modelData.path)
-                                    }
-                                    onClicked: function(mouse) {
-                                        if (mouse.button === Qt.RightButton)
-                                            folderMenuL.openMenu()
-                                        else if (win.singleClick && mouse.button === Qt.LeftButton && win.activationAllowed())
-                                            backend.openFolder(modelData.path)
-                                    }
-                                }
-                                LazyMenu {
-                                    id: folderMenuL
-                                    sourceComponent: QQC2.Menu {
-                                        QQC2.MenuItem {
-                                            text: win.openLabel(modelData.path)
-                                            icon.name: win.openIcon(modelData.path)
-                                            onTriggered: backend.openFolder(modelData.path)
-                                        }
-                                        QQC2.MenuItem {
-                                            text: win.terminalLabel
-                                            icon.name: backend.terminalIcon
-                                            onTriggered: backend.openTerminal(modelData.path)
-                                        }
-                                        QQC2.MenuItem {
-                                            text: win.trad("Analyze storage")
-                                            icon.name: "filelight"
-                                            visible: ((backend && backend.tools) ? backend.tools : ({})).analyze
-                                            height: visible ? implicitHeight : 0
-                                            onTriggered: backend.launchTool("analyze", modelData.path)
-                                        }
-                                        QQC2.MenuItem {
-                                            text: win.trad("Copy path")
-                                            icon.name: "edit-copy"
-                                            onTriggered: backend.copyPath(modelData.path)
-                                        }
-                                        QQC2.MenuSeparator {}
-                                        QQC2.MenuItem {
-                                            text: win.isPinned(modelData.path) ? win.trad("Unpin from Quick access")
-                                                                               : win.trad("Pin to Quick access")
-                                            icon.name: win.isPinned(modelData.path) ? "window-unpin" : "window-pin"
-                                            onTriggered: win.isPinned(modelData.path) ? backend.unpinPath(modelData.path)
-                                                                                      : backend.pinPath(modelData.path, modelData.label, modelData.icon)
-                                        }
-                                    }
-                                }
+                            AnzeigePille {
+                                objectName: "pille_warn"
+                                text: win.trad("Warning threshold…")
+                                warnung: true
+                                onClicked: win.openSettings("threshold")
                             }
                         }
                     }
@@ -12359,10 +12737,10 @@ QQC2.ApplicationWindow {
                     Item {
                         visible: win.disksShown
                         Layout.fillWidth: true
-                        Layout.leftMargin: 16
-                        Layout.rightMargin: 16
-                        Layout.topMargin: 24
-                        Layout.bottomMargin: 8
+                        Layout.leftMargin: win.rand
+                        Layout.rightMargin: win.rand
+                        Layout.topMargin: win.z(22)
+                        Layout.bottomMargin: win.z(10)
                         implicitHeight: hdrDisks.implicitHeight
 
                         SectionHeader {
@@ -12377,324 +12755,147 @@ QQC2.ApplicationWindow {
                     }
 
                     // Cartes des disques
+                    Klappe {
+                        id: laufwerkKlappe
+                        offen: win.disksShown && !win.disksCollapsed
+                        inhalt: laufwerkKlappeGrid
                     GridLayout {
-                        visible: win.disksShown && !win.disksCollapsed
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 16
-                        Layout.rightMargin: 16
-                        Layout.topMargin: 16
-                        Layout.bottomMargin: 8
+                        id: laufwerkKlappeGrid
+                        width: parent.width
                         columns: win.cardCols
-                        columnSpacing: 8
-                        rowSpacing: 8
+                        columnSpacing: win.cardGap
+                        rowSpacing: win.cardGap
                         uniformCellWidths: true
 
                         Repeater {
                             model: disksModell.kennungen
                             delegate: Item {
                                 Layout.fillWidth: false
+                                Layout.fillHeight: true   // ausgehängte Karten strecken sich in gemischten Reihen
                                 Layout.preferredWidth: win.cardWidth
-                                Layout.preferredHeight: 88
+                                Layout.preferredHeight: Math.max(diskSpalte.implicitHeight, win.kIcon * (ausgehaengt ? 0.7 : 1)) + 2 * win.z(16)
                                 property real frac: modelData.total > 0 ? modelData.used / modelData.total : 0
                                 id: diskRoot
                                 readonly property var modelData: disksModell.daten[index] || ({})
-                                // Hover : seidenweiche Vergrößerung (±5 px bei 340 px Breite, die Lücke im Raster beträgt 8 px : keine Überlappung)
-                                scale: cardMouse.containsMouse ? 1.03 : 1.0
-                                z: cardMouse.containsMouse ? 2 : 0
-                                Behavior on scale { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
+                                readonly property bool ausgehaengt: modelData.isUnmounted === true
+                                readonly property bool gefuellt: !ausgehaengt && modelData.total > 0
+                                readonly property int stufe: win.fuellStufe(frac, modelData.isOptical === true)
+                                // Raten : hängt nicht am einzelnen Messwert, damit sich die Höhe im Sekundentakt nie ändert
+                                readonly property bool zeigtIo: backend.driveIo && win.ioDa && !ausgehaengt && modelData.isOptical !== true
                                 readonly property bool navSel: win.selectedKey === modelData.mountpoint
                                 onNavSelChanged: if (navSel) win.revealItem(diskRoot)
                                 Accessible.role: Accessible.Button
-                                Accessible.name: modelData.label + ", " + modelData.freeText + (tempChip.visible ? ", " + win.trad("Temperature") + " " + Math.round(tempChip.t.c) + " °C" : "") + (modelData.healthText ? ", " + modelData.healthText : "")
+                                Accessible.name: modelData.label + ", " + modelData.freeText
+                                                 + (gefuellt ? ", " + Math.round(frac * 100) + " %" + (stufe > 0 ? ", " + win.trad("Almost full") : "") : "")
+                                                 + (tempFeld.visible ? ", " + win.trad("Temperature") + " " + Math.round(tempFeld.t.c) + " °C" : "")
+                                                 + (modelData.healthText ? ", " + modelData.healthText : "")
 
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 8   // 8 px Abstand : die I/O-Linie klebt nicht am Symbol des Nachbarlaufwerks
-                                    spacing: Kirigami.Units.largeSpacing
-
-                                    Item {
-                                        Layout.preferredWidth: 48
-                                        Layout.preferredHeight: 48
-                                        Layout.alignment: Qt.AlignVCenter
-                                        Kirigami.Icon {
-                                            anchors.centerIn: parent
-                                            source: modelData.icon
-                                            scale: cardMouse.containsMouse ? 1.08 : 1.0
-                                            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                            width: modelData.isKey ? 40 : 48
-                                            height: width
-                                        }
-                                        // santeDisque (1.1) : pastille orange (usure) ou rouge (défaillant)
-                                        Image {
-                                            readonly property string src: modelData.health ? (badgeHealth[modelData.health] || "") : ""
-                                            visible: src !== ""
-                                            source: src
-                                            width: 20; height: 20
-                                            sourceSize.width: 80
-                                            sourceSize.height: 80
-                                            smooth: true
-                                            mipmap: true
-                                            anchors.right: parent.right
-                                            anchors.bottom: parent.bottom
-                                            anchors.rightMargin: -2
-                                            anchors.bottomMargin: -2
-                                        }
+                                KartenFlaeche {}
+                                Item {
+                                    width: Math.round(win.kIcon * (diskRoot.ausgehaengt ? 0.7 : 1))
+                                    height: width
+                                    x: win.kPad + Math.round((win.kIcon - width) / 2)
+                                    y: Math.round((diskRoot.height - height) / 2)
+                                    Kirigami.Icon {
+                                        anchors.fill: parent
+                                        source: modelData.icon
+                                        roundToIconSize: false
+                                        opacity: diskRoot.ausgehaengt ? 0.55 : 1.0
                                     }
-
-                                    ColumnLayout {
+                                    // santeDisque (1.1) : pastille orange (usure) ou rouge (défaillant)
+                                    Image {
+                                        readonly property string src: modelData.health ? (badgeHealth[modelData.health] || "") : ""
+                                        visible: src !== ""
+                                        source: src
+                                        width: 18; height: 18
+                                        sourceSize.width: 72
+                                        sourceSize.height: 72
+                                        smooth: true
+                                        mipmap: true
+                                        anchors.right: parent.right
+                                        anchors.bottom: parent.bottom
+                                        anchors.rightMargin: -3
+                                        anchors.bottomMargin: -3
+                                    }
+                                }
+                                ColumnLayout {
+                                    id: diskSpalte
+                                    x: win.kText
+                                    y: Math.round((diskRoot.height - height) / 2)
+                                    width: diskRoot.width - win.kText - win.kPad
+                                    spacing: diskRoot.ausgehaengt ? win.z(4) : win.z(9)
+                                    RowLayout {   // Name und Temperatur
                                         Layout.fillWidth: true
-                                        Layout.alignment: Qt.AlignVCenter
-                                        spacing: Kirigami.Units.smallSpacing
-
-                                        RowLayout {   // texteLecteur : Name und Temperatur-Chip
+                                        Layout.preferredHeight: win.f(17)
+                                        Layout.maximumHeight: win.f(17)
+                                        spacing: 8
+                                        ElideLabel {   // gekürzt : voller Name im Tooltip
+                                            text: modelData.label
+                                            font.family: win.uiFont
+                                            font.pixelSize: win.fCard
+                                            font.weight: Font.DemiBold
+                                            color: diskRoot.ausgehaengt ? win.textSecondary : win.textHell
                                             Layout.fillWidth: true
-                                            Layout.bottomMargin: 2
-                                            spacing: Kirigami.Units.largeSpacing
-                                            ElideLabel { text: modelData.label; font.weight: Font.DemiBold; Layout.fillWidth: true }   // gekürzt : voller Name im Tooltip
-                                            // festplattenTemperatur : Chip, nur wenn ein Sensor einen Wert liefert (NVMe, SATA mit drivetemp, SMART über udisks)
-                                            Rectangle {
-                                                id: tempChip
-                                                readonly property var t: win.tempsNow[modelData.device]
-                                                readonly property color tone: t === undefined ? "transparent"
-                                                        : (t.level === "hot" ? win.sysRed : (t.level === "warn" ? win.sysOrange : Kirigami.Theme.textColor))
-                                                readonly property bool auffaellig: t !== undefined && t.level !== "ok"
-                                                visible: t !== undefined && backend.driveTemp
-                                                Accessible.role: Accessible.StaticText
-                                                Accessible.name: t !== undefined ? win.trad("Temperature") + ": " + Math.round(t.c) + " °C" : ""
-                                                radius: height / 2
-                                                implicitHeight: tempText.implicitHeight + 4
-                                                implicitWidth: tempText.implicitWidth + 16
-                                                color: auffaellig ? win.badgeFill(tone) : Qt.alpha(Kirigami.Theme.textColor, 0.07)   // Kapsel ohne Kontur
-                                                Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
-                                                QQC2.Label {
-                                                    id: tempText
-                                                    anchors.centerIn: parent
-                                                    text: tempChip.t !== undefined ? Math.round(tempChip.t.c) + "°C" : ""   // ohne Leerzeichen : in der Festbreitschrift wäre die Lücke eine ganze Zelle
-                                                    font.family: win.monoFont
-                                                    font.pointSize: win.badgeFont.pointSize * 0.95
-                                                    font.weight: Font.DemiBold
-                                                    font.features: { "tnum": 1 }
-                                                    color: tempChip.auffaellig ? win.badgeText(tempChip.tone) : win.textSecondary
-                                                }
-                                                HoverHandler { id: tempHover }
-                                                QQC2.ToolTip.visible: tempHover.hovered
-                                                QQC2.ToolTip.delay: 300
-                                                QQC2.ToolTip.text: tempChip.t !== undefined ? win.trad("Temperature") + ": " + tempChip.t.c.toFixed(1).replace(".", trDecimal) + " °C" : ""
-                                            }
-                                            // Platzhalter in Breite des I/O-Blocks (nur in der Namenszeile) : der Temperatur-Chip sitzt so auf
-                                            // eingehängten und nicht eingehängten Karten am selben Rand, die Textzeile darunter behält ihre Breite
-                                            Item {
-                                                visible: ioArea.anyIo && !ioArea.visible
-                                                Layout.preferredWidth: ioArea.Layout.preferredWidth   // plus Zeilenabstand = Abstand der Spalte zum I/O-Block
-                                                Layout.preferredHeight: 1
-                                            }
                                         }
-
-                                        Rectangle {
-                                            Layout.fillWidth: true
-                                            Layout.preferredHeight: 4
-                                            visible: !(modelData.isOptical === true && modelData.total === 0) && modelData.isUnmounted !== true
-                                            color: Qt.alpha(Kirigami.Theme.textColor, 0.10)   // Track
-                                            radius: height / 2
-                                            Rectangle {
-                                                id: gaugeFill
-                                                // Kritisch (Warnschwelle erreicht) : der Balken atmet sanft
-                                                readonly property bool crit: !(frac < win.alertFrac || modelData.isOptical === true)
-                                                opacity: 1 - 0.45 * gaugeFillTakt.wert
-                                                PulsTakt { id: gaugeFillTakt; an: gaugeFill.crit }
-                                                property real shownFrac: 0
-                                                readonly property real target: frac
-                                                property bool gleiten: true   // unter 1 px springt der Balken : sonst 600 ms neu zeichnen für nichts Sichtbares
-                                                onTargetChanged: {
-                                                    gleiten = Math.abs(target - shownFrac) * parent.width >= 1
-                                                    shownFrac = target
-                                                }
-                                                Component.onCompleted: shownFrac = target
-                                                Behavior on shownFrac { enabled: gaugeFill.gleiten; NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
-                                                width: parent.width * shownFrac
-                                                height: parent.height
+                                        // festplattenTemperatur : reiner Text, erst bei « warm » / « heiß » eine Plakette ; nur mit Sensorwert
+                                        Item {
+                                            id: tempFeld
+                                            readonly property var t: win.tempsNow[modelData.device]
+                                            readonly property bool auffaellig: t !== undefined && t.level !== "ok"
+                                            readonly property color tone: t !== undefined && t.level === "hot" ? win.sysRed : win.sysOrange
+                                            visible: t !== undefined && backend.driveTemp
+                                            implicitWidth: tempText.implicitWidth + (auffaellig ? 16 : 0)
+                                            implicitHeight: win.f(17)
+                                            Accessible.role: Accessible.StaticText
+                                            Accessible.name: t !== undefined ? win.trad("Temperature") + ": " + Math.round(t.c) + " °C" : ""
+                                            Rectangle {   // 20 px hoch, ragt über die 16-px-Zeile hinaus, ohne sie zu erhöhen
+                                                visible: tempFeld.auffaellig
+                                                anchors.centerIn: parent
+                                                width: parent.width
+                                                height: win.z(21)
                                                 radius: height / 2
-                                                // Systemton, flach : Akzent im Normalbereich, Orange ab der Warnschwelle, Rot kurz vor voll
-                                                readonly property int tone: !gaugeFill.crit ? 0 : (frac >= (1 + win.alertFrac) / 2 ? 2 : 1)
-                                                color: gaugeFill.tone === 0 ? win.gaugeBlue : (gaugeFill.tone === 1 ? win.sysOrange : win.sysRed)
-                                            }
-                                        }
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: Kirigami.Units.largeSpacing
-                                            Item {   // Statuspunkt : grün = eingehängt, gedämpftes Grau = ausgehängt
-                                                readonly property bool mounted: modelData.isUnmounted !== true && !(modelData.isOptical === true && modelData.total === 0)   // leeres CD-/DVD-Laufwerk : grau
-                                                Layout.preferredWidth: 6
-                                                Layout.preferredHeight: 6
-                                                Layout.rightMargin: -Kirigami.Units.smallSpacing
-                                                Layout.alignment: Qt.AlignVCenter
-                                                Rectangle {
-                                                    anchors.fill: parent
-                                                    radius: 3
-                                                    color: parent.mounted ? win.sysGreen
-                                                                          : Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.35)
-                                                }
+                                                color: win.badgeFill(tempFeld.tone)
                                             }
                                             QQC2.Label {
-                                                // neben der Warn-Pille nur « 109,9 GB frei » : « … frei von 953,8 GB » passt in der 340-px-Karte nie daneben
-                                                text: warnPill.visible && modelData.freeShort ? modelData.freeShort : modelData.freeText
-                                                font: win.infoFontT
-                                                color: win.textSecondary
-                                                elide: Text.ElideRight
-                                                Layout.fillWidth: true
-                                                HoverHandler { id: freeHover }
-                                                QQC2.ToolTip.visible: freeHover.hovered && (truncated || text !== modelData.freeText)   // gekürzt : voller Text im Tooltip
-                                                QQC2.ToolTip.delay: 400
-                                                QQC2.ToolTip.text: modelData.freeText
+                                                id: tempText
+                                                anchors.centerIn: parent
+                                                text: tempFeld.t !== undefined ? Math.round(tempFeld.t.c) + " °C" : ""
+                                                font.family: win.uiFont
+                                                font.pixelSize: win.fMeta
+                                                font.weight: tempFeld.auffaellig ? Font.DemiBold : Font.Normal
+                                                font.features: { "tnum": 1 }
+                                                color: tempFeld.auffaellig ? win.badgeText(tempFeld.tone) : win.textSecondary
                                             }
-                                            // fastVoll : Warn-Badge ab der einstellbaren Schwelle (win.alertFrac)
-                                            Rectangle {
-                                                id: warnPill
-                                                visible: modelData.total > 0 && modelData.isOptical !== true
-                                                         && modelData.isUnmounted !== true && frac >= win.alertFrac
-                                                radius: height / 2
-                                                implicitHeight: pillText.implicitHeight + 4
-                                                implicitWidth: pillTextRow.implicitWidth + 16
-                                                color: win.badgeFill(win.sysRed)   // Kapsel ohne Kontur, Symbol statt « ⚠ »
-                                                Row {
-                                                    id: pillTextRow
-                                                    anchors.centerIn: parent
-                                                    spacing: 4
-                                                    Kirigami.Icon {
-                                                        source: "data-warning"
-                                                        isMask: true
-                                                        color: pillText.color
-                                                        width: 12
-                                                        height: 12
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                    }
-                                                    QQC2.Label {
-                                                        id: pillText
-                                                        text: Math.round(frac * 100) + " %"
-                                                        font.features: { "tnum": 1 }
-                                                        font.pointSize: win.badgeFont.pointSize
-                                                        font.weight: Font.DemiBold
-                                                        color: win.badgeText(win.sysRed)
-                                                    }
-                                                }
-                                                HoverHandler { id: pillHover }
-                                                QQC2.ToolTip.visible: pillHover.hovered
-                                                QQC2.ToolTip.delay: 300
-                                                QQC2.ToolTip.text: win.trad("Almost full")
-                                            }
-                                        }
-                                        QQC2.Label {   // santeDisque (1.1)
-                                            visible: text !== ""
-                                            text: modelData.healthText || ""
-                                            font.pointSize: win.badgeFont.pointSize
-                                            font.weight: Font.DemiBold
-                                            color: modelData.health === "fail" ? win.healthFailColor : win.healthWarnColor
-                                            elide: Text.ElideRight
-                                            Layout.fillWidth: true
+                                            HoverHandler { id: tempHover }
+                                            QQC2.ToolTip.visible: tempHover.hovered
+                                            QQC2.ToolTip.delay: 300
+                                            QQC2.ToolTip.text: tempFeld.t !== undefined ? win.trad("Temperature") + ": " + tempFeld.t.c.toFixed(1).replace(".", trDecimal) + " °C" : ""
                                         }
                                     }
-
-                                    // ioVerlauf : Sparkline der letzten 60 s plus die Momentanwerte als Zahlen (▼ lesen grün, ▲ schreiben gelb).
-                                    // Die Texte sind eigene string-Eigenschaften : ändert sich der Wert nicht, melden sie nichts und das Label
-                                    // wird weder neu gesetzt noch neu gelayoutet (feste Breite, Festbreitschrift, rechtsbündig : kein Springen).
-                                    ColumnLayout {
-                                        id: ioArea
-                                        readonly property var stats: win.ioNow
-                                        readonly property var io: stats[modelData.device]
-                                        readonly property bool anyIo: Object.keys(stats).length > 0   // ohne NumPy gibt es gar keine Werte : dann nichts zeigen
-                                        readonly property string readText: io ? win.rateShort(io.readRate) : "-"
-                                        readonly property string writeText: io ? win.rateShort(io.writeRate) : "-"
-                                        visible: backend.driveIo && anyIo && modelData.isUnmounted !== true && modelData.isOptical !== true
-                                        Layout.preferredWidth: Math.round(82 * win.fontGrow)
-                                        Layout.alignment: Qt.AlignVCenter
-                                        spacing: 0
-                                        Item {
-                                            id: ioBox
-                                            readonly property var io: ioArea.io
-                                            readonly property real peak: io ? Math.max(1048576, Math.max.apply(null, io.read.concat(io.write))) : 1048576
-                                            function pts(serie) {
-                                                var n = serie.length, out = [], step = width / 59
-                                                for (let i = 0; i < n; i++)
-                                                    out.push(Qt.point(width - (n - 1 - i) * step, height - 1 - (height - 3) * serie[i] / peak))
-                                                return out
-                                            }
-                                            visible: io !== undefined
-                                            Layout.fillWidth: true
-                                            Layout.preferredHeight: 24
-                                            Layout.bottomMargin: 4
-                                            Rectangle {
-                                                anchors.fill: parent
-                                                radius: win.rControl
-                                                color: Qt.alpha(Kirigami.Theme.textColor, 0.05)
-                                            }
-                                            // Aktivität : die Linie wird kräftiger, sobald gelesen / geschrieben wird (ohne Pulsieren, ohne Schein)
-                                            readonly property bool rActive: io !== undefined && io.readRate > 65536
-                                            readonly property bool wActive: io !== undefined && io.writeRate > 65536
-                                            readonly property real aRead: rActive ? 1.0 : 0.55
-                                            readonly property real aWrite: wActive ? 1.0 : 0.55
-                                            Shape {
-                                                anchors.fill: parent
-                                                preferredRendererType: Shape.CurveRenderer
-                                                ShapePath {
-                                                    strokeColor: Qt.alpha(win.rateReadColor, ioBox.aRead)
-                                                    strokeWidth: 1.5; fillColor: "transparent"; joinStyle: ShapePath.RoundJoin
-                                                    PathPolyline { path: ioBox.io ? ioBox.pts(ioBox.io.read) : [] }
-                                                }
-                                                ShapePath {
-                                                    strokeColor: Qt.alpha(win.rateWriteColor, ioBox.aWrite)
-                                                    strokeWidth: 1.5; fillColor: "transparent"; joinStyle: ShapePath.RoundJoin
-                                                    PathPolyline { path: ioBox.io ? ioBox.pts(ioBox.io.write) : [] }
-                                                }
-                                            }
-                                        }
-                                        RowLayout {   // Leserate
-                                            Layout.fillWidth: true
-                                            spacing: 4
-                                            Kirigami.Icon {
-                                                source: "arrow-down"
-                                                isMask: true
-                                                color: win.rateReadColor
-                                                Layout.preferredWidth: 12
-                                                Layout.preferredHeight: 12
-                                                Layout.alignment: Qt.AlignVCenter
-                                            }
-                                            QQC2.Label {
-                                                Layout.fillWidth: true
-                                                horizontalAlignment: Text.AlignRight
-                                                text: ioArea.readText
-                                                font.family: win.monoFont
-                                                font.features: { "tnum": 1 }
-                                                font.pointSize: win.badgeFont.pointSize
-                                                color: Kirigami.Theme.textColor
-                                            }
-                                        }
-                                        RowLayout {   // Schreibrate
-                                            Layout.fillWidth: true
-                                            spacing: 4
-                                            Kirigami.Icon {
-                                                source: "arrow-up"
-                                                isMask: true
-                                                color: win.rateWriteColor
-                                                Layout.preferredWidth: 12
-                                                Layout.preferredHeight: 12
-                                                Layout.alignment: Qt.AlignVCenter
-                                            }
-                                            QQC2.Label {
-                                                Layout.fillWidth: true
-                                                horizontalAlignment: Text.AlignRight
-                                                text: ioArea.writeText
-                                                font.family: win.monoFont
-                                                font.features: { "tnum": 1 }
-                                                font.pointSize: win.badgeFont.pointSize
-                                                color: Kirigami.Theme.textColor
-                                            }
-                                        }
-                                        HoverHandler { id: ioHover }
-                                        QQC2.ToolTip.visible: ioHover.hovered && ioArea.io !== undefined
-                                        QQC2.ToolTip.delay: 300
-                                        QQC2.ToolTip.text: ioArea.io ? ("\u25BC " + win.rateText(ioArea.io.readRate) + "   \u25B2 " + win.rateText(ioArea.io.writeRate)) : ""
+                                    SpeicherBlock {
+                                        Layout.fillWidth: true
+                                        anteil: diskRoot.frac
+                                        stufe: diskRoot.stufe
+                                        gefuellt: diskRoot.gefuellt
+                                        text: modelData.freeText || ""
+                                        frei: modelData.total > 0 ? win.taille(modelData.free) : ""
+                                    }
+                                    ElideLabel {   // santeDisque (1.1) : ersetzt die Ratenzeile
+                                        visible: !!modelData.healthText
+                                        text: modelData.healthText || ""
+                                        font.family: win.uiFont
+                                        font.pixelSize: win.fMeta
+                                        font.weight: Font.DemiBold
+                                        color: win.badgeText(modelData.health === "fail" ? win.healthFailColor : win.healthWarnColor)
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: win.f(17)
+                                        Layout.maximumHeight: win.f(17)
+                                    }
+                                    IoLine {
+                                        visible: diskRoot.zeigtIo && !modelData.healthText
+                                        Layout.fillWidth: true
+                                        daten: win.ioNow[modelData.device]
                                     }
                                 }
                                 GlassHover {
@@ -12804,15 +13005,16 @@ QQC2.ApplicationWindow {
                             }
                         }
                     }
+                    }
 
                     // En-tête de rubrique "Emplacements réseau"
                     Item {
-                        visible: win.netShown
+                        visible: win.netShown && win.fNets.length > 0
                         Layout.fillWidth: true
-                        Layout.leftMargin: 16
-                        Layout.rightMargin: 16
-                        Layout.topMargin: 24
-                        Layout.bottomMargin: 8
+                        Layout.leftMargin: win.rand
+                        Layout.rightMargin: win.rand
+                        Layout.topMargin: win.z(22)
+                        Layout.bottomMargin: win.z(10)
                         implicitHeight: hdrNet.implicitHeight
 
                         SectionHeader {
@@ -12827,166 +13029,89 @@ QQC2.ApplicationWindow {
                     }
 
                     // Cartes des emplacements réseau : partages montés et emplacements ajoutés par l'utilisateur
+                    Klappe {
+                        id: netzKlappe
+                        offen: win.netShown && !win.netCollapsed && win.fNets.length > 0
+                        inhalt: netzKlappeGrid
                     GridLayout {
-                        visible: win.netShown && !win.netCollapsed
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 16
-                        Layout.rightMargin: 16
-                        Layout.bottomMargin: 8
+                        id: netzKlappeGrid
+                        width: parent.width
                         columns: win.cardCols
-                        columnSpacing: 8
-                        rowSpacing: 8
+                        columnSpacing: win.cardGap
+                        rowSpacing: win.cardGap
                         uniformCellWidths: true
 
                         Repeater {
                             model: netsModell.kennungen
                             delegate: Item {
                                 Layout.fillWidth: false
+                                Layout.fillHeight: true
                                 Layout.preferredWidth: win.cardWidth
-                                Layout.preferredHeight: 88
+                                Layout.preferredHeight: Math.max(netSpalte.implicitHeight, win.kIcon * 1) + 2 * win.z(16)
                                 property real frac: modelData.total > 0 ? modelData.used / modelData.total : 0
                                 id: netRoot
                                 readonly property var modelData: netsModell.daten[index] || ({})
-                                // Hover : seidenweiche Vergrößerung (±5 px bei 340 px Breite, die Lücke im Raster beträgt 8 px : keine Überlappung)
-                                scale: netCardMouse.containsMouse ? 1.03 : 1.0
-                                z: netCardMouse.containsMouse ? 2 : 0
-                                Behavior on scale { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
                                 readonly property bool navSel: win.selectedKey === modelData.mountpoint
                                 onNavSelChanged: if (navSel) win.revealItem(netRoot)
+                                readonly property bool offline: modelData.available === false
+                                readonly property int stufe: offline ? 0 : win.fuellStufe(frac, false)
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData.label + ", " + (modelData.freeText || "")
-                                readonly property bool offline: modelData.available === false
+                                                 + (modelData.total > 0 ? ", " + Math.round(frac * 100) + " %" + (stufe > 0 ? ", " + win.trad("Almost full") : "") : "")
 
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 8   // 8 px Abstand : die I/O-Linie klebt nicht am Symbol des Nachbarlaufwerks
-                                    spacing: Kirigami.Units.largeSpacing
-
-                                    Item {
-                                        Layout.preferredWidth: 48
-                                        Layout.preferredHeight: 48
-                                        Layout.alignment: Qt.AlignVCenter
-                                        Kirigami.Icon {
-                                            anchors.centerIn: parent
-                                            source: modelData.icon
-                                            scale: netCardMouse.containsMouse ? 1.08 : 1.0
-                                            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                            width: 48
-                                            height: 48
-                                            opacity: offline ? 0.4 : 1.0
-                                        }
-                                        // Pastille rouge : serveur non joignable
-                                        // pastilleSvg : image vectorielle nette
-                                        Image {
-                                            visible: offline && badgeOffline !== ""
-                                            source: badgeOffline
-                                            width: 20; height: 20
-                                            sourceSize.width: 80
-                                            sourceSize.height: 80
-                                            smooth: true
-                                            mipmap: true
-                                            anchors.right: parent.right
-                                            anchors.bottom: parent.bottom
-                                            anchors.rightMargin: -2
-                                            anchors.bottomMargin: -2
-                                        }
+                                KartenFlaeche {}
+                                Item {
+                                    width: win.kIcon
+                                    height: width
+                                    x: win.kPad + Math.round((win.kIcon - width) / 2)
+                                    y: Math.round((netRoot.height - height) / 2)
+                                    Kirigami.Icon {
+                                        anchors.fill: parent
+                                        source: modelData.icon
+                                        roundToIconSize: false
+                                        opacity: netRoot.offline ? 0.55 : 1.0
                                     }
-
-                                    ColumnLayout {
+                                    // Pastille rouge : serveur non joignable
+                                    // pastilleSvg : image vectorielle nette
+                                    Image {
+                                        visible: netRoot.offline && badgeOffline !== ""
+                                        source: badgeOffline
+                                        width: 18; height: 18
+                                        sourceSize.width: 72
+                                        sourceSize.height: 72
+                                        smooth: true
+                                        mipmap: true
+                                        anchors.right: parent.right
+                                        anchors.bottom: parent.bottom
+                                        anchors.rightMargin: -3
+                                        anchors.bottomMargin: -3
+                                    }
+                                }
+                                ColumnLayout {
+                                    id: netSpalte
+                                    x: win.kText
+                                    y: Math.round((netRoot.height - height) / 2)
+                                    width: netRoot.width - win.kText - win.kPad
+                                    spacing: win.z(9)
+                                    ElideLabel {
+                                        text: modelData.label
+                                        font.family: win.uiFont
+                                        font.pixelSize: win.fCard
+                                        font.weight: Font.DemiBold
+                                        color: netRoot.offline ? win.textSecondary : win.textHell
                                         Layout.fillWidth: true
-                                        Layout.alignment: Qt.AlignVCenter
-                                        spacing: Kirigami.Units.smallSpacing
-
-                                        ElideLabel {
-                                            text: modelData.label
-                                            font.weight: Font.DemiBold
-                                            Layout.bottomMargin: 2
-                                            Layout.fillWidth: true
-                                            elide: Text.ElideRight
-                                            opacity: offline ? 0.6 : 1.0
-                                        }
-
-                                        Rectangle {
-                                            visible: modelData.total > 0
-                                            Layout.fillWidth: true
-                                            Layout.preferredHeight: 4
-                                            color: Qt.alpha(Kirigami.Theme.textColor, 0.10)   // Track
-                                            radius: height / 2
-                                            Rectangle {
-                                                id: netGaugeFill
-                                                // Kritisch (Warnschwelle erreicht) : der Balken atmet sanft
-                                                readonly property bool crit: !(frac < win.alertFrac || modelData.isOptical === true)
-                                                opacity: 1 - 0.45 * netGaugeFillTakt.wert
-                                                PulsTakt { id: netGaugeFillTakt; an: netGaugeFill.crit }
-                                                property real shownFrac: 0
-                                                readonly property real target: frac
-                                                property bool gleiten: true   // unter 1 px springt der Balken : sonst 600 ms neu zeichnen für nichts Sichtbares
-                                                onTargetChanged: {
-                                                    gleiten = Math.abs(target - shownFrac) * parent.width >= 1
-                                                    shownFrac = target
-                                                }
-                                                Component.onCompleted: shownFrac = target
-                                                Behavior on shownFrac { enabled: netGaugeFill.gleiten; NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
-                                                width: parent.width * shownFrac
-                                                height: parent.height
-                                                radius: height / 2
-                                                // Systemton, flach : Akzent im Normalbereich, Orange ab der Warnschwelle, Rot kurz vor voll
-                                                readonly property int tone: !netGaugeFill.crit ? 0 : (frac >= (1 + win.alertFrac) / 2 ? 2 : 1)
-                                                color: netGaugeFill.tone === 0 ? win.gaugeBlue : (netGaugeFill.tone === 1 ? win.sysOrange : win.sysRed)
-                                            }
-                                        }
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: Kirigami.Units.largeSpacing
-                                            QQC2.Label {
-                                                text: netWarnPill.visible && modelData.freeShort ? modelData.freeShort : modelData.freeText
-                                                font: win.infoFontT
-                                                color: offline ? win.textTertiary : win.textSecondary
-                                                elide: Text.ElideRight
-                                                Layout.fillWidth: true
-                                                HoverHandler { id: netFreeHover }
-                                                QQC2.ToolTip.visible: netFreeHover.hovered && (truncated || text !== modelData.freeText)
-                                                QQC2.ToolTip.delay: 400
-                                                QQC2.ToolTip.text: modelData.freeText
-                                            }
-                                            // fastVoll : Warn-Badge ab der einstellbaren Schwelle (win.alertFrac)
-                                            Rectangle {
-                                                id: netWarnPill
-                                                visible: modelData.total > 0 && modelData.isOptical !== true
-                                                         && modelData.isUnmounted !== true && !offline && frac >= win.alertFrac
-                                                radius: height / 2
-                                                implicitHeight: netPillText.implicitHeight + 4
-                                                implicitWidth: netPillTextRow.implicitWidth + 16
-                                                color: win.badgeFill(win.sysRed)   // Kapsel ohne Kontur, Symbol statt « ⚠ »
-                                                Row {
-                                                    id: netPillTextRow
-                                                    anchors.centerIn: parent
-                                                    spacing: 4
-                                                    Kirigami.Icon {
-                                                        source: "data-warning"
-                                                        isMask: true
-                                                        color: netPillText.color
-                                                        width: 12
-                                                        height: 12
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                    }
-                                                    QQC2.Label {
-                                                        id: netPillText
-                                                        text: Math.round(frac * 100) + " %"
-                                                        font.features: { "tnum": 1 }
-                                                        font.pointSize: win.badgeFont.pointSize
-                                                        font.weight: Font.DemiBold
-                                                        color: win.badgeText(win.sysRed)
-                                                    }
-                                                }
-                                                HoverHandler { id: netPillHover }
-                                                QQC2.ToolTip.visible: netPillHover.hovered
-                                                QQC2.ToolTip.delay: 300
-                                                QQC2.ToolTip.text: win.trad("Almost full")
-                                            }
-                                        }
+                                        Layout.preferredHeight: win.f(17)
+                                        Layout.maximumHeight: win.f(17)
+                                        elide: Text.ElideRight
+                                    }
+                                    SpeicherBlock {
+                                        Layout.fillWidth: true
+                                        anteil: netRoot.frac
+                                        stufe: netRoot.stufe
+                                        gefuellt: modelData.total > 0
+                                        gedaempft: netRoot.offline
+                                        text: modelData.freeText || ""
+                                        frei: modelData.total > 0 ? win.taille(modelData.free) : ""
                                     }
                                 }
 
@@ -13081,15 +13206,166 @@ QQC2.ApplicationWindow {
                             }
                         }
                     }
+                    }
+
+                    // En-tête de rubrique "Dossiers"
+                    Item {
+                        visible: win.foldersShown
+                        Layout.fillWidth: true
+                        Layout.leftMargin: win.rand
+                        Layout.rightMargin: win.rand
+                        Layout.topMargin: win.z(22)
+                        Layout.bottomMargin: win.z(10)
+                        implicitHeight: hdrFolders.implicitHeight
+
+                        SectionHeader {
+                            id: hdrFolders
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            fmt: win.trad("Folders ({n})")
+                            count: win.fFolders.length
+                            collapsed: win.foldersCollapsed
+                            onToggled: win.foldersCollapsed = !win.foldersCollapsed
+                        }
+                    }
+
+                    // Grille des dossiers
+                    Klappe {
+                        id: ordnerKlappe
+                        offen: win.foldersShown && !win.foldersCollapsed
+                        inhalt: ordnerKlappeGrid
+                    GridLayout {
+                        id: ordnerKlappeGrid
+                        width: parent.width
+                        // so viele Kacheln je Reihe, wie Platz ist ; die Breite füllt die Zeile
+                        readonly property real kachelMin: Math.max(win.z(128), Math.ceil(folderLongest.advanceWidth) + win.z(24))
+                        columns: Math.max(1, Math.min(win.fFolders.length, Math.floor((win.cardAvail + win.cardGap) / (kachelMin + win.cardGap))))
+                        readonly property real cellWidth: Math.min(win.f(420), Math.floor((win.cardAvail - (columns - 1) * win.cardGap) / columns))
+                        columnSpacing: win.cardGap
+                        rowSpacing: win.cardGap
+                        uniformCellWidths: true
+                        TextMetrics {
+                            id: folderLongest
+                            font: Qt.font({ family: win.uiFont, pixelSize: win.fBody, weight: Font.Medium, letterSpacing: win.uiTracking })
+                            text: {
+                                var m = ""
+                                for (let i = 0; i < foldersModel.length; i++)
+                                    if (foldersModel[i].label.length > m.length)
+                                        m = foldersModel[i].label
+                                return m
+                            }
+                        }
+
+                        Repeater {
+                            model: win.fFolders
+                            delegate: Item {
+                                Layout.fillWidth: false
+                                Layout.preferredWidth: ordnerKlappeGrid.cellWidth
+                                Layout.preferredHeight: win.z(120)
+                                id: navRoot
+                                readonly property bool navSel: win.selectedKey === "folder:" + modelData.path
+                                onNavSelChanged: if (navSel) win.revealItem(navRoot)
+                                Accessible.role: Accessible.Button
+                                Accessible.name: modelData.label
+
+                                KartenFlaeche {}
+                                Column {
+                                    anchors.centerIn: parent
+                                    spacing: win.z(8)
+                                    Kirigami.Icon {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        source: modelData.icon
+                                        width: win.z(64); height: width
+                                        roundToIconSize: false
+                                    }
+                                    QQC2.Label {
+                                        width: navRoot.width - win.z(16)
+                                        horizontalAlignment: Text.AlignHCenter
+                                        text: modelData.label
+                                        textFormat: Text.PlainText
+                                        elide: Text.ElideRight
+                                        font.pixelSize: win.fBody
+                                        font.weight: Font.Medium
+                                        color: win.textHell
+                                    }
+                                }
+                                GlassHover {
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    width: parent.width
+                                    hovered: folderMouse.containsMouse
+                                    pressed: folderMouse.pressed
+                                    selected: navRoot.navSel
+                                }
+                                MouseArea {
+                                    id: folderMouse
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    width: parent.width
+                                    hoverEnabled: true
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    onPressed: { win.selectedKey = "folder:" + modelData.path; keyHandler.forceActiveFocus() }
+                                    onDoubleClicked: function(mouse) {
+                                        if (!win.singleClick && mouse.button === Qt.LeftButton)
+                                            backend.openFolder(modelData.path)
+                                    }
+                                    onClicked: function(mouse) {
+                                        if (mouse.button === Qt.RightButton)
+                                            folderMenuL.openMenu()
+                                        else if (win.singleClick && mouse.button === Qt.LeftButton && win.activationAllowed())
+                                            backend.openFolder(modelData.path)
+                                    }
+                                }
+                                LazyMenu {
+                                    id: folderMenuL
+                                    sourceComponent: QQC2.Menu {
+                                        QQC2.MenuItem {
+                                            text: win.openLabel(modelData.path)
+                                            icon.name: win.openIcon(modelData.path)
+                                            onTriggered: backend.openFolder(modelData.path)
+                                        }
+                                        QQC2.MenuItem {
+                                            text: win.terminalLabel
+                                            icon.name: backend.terminalIcon
+                                            onTriggered: backend.openTerminal(modelData.path)
+                                        }
+                                        QQC2.MenuItem {
+                                            text: win.trad("Analyze storage")
+                                            icon.name: "filelight"
+                                            visible: ((backend && backend.tools) ? backend.tools : ({})).analyze
+                                            height: visible ? implicitHeight : 0
+                                            onTriggered: backend.launchTool("analyze", modelData.path)
+                                        }
+                                        QQC2.MenuItem {
+                                            text: win.trad("Copy path")
+                                            icon.name: "edit-copy"
+                                            onTriggered: backend.copyPath(modelData.path)
+                                        }
+                                        QQC2.MenuSeparator {}
+                                        QQC2.MenuItem {
+                                            text: win.isPinned(modelData.path) ? win.trad("Unpin from Quick access")
+                                                                               : win.trad("Pin to Quick access")
+                                            icon.name: win.isPinned(modelData.path) ? "window-unpin" : "window-pin"
+                                            onTriggered: win.isPinned(modelData.path) ? backend.unpinPath(modelData.path)
+                                                                                      : backend.pinPath(modelData.path, modelData.label, modelData.icon)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    }
 
                     // Imprimantes et périphériques : information seulement, sous les emplacements réseau
                     Item {
                         visible: win.printersShown && ((backend && backend.printers) ? backend.printers : []).length > 0
                         Layout.fillWidth: true
-                        Layout.leftMargin: 16
-                        Layout.rightMargin: 16
-                        Layout.topMargin: 24
-                        Layout.bottomMargin: 8
+                        Layout.leftMargin: win.rand
+                        Layout.rightMargin: win.rand
+                        Layout.topMargin: win.z(22)
+                        Layout.bottomMargin: win.z(10)
                         implicitHeight: hdrPrinters.implicitHeight
 
                         SectionHeader {
@@ -13103,24 +13379,24 @@ QQC2.ApplicationWindow {
                         }
                     }
 
+                    Klappe {
+                        id: geraeteKlappe
+                        offen: win.printersShown && ((backend && backend.printers) ? backend.printers : []).length > 0 && !win.printersCollapsed
+                        inhalt: geraeteKlappeGrid
                     GridLayout {
-                        visible: win.printersShown && ((backend && backend.printers) ? backend.printers : []).length > 0 && !win.printersCollapsed
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 16
-                        Layout.rightMargin: 16
-                        Layout.bottomMargin: 8
-                        columns: win.cardCols
-                        columnSpacing: 8
-                        rowSpacing: 8
+                        id: geraeteKlappeGrid
+                        width: parent.width
+                        columns: win.devCols
+                        columnSpacing: win.cardGap
+                        rowSpacing: win.cardGap
                         uniformCellWidths: true
 
                         Repeater {
                             model: printersModell.kennungen
                             delegate: Item {
                                 Layout.fillWidth: false
-                                Layout.preferredWidth: win.cardWidth
-                                Layout.preferredHeight: 72
-                                opacity: modelData.offline ? 0.5 : 1.0
+                                Layout.preferredWidth: win.devWidth
+                                Layout.preferredHeight: win.z(72)
                                 id: printerRoot
                                 readonly property var modelData: printersModell.daten[index] || ({})
                                 readonly property bool navSel: win.selectedKey === modelData.key
@@ -13129,40 +13405,40 @@ QQC2.ApplicationWindow {
                                 Accessible.name: modelData.label + ", " + (modelData.statusText || "")
                                 readonly property string settingsMod: win.settingsModuleFor(modelData)
 
+                                KartenFlaeche {}
                                 RowLayout {
                                     anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 8   // 8 px Abstand : die I/O-Linie klebt nicht am Symbol des Nachbarlaufwerks
-                                    spacing: Kirigami.Units.largeSpacing
+                                    anchors.leftMargin: win.z(16)
+                                    anchors.rightMargin: win.z(16)
+                                    spacing: win.z(14)
 
-                                    Item {
-                                        Layout.preferredWidth: 48
-                                        Layout.preferredHeight: 48
+                                    Kirigami.Icon {
+                                        source: modelData.icon
+                                        Layout.preferredWidth: win.z(44)
+                                        Layout.preferredHeight: win.z(44)
                                         Layout.alignment: Qt.AlignVCenter
-                                        Kirigami.Icon {
-                                            anchors.centerIn: parent
-                                            source: modelData.icon
-                                            scale: printerMouse.containsMouse ? 1.08 : 1.0
-                                            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                            width: 48
-                                            height: 48
-                                        }
+                                        roundToIconSize: false
+                                        opacity: modelData.offline ? 0.55 : 1.0
                                     }
                                     ColumnLayout {
                                         Layout.fillWidth: true
                                         Layout.alignment: Qt.AlignVCenter
-                                        spacing: Kirigami.Units.smallSpacing
+                                        spacing: 4
 
                                         ElideLabel {
                                             text: modelData.label
+                                            font.family: win.uiFont
+                                            font.pixelSize: win.fBody
                                             font.weight: Font.DemiBold
+                                            color: modelData.offline ? win.textSecondary : win.textHell
                                             Layout.fillWidth: true
                                             elide: Text.ElideRight
                                         }
                                         ElideLabel {
                                             text: modelData.statusText
-                                            font: win.infoFont
-                                            opacity: 0.75
+                                            font.family: win.uiFont
+                                            font.pixelSize: win.fMeta
+                                            color: modelData.offline ? win.textTertiary : win.textSecondary
                                             Layout.fillWidth: true
                                             elide: Text.ElideRight
                                         }
@@ -13175,7 +13451,6 @@ QQC2.ApplicationWindow {
                                         visible: inks.length > 0 && modelData.offline !== true
                                         Layout.preferredWidth: inks.length * 8 + Math.max(0, inks.length - 1) * 4
                                         Layout.preferredHeight: 40
-                                        Layout.rightMargin: 8   // etwas Abstand zum rechten Kartenrand
                                         Layout.alignment: Qt.AlignVCenter
                                         Row {
                                             spacing: 4
@@ -13187,16 +13462,14 @@ QQC2.ApplicationWindow {
                                                     // Schwarz und sehr dunkle Töne (#000000 vom Drucker, #222222 aus dem Farbnamen) : auf dunklem Grund unsichtbar
                                                     readonly property color farbe: modelData.color
                                                     readonly property bool dark: farbe.hslLightness < 0.2
-                                                    // Niedrigstand (Schwelle des Druckers, sonst 10 % : modelData.low) : rote Kontur, sie pulsiert sanft (nur bei sichtbarem Fenster)
+                                                    // Niedrigstand (Schwelle des Druckers, sonst 10 % : modelData.low) : rote Kontur
                                                     readonly property bool low: modelData.low === true
-                                                    readonly property real pulse: tintenTakt.wert
-                                                    PulsTakt { id: tintenTakt; an: inkBox.visible && modelData.low === true }
                                                     Rectangle {   // Slot : 100-%-Skala, die Füllung zeigt den Stand relativ zur vollen Höhe
                                                         anchors.fill: parent
                                                         radius: win.rSmall
                                                         color: win.darkTheme ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(0, 0, 0, 0.12)   // Glas-Track, kein Kasten
                                                         border.width: parent.low ? 1 : 0
-                                                        border.color: Qt.rgba(win.gaugeRed.r, win.gaugeRed.g, win.gaugeRed.b, 0.55 + 0.45 * parent.pulse)
+                                                        border.color: win.gaugeRed
                                                     }
                                                     Rectangle {   // Füllung, wächst von unten
                                                         property real shown: 0
@@ -13321,6 +13594,9 @@ QQC2.ApplicationWindow {
                             }
                         }
                     }
+                    }
+
+                    Item { Layout.preferredHeight: 16 }   // Luft unter dem letzten Bereich
                 }
             }
 
@@ -13376,10 +13652,9 @@ QQC2.ApplicationWindow {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.topMargin: win.titleBarH
-            anchors.leftMargin: 16
-            anchors.rightMargin: 16
-            height: win.compactBarH - win.dividerW
+            anchors.leftMargin: 20
+            anchors.rightMargin: 20
+            height: win.kopfH - win.dividerW
             Accessible.role: Accessible.StaticText
             Accessible.name: win.title + " " + aboutInfo.version + ", " + (win.pcModel !== "" ? win.pcModel + ", " : "") + win.itemCountText
             DragHandler {
@@ -13393,17 +13668,19 @@ QQC2.ApplicationWindow {
             }
             RowLayout {
                 anchors.fill: parent
-                spacing: 8
+                spacing: win.zs(12)
                 Image {
-                    Layout.preferredWidth: 28
-                    Layout.preferredHeight: 28
+                    Layout.preferredWidth: win.zs(38)
+                    Layout.preferredHeight: win.zs(38)
                     Layout.alignment: Qt.AlignVCenter
                     source: appIconUrl
                     readonly property bool vektor: appIconUrl.endsWith(".svg")   // Qt rechnet bei SVG die Bildschirmskalierung selbst ein
-                    sourceSize.width: vektor ? 28 : 56
-                    sourceSize.height: vektor ? 28 : 56
+                    sourceSize.width: win.zs(38) * (vektor ? 1 : 2)
+                    sourceSize.height: win.zs(38) * (vektor ? 1 : 2)
                     smooth: true
                     mipmap: !vektor
+                    layer.enabled: win.effekte
+                    layer.effect: MultiEffect { shadowEnabled: true; shadowColor: "#3d8bff"; shadowOpacity: 0.40; shadowBlur: 0.7; shadowVerticalOffset: 4 }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -13415,43 +13692,27 @@ QQC2.ApplicationWindow {
                             text: win.title
                             font.family: win.uiFont
                             font.weight: Font.DemiBold
-                            font.pixelSize: win.px14
+                            font.pixelSize: win.fs(14)
                             Layout.fillWidth: true
                             elide: Text.ElideRight
                         }
-                        Rectangle {   // Versions-Plakette : neutrale Kapsel, Sekundärtext
-                            implicitHeight: verText.implicitHeight + 4
-                            implicitWidth: verText.implicitWidth + 12
-                            radius: height / 2
-                            color: Qt.alpha(Kirigami.Theme.textColor, 0.08)
-                            QQC2.Label {
-                                id: verText
-                                anchors.centerIn: parent
-                                text: aboutInfo.version
-                                font.family: win.uiFont
-                                font.weight: Font.DemiBold
-                                font.pixelSize: win.px11
-                                font.features: { "tnum": 1 }
-                                color: win.textSecondary
-                            }
+                        QQC2.Label {
+                            text: aboutInfo.version
+                            font.family: win.uiFont
+                            font.pixelSize: win.fs(11)
+                            font.features: { "tnum": 1 }
+                            color: win.textTertiary
                         }
                     }
                     RowLayout {
                         spacing: 4
-                        Rectangle {
-                            Layout.preferredWidth: 6
-                            Layout.preferredHeight: 6
-                            Layout.alignment: Qt.AlignVCenter
-                            radius: 3
-                            color: win.sysGreen
-                        }
                         QQC2.Label {
                             objectName: "heroModel"
                             // Issue #6 : Marke und Modell des Rechners statt « This PC · 12 items » ; abgeschaltet oder ohne
                             // DMI-Daten wie früher. Voller Name und Anzahl im Tooltip
                             textFormat: Text.PlainText
                             text: win.pcModel !== "" ? win.pcModel : (win.title === win.trad("This PC") ? "" : win.trad("This PC") + " · ") + win.itemCountText
-                            font: win.kvFont
+                            font: win.inspFont
                             color: win.textSecondary
                             Layout.fillWidth: true
                             elide: Text.ElideRight
@@ -13464,11 +13725,11 @@ QQC2.ApplicationWindow {
                 }
             }
         }
-        Hairline {   // endet auf topBarH wie die Linien der Mitte (kompakt) und des Inspectors ; volle Breite bis zur Spaltenlinie
+        SanfteLinie {   // endet auf topBarH wie die Linien der Mitte (kompakt) und des Inspectors ; volle Breite bis zur Spaltenlinie
             id: heroLine
             objectName: "sideHeadLine"
             anchors.top: parent.top
-            anchors.topMargin: win.topBarH - win.dividerW
+            anchors.topMargin: win.kopfH - win.dividerW
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.rightMargin: win.dividerW   // die senkrechte Spaltenlinie nicht doppelt decken
@@ -13576,26 +13837,32 @@ QQC2.ApplicationWindow {
                 // nicht eingehängt (Klick hängt ein) : Sekundärtext, Symbol blasser ; fehlender Ordner : Tertiärtext
                 readonly property bool fehlt: isPinRow && r.exists === false
                 readonly property bool gedimmt: fehlt || r.unmounted === true
-                height: r.type === "hint" ? 56 : Math.round(34 * win.fontGrow)   // 34 px : Pille 32 px, 2 px Luft dazwischen
+                height: r.type === "hint" ? 56 : (isHead ? win.zs(38) : (istLaufwerk ? win.zs(48) : win.zs(37)))   // 34 px : Pille 32 px, 2 px Luft dazwischen
 
                 // Hover über die GANZE Zeile : ein HoverHandler hängt nicht davon ab, welches Kind (Beschriftung, Symbol …) unter der
                 // Maus liegt ; die Beschriftung fängt Hover-Ereignisse selbst ab, eine MouseArea darunter bekäme sie nicht.
                 HoverHandler { id: rowHover }
                 Rectangle {   // Auswahl und Hover : Pille 8 px vom Rand, 1 px oben/unten, Radius 6, ohne Rahmen ; weiche Farbanimation
+                    id: selPille
                     anchors.fill: parent
                     anchors.leftMargin: 8
                     anchors.rightMargin: 8
                     anchors.topMargin: 1
                     anchors.bottomMargin: 1
-                    radius: win.rControl
+                    radius: win.zs(10)
                     visible: r.type !== "hint"
-                    readonly property color akzent: Kirigami.Theme.highlightColor
-                    readonly property color schrift: Kirigami.Theme.textColor
                     // Ist die Seitenleiste nicht die aktive Zone, bleibt die Auswahl nur als blasse Spur sichtbar
-                    color: (row.selected || rowMouse.pressed)
-                           ? (rowMouse.pressed ? Qt.alpha(akzent, 0.24) : win.selFill(row.zoneActive))
-                           : Qt.alpha(schrift, (rowHover.hovered && !row.isHead) ? 0.07 : 0)
-                    Behavior on color { ColorAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
+                    readonly property bool stark: row.selected || rowMouse.pressed
+                    readonly property real kraft: rowMouse.pressed ? 0.34 : (row.zoneActive ? 0.28 : 0.20)
+                    opacity: stark || (rowHover.hovered && !row.isHead) ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: selPille.stark ? Qt.alpha(win.glanzA, selPille.kraft) : win.hoverFill }
+                        GradientStop { position: 1; color: selPille.stark ? Qt.alpha(win.glanzA, selPille.kraft * 0.32) : win.hoverFill }
+                    }
+                    border.width: selPille.stark ? 1 : 0
+                    border.color: Qt.alpha(win.glanzA, 0.30)
                 }
                 Item {   // Auf-/Zuklapper der Baumknoten : links neben dem Symbol
                     visible: row.isNode && (r.expandable === true || r.loading === true)
@@ -13625,7 +13892,7 @@ QQC2.ApplicationWindow {
                     QQC2.Label {   // Abschnitt : 11,5 px DemiBold (als Punktgröße : pixelSize kennt keine halben Pixel)
                         text: r.label || ""
                         font.family: win.uiFont
-                        font.pointSize: 11.5 * 0.75 * win.fontGrow
+                        font.pixelSize: win.fs(11)
                         font.weight: Font.DemiBold
                         color: win.textTertiary
                         elide: Text.ElideRight
@@ -13670,56 +13937,66 @@ QQC2.ApplicationWindow {
                         onClicked: pinDialog.open()
                     }
                 }
-                // Eintrag : Symbol 18 px, 8 px bis zum Text (13 px) ; Laufwerke mit 2-px-Kapazitätslinie und Größe rechts
+                // Eintrag : Symbol 18 px, 8 px bis zum Text (13 px) ; Laufwerke mit 2-px-Balken und Größe rechts
                 RowLayout {
                     visible: !row.isHead && r.type !== "hint"
                     anchors.fill: parent
                     anchors.leftMargin: row.einzug
                     anchors.rightMargin: 16   // 8 px Innenabstand zum Pillenrand
                     spacing: 8
-                    Kirigami.Icon {
-                        source: r.icon || "folder"
-                        Layout.preferredWidth: Math.round(18 * win.fontGrow)
-                        Layout.preferredHeight: Math.round(18 * win.fontGrow)
+                    Item {
+                        id: symbol
+                        // Ordner : das farbige große Symbol verkleinert ; Laufwerke : das feine kleine
+                        readonly property string datei: farbig ? backend.grossesSymbol(r.icon || "folder") : ""
+                        readonly property bool farbig: row.isPinRow || (r.depth || 0) > 0
+                        Layout.preferredWidth: win.f(24)
+                        Layout.preferredHeight: win.f(24)
                         Layout.alignment: Qt.AlignVCenter
-                        opacity: row.gedimmt ? 0.5 : ((row.selected || rowHover.hovered) ? 1.0 : 0.85)
-                        Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
+                        opacity: row.gedimmt ? 0.5 : 1.0
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            roundToIconSize: false
+                            width: symbol.farbig ? (symbol.datei === "" ? 48 : symbol.width) : (symbol.width < 32 ? 22 : symbol.width)   // 22 : die feine Fassung
+                            height: width
+                            scale: symbol.farbig ? symbol.width / width : 1
+                            source: symbol.datei || r.icon || "folder"
+                            layer.enabled: symbol.farbig && symbol.datei === "" && win.effekte
+                            layer.mipmap: true
+                            layer.smooth: true
+                        }
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignVCenter
-                        spacing: 4
-                        QQC2.Label {
-                            id: rowName
+                        spacing: win.zs(6)
+                        RowLayout {
                             Layout.fillWidth: true
-                            text: r.label || ""
-                            font.family: win.uiFont
-                            font.pixelSize: win.px13
-                            elide: Text.ElideRight
-                            color: row.fehlt ? win.textTertiary : (r.unmounted === true ? win.textSecondary : Kirigami.Theme.textColor)
-                        }
-                        Rectangle {   // Kapazität : 4 px unter dem Namen
-                            visible: row.istLaufwerk
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 2
-                            radius: 1
-                            color: win.darkTheme ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.10)
-                            Rectangle {
-                                width: parent.width * Math.min(1, r.frac || 0)
-                                height: parent.height
-                                radius: 1
-                                color: (r.frac || 0) >= win.alertFrac ? win.sysOrange : win.gaugeBlue
+                            spacing: 8
+                            QQC2.Label {
+                                id: rowName
+                                Layout.fillWidth: true
+                                text: r.label || ""
+                                font.family: win.uiFont
+                                font.pixelSize: win.fs(13)
+                                elide: Text.ElideRight
+                                color: row.fehlt ? win.textTertiary : (r.unmounted === true ? win.textSecondary : win.textHell)
+                            }
+                            QQC2.Label {   // Größe : im Ruhezustand ; beim Überfahren machen Auswerfen und Pin ihr Platz
+                                visible: r.drive === true && !rowHover.hovered
+                                text: r.size || ""
+                                font.family: win.uiFont
+                                font.pixelSize: win.fs(11)
+                                font.features: { "tnum": 1 }
+                                color: win.textTertiary
                             }
                         }
-                    }
-                    QQC2.Label {   // Größe : im Ruhezustand ; beim Überfahren machen Auswerfen und Pin ihr Platz
-                        visible: row.istLaufwerk && !rowHover.hovered
-                        text: r.size || ""
-                        Layout.alignment: Qt.AlignVCenter
-                        font.family: win.uiFont
-                        font.pixelSize: win.px11
-                        font.features: { "tnum": 1 }
-                        color: win.textSecondary
+                        CapacityBar {
+                            visible: row.istLaufwerk
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 3
+                            anteil: r.frac || 0
+                            stufe: win.fuellStufe(r.frac || 0, false)
+                        }
                     }
                     Kirigami.Icon {
                         visible: r.removable === true && row.istLaufwerk && rowHover.hovered
@@ -13743,13 +14020,13 @@ QQC2.ApplicationWindow {
                         QQC2.ToolTip.delay: 400
                         QQC2.ToolTip.text: win.trad("Safely remove")
                     }
-                    Kirigami.Icon {   // Pin-Symbol : angeheftet = dezent sichtbar, sonst nur beim Überfahren ; Klick schaltet um
+                    Kirigami.Icon {   // Pin-Symbol : nur beim Überfahren sichtbar (angeheftet behält es seinen Platz) ; Klick schaltet um
                         visible: ((row.isNode && r.unmounted !== true) || row.isPinRow) && (row.pinned || rowHover.hovered)
                         source: (row.pinned !== pinGlyphMouse.containsMouse) ? "window-pin" : "window-unpin"   // zeigt beim Überfahren das Ergebnis des Klicks
                         Layout.preferredWidth: 16
                         Layout.preferredHeight: 16
                         Layout.alignment: Qt.AlignVCenter
-                        opacity: pinGlyphMouse.containsMouse ? 1.0 : (rowHover.hovered ? 0.55 : 0.18)
+                        opacity: pinGlyphMouse.containsMouse ? 1.0 : (rowHover.hovered ? 0.7 : 0)
                         Behavior on opacity { NumberAnimation { duration: win.animMs; easing.type: Easing.OutCubic } }
                         Accessible.role: Accessible.Button
                         Accessible.name: row.pinned ? win.trad("Unpin from Quick access") : win.trad("Pin to Quick access")
@@ -13833,7 +14110,7 @@ QQC2.ApplicationWindow {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            height: win.topBarH
+            height: win.inspKopfH
             DragHandler {
                 target: null
                 acceptedButtons: Qt.LeftButton
@@ -13847,99 +14124,112 @@ QQC2.ApplicationWindow {
                 id: inspWinSlot
                 anchors.right: parent.right
                 anchors.rightMargin: 16
-                y: Math.round((win.titleBarH - height) / 2)
+                y: Math.round((win.inspKnopfH - height) / 2) + 2
                 width: winBtnRow.implicitWidth
                 height: winBtnRow.implicitHeight
             }
+            Item {   // Platz des Inspector-Schalters, links neben den Fensterknöpfen
+                id: inspTogSlot
+                anchors.right: inspWinSlot.left
+                anchors.rightMargin: 12
+                anchors.verticalCenter: inspWinSlot.verticalCenter
+                width: inspToggle.implicitWidth
+                height: inspToggle.implicitHeight
+            }
             Item {   // unteres Kopfband : Kopf des Inspectors, mittig (Zeile der kompakten Leiste und des Seitenleisten-Kopfs)
                 id: inspKopf
-                readonly property var si: (backend && backend.sysInfo) ? backend.sysInfo : ({})
-                x: 16 + win.dividerW
-                y: win.titleBarH
-                width: parent.width - 32 - win.dividerW
-                height: win.compactBarH - win.dividerW
-            RowLayout {   // Modus A : Distribution, Rechnername, Update-Status
-                anchors.fill: parent
-                visible: win.inspectorItem === null
-                spacing: 12
-                DistroLogo {
-                    groesse: 40
-                    logo: inspKopf.si.logoFile ? ("file://" + inspKopf.si.logoFile) : (inspKopf.si.logoName || "")
-                    Layout.alignment: Qt.AlignVCenter
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    ElideLabel {
-                        Layout.fillWidth: true
-                        text: inspKopf.si.host || ""
-                        font.family: win.uiFont
-                        font.weight: Font.DemiBold
-                        font.pixelSize: win.px15
-                        elide: Text.ElideRight
+                x: 20 + win.dividerW
+                y: win.inspKnopfH
+                width: parent.width - 40 - win.dividerW
+                height: win.zs(56)
+                    RowLayout {   // Logo, Rechnername, Distribution, Update-Status
+                        id: inspSys
+                        readonly property var si: (backend && backend.sysInfo) ? backend.sysInfo : ({})
+                        anchors.fill: parent
+                        visible: win.inspectorItem === null
+                        spacing: win.zs(14)
+                        DistroLogo {
+                            groesse: win.zs(48)
+                            logo: inspSys.si.logoFile ? ("file://" + inspSys.si.logoFile) : (inspSys.si.logoName || "")
+                            Layout.alignment: Qt.AlignVCenter
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            ElideLabel {
+                                Layout.fillWidth: true
+                                text: inspSys.si.host || ""
+                                font.family: win.uiFont
+                                font.weight: Font.DemiBold
+                                font.pixelSize: win.fs(16)
+                                elide: Text.ElideRight
+                            }
+                            ElideLabel {
+                                Layout.fillWidth: true
+                                // ohne Seitenleiste vorn Marke und Modell (Issue #6) ; gekürzt : alles im Tooltip (ElideLabel)
+                                text: (!win.quickShown && win.pcModel !== "" ? win.pcModel + " · " : "") + (inspSys.si.os || "") + (inspSys.si.osVersion ? " " + inspSys.si.osVersion : "")
+                                font: win.inspLabelFont
+                                color: win.textSecondary
+                                elide: Text.ElideRight
+                            }
+                        }
+                        // Update-Status (checkupdates) : grün « Aktuell » oder bernstein « 3 Updates »
+                        StatusBadge {
+                            Layout.alignment: Qt.AlignVCenter
+                            readonly property var u: (backend && backend.pkgUpdates) ? backend.pkgUpdates : ({})
+                            readonly property bool neu: u.state === "updates"
+                            text: u.state === "ok" ? win.trad("Up to date")
+                                  : (neu ? (u.count === 1 ? win.trad("1 update") : win.trad("{n} updates").replace("{n}", u.count)) : "")
+                            tone: neu ? win.sysOrange : win.sysGreen
+                        }
                     }
-                    ElideLabel {
-                        Layout.fillWidth: true
-                        // ohne Seitenleiste vorn Marke und Modell (Issue #6) ; gekürzt : alles im Tooltip (ElideLabel)
-                        text: (!win.quickShown && win.pcModel !== "" ? win.pcModel + " · " : "") + (inspKopf.si.os || "") + (inspKopf.si.osVersion ? " " + inspKopf.si.osVersion : "")
-                        font: win.kvLabelFont
-                        color: win.textSecondary
-                        elide: Text.ElideRight
+                    // Objektkopf : Symbol, Name , Status
+                    RowLayout {
+                        anchors.fill: parent
+                        visible: win.inspectorItem !== null
+                        spacing: win.zs(14)
+                        Kirigami.Icon {
+                            source: detCol.it !== null ? (detCol.d.icon || "folder") : ""
+                            Layout.preferredWidth: win.zs(48)
+                            Layout.preferredHeight: win.zs(48)
+                            roundToIconSize: false
+                            Layout.alignment: Qt.AlignVCenter
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 2
+                            QQC2.Label {
+                                objectName: "inspName"
+                                Layout.fillWidth: true
+                                text: detCol.d.label || ""
+                                textFormat: Text.PlainText
+                                font.family: win.uiFont
+                                font.weight: Font.DemiBold
+                                font.pixelSize: win.fs(16)
+                                                                                                elide: Text.ElideRight
+                                HoverHandler { id: detTitleHover }
+                                QQC2.ToolTip.visible: detTitleHover.hovered && truncated
+                                QQC2.ToolTip.delay: 400
+                                QQC2.ToolTip.text: win.tipPlain(text)
+                            }
+                            ElideLabel {
+                                Layout.fillWidth: true
+                                visible: text !== ""
+                                text: win.inspStatus(detCol.it)
+                                font: win.inspLabelFont
+                                color: win.textSecondary
+                                elide: Text.ElideRight
+                            }
+                        }
                     }
-                }
-                // Update-Status (checkupdates) : grün « Aktuell » oder bernstein « 3 Updates »
-                StatusBadge {
-                    readonly property var u: (backend && backend.pkgUpdates) ? backend.pkgUpdates : ({})
-                    readonly property bool neu: u.state === "updates"
-                    Layout.alignment: Qt.AlignVCenter
-                    text: u.state === "ok" ? win.trad("Up to date")
-                          : (neu ? (u.count === 1 ? win.trad("1 update") : win.trad("{n} updates").replace("{n}", u.count)) : "")
-                    tone: neu ? win.sysOrange : win.sysGreen
-                }
             }
-            RowLayout {   // Modus B : Symbol 40 px, Titel 15 px, Untertitel 12 px
-                anchors.fill: parent
-                visible: win.inspectorItem !== null
-                spacing: 12
-                Kirigami.Icon {
-                    source: win.inspectorItem ? (win.inspectorItem.d.icon || "folder") : ""
-                    Layout.preferredWidth: 40
-                    Layout.preferredHeight: 40
-                    Layout.alignment: Qt.AlignVCenter
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignVCenter
-                    spacing: 2
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        text: win.inspectorItem ? (win.inspectorItem.d.label || "") : ""
-                        font.family: win.uiFont
-                        font.weight: Font.DemiBold
-                        font.pixelSize: win.px15
-                        elide: Text.ElideRight   // eine Zeile (feste Kopfhöhe) ; der volle Name im Tooltip
-                        HoverHandler { id: detTitleHover }
-                        QQC2.ToolTip.visible: detTitleHover.hovered && truncated
-                        QQC2.ToolTip.delay: 400
-                        QQC2.ToolTip.text: text
-                    }
-                    ElideLabel {
-                        Layout.fillWidth: true
-                        visible: text !== ""
-                        text: win.inspStatus(win.inspectorItem)
-                        font: win.kvLabelFont
-                        color: win.textSecondary
-                        elide: Text.ElideRight
-                    }
-                }
-            }
-            }
-            Hairline {   // endet auf topBarH : bündig mit der Seitenleiste und (kompakt) der Linie unter der Symbolleiste
+            SanfteLinie {   // unter dem Kopf : bündig mit der Seitenleiste und (kompakt) der Linie unter der Symbolleiste
                 objectName: "inspHeadLine"
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.leftMargin: win.dividerW   // die senkrechte Spaltenlinie nicht doppelt decken
-                y: win.topBarH - win.dividerW
+                y: win.inspKopfH - win.dividerW
                 height: win.dividerW
             }
         }
@@ -13950,14 +14240,14 @@ QQC2.ApplicationWindow {
             anchors.right: parent.right
             anchors.top: inspHead.bottom
             anchors.bottom: parent.bottom
-            anchors.leftMargin: 16 + win.dividerW   // 16 px + Spaltenlinie
-            anchors.rightMargin: 16
-            anchors.topMargin: 12
+            anchors.leftMargin: win.dividerW
+            anchors.topMargin: win.zs(10)
             anchors.bottomMargin: 12
             contentWidth: availableWidth
             clip: true
             ColumnLayout {
-                width: inspScroll.availableWidth
+                x: 20   // der Rand liegt im Inhalt : die Schatten der Karten werden nicht abgeschnitten
+                width: inspScroll.availableWidth - 40
                 spacing: 0
                 readonly property var it: win.inspectorItem
 
@@ -13965,27 +14255,32 @@ QQC2.ApplicationWindow {
                 ColumnLayout {
                     visible: parent.it === null
                     Layout.fillWidth: true
-                    spacing: 12
-                    readonly property var si: (backend && backend.sysInfo) ? backend.sysInfo : ({})
+                    spacing: 0
                     Accessible.role: Accessible.StaticText
                     Accessible.name: win.trad("System overview")
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 0   // KvRow : fester 20-px-Takt
+                        spacing: 0
                         Repeater {
                             model: sysModell.kennungen
                             delegate: KvRow {
                                 readonly property var zeile: sysModell.daten[index] || ({ k: "", v: "" })
                                 k: zeile.k
                                 v: zeile.v
+                                zeilen: 2
                             }
                         }
                     }
-                    Hairline {}
-                    SectionLabel { text: win.trad("Activity") }
-                    Repeater {
-                        model: parent.visible ? 4 : 0
-                        delegate: LiveRow { idx: index }
+                    InspTitel { text: win.trad("Activity"); Layout.topMargin: win.zs(18); Layout.bottomMargin: win.zs(10) }
+                    ColumnLayout {
+                        id: liveCol
+                        Layout.fillWidth: true
+                        spacing: win.zs(10)
+                        Layout.bottomMargin: win.zs(16)
+                        Repeater {
+                            model: liveCol.visible ? 4 : 0
+                            delegate: LiveRow { idx: index }
+                        }
                     }
                 }
 
@@ -13994,97 +14289,74 @@ QQC2.ApplicationWindow {
                     id: detCol
                     visible: parent.it !== null
                     Layout.fillWidth: true
-                    spacing: 12
+                    spacing: 0
                     readonly property var it: parent.it
-                    // Details
-                    SectionLabel { visible: kvRep.count > 0; text: win.trad("Details") }
-                    ColumnLayout {
-                        visible: kvRep.count > 0
+                    readonly property var d: it !== null ? it.d : ({})
+                    readonly property bool speicher: it !== null && (it.kind === "disk" || it.kind === "net")
+                                                     && d.isUnmounted !== true && d.total > 0
+                    readonly property var aktionen: win.inspActions(it)
+                    // Aktionen : die erste mit Text, die weiteren als Symbolknöpfe
+                    Flow {
+                        visible: detCol.aktionen.length > 0
                         Layout.fillWidth: true
-                        spacing: 0
+                        Layout.topMargin: 12
+                        spacing: 8
                         Repeater {
-                            id: kvRep
-                            model: detModell.kennungen
-                            delegate: KvRow {
-                                readonly property var zeile: detModell.daten[index] || ({ k: "", v: "" })
-                                k: zeile.k
-                                v: zeile.v
+                            model: detCol.aktionen
+                            delegate: QQC2.Button {
+                                required property var modelData
+                                required property int index
+                                readonly property bool nurSymbol: index > 0
+                                objectName: "inspAction_" + modelData.a
+                                text: modelData.t
+                                icon.name: modelData.i
+                                display: nurSymbol ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
+                                height: win.zs(34)
+                                font.family: win.uiFont
+                                font.pixelSize: win.fs(12)
+                                icon.width: win.zs(17)
+                                icon.height: win.zs(17)
+                                width: nurSymbol ? height : implicitWidth
+                                focusPolicy: Qt.NoFocus   // die Pfeiltasten bleiben bei der Tastatursteuerung des Hauptbereichs
+                                onClicked: win.inspRun(modelData.a, win.inspectorItem)
+                                Accessible.name: modelData.t
+                                QQC2.ToolTip.visible: nurSymbol && hovered
+                                QQC2.ToolTip.delay: 400
+                                QQC2.ToolTip.text: modelData.t
                             }
                         }
                     }
-                    // SMART-Zustand (udisks2, ohne Passwort ; USB-Gehäuse : smartctl) : einklappbar
-                    ColumnLayout {
-                        id: smartCard
-                        readonly property var it: detCol.it
-                        readonly property string dev: (it !== null && it.kind === "disk" && win.smartGeeignet(it.d)) ? it.d.device : ""
-                        readonly property var info: win.smartFuer(dev)
-                        readonly property var rows: win.smartOffen ? win.smartRows(info) : []
-                        visible: dev !== ""
+                    // Speicher
+                    SpeicherBlock {
+                        objectName: "inspSpeicher"
+                        px: win.fs(13)
+                        pxWert: win.fs(12.5)
+                        visible: detCol.speicher
                         Layout.fillWidth: true
-                        spacing: 8
-                        Hairline {}
-                        RowLayout {   // Kopf : Pfeil, Titel, Zustand ; Klick oder Screenreader-Aktion klappt
+                        Layout.topMargin: 20
+                        anteil: detCol.speicher ? detCol.d.used / detCol.d.total : 0
+                        stufe: detCol.speicher && detCol.d.available !== false ? win.fuellStufe(anteil, detCol.d.isOptical === true) : 0
+                        text: detCol.d.freeText || ""
+                        frei: detCol.speicher ? win.taille(detCol.d.free) : ""
+                    }
+                    // Aktivität : Temperatur, Lesen und Schreiben
+                    ColumnLayout {
+                        id: aktivitaet
+                        readonly property string temp: win.inspTemp(detCol.it)
+                        readonly property var io: (detCol.it !== null && detCol.it.kind === "disk") ? win.ioNow[detCol.d.device] : undefined
+                        readonly property bool hatIo: io !== undefined
+                        visible: temp !== "" || hatIo
+                        Layout.fillWidth: true
+                        Layout.topMargin: 20
+                        spacing: 0
+                        InspTitel { text: win.trad("Activity"); Layout.bottomMargin: 8 }
+                        KvRow { visible: aktivitaet.temp !== ""; k: win.trad("Temperature"); v: aktivitaet.temp }
+                        IoLine {
+                            visible: aktivitaet.hatIo
                             Layout.fillWidth: true
-                            spacing: 8
-                            Accessible.role: Accessible.Button
-                            Accessible.name: win.trad("SMART health") + (win.smartZustand(smartCard.info) !== "" ? ": " + win.smartZustand(smartCard.info) : "")
-                            Accessible.onPressAction: win.smartOffen = !win.smartOffen
-                            Kirigami.Icon {
-                                source: win.smartOffen ? "arrow-down" : "arrow-right"
-                                Layout.preferredWidth: 12
-                                Layout.preferredHeight: 12
-                                Layout.alignment: Qt.AlignVCenter
-                                color: smartHeadHover.hovered ? win.textSecondary : win.textTertiary
-                            }
-                            SectionLabel {
-                                text: win.trad("SMART health")
-                                Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignVCenter
-                            }
-                            StatusBadge {
-                                text: win.smartZustand(smartCard.info)
-                                tone: win.smartFarbe(smartCard.info)
-                                Layout.alignment: Qt.AlignVCenter
-                            }
-                            HoverHandler { id: smartHeadHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: win.smartOffen = !win.smartOffen }
-                        }
-                        QQC2.Label {   // noch keine Antwort
-                            visible: win.smartOffen && smartCard.info === undefined
-                            text: win.trad("Reading SMART data\u2026")
-                            font: win.kvLabelFont
-                            color: win.textSecondary
-                        }
-                        QQC2.Label {   // udisks2 hat keine Daten (USB-Gehäuse u. a.)
-                            visible: win.smartOffen && smartCard.info !== undefined && smartCard.info.none === true
-                            Layout.fillWidth: true
-                            wrapMode: Text.Wrap
-                            text: win.trad("This drive needs smartctl with the administrator password (e.g. a disk in a USB enclosure).")
-                            font: win.kvLabelFont
-                            color: win.textSecondary
-                        }
-                        QQC2.Button {   // einmal pkexec ; derselbe Lauf füllt auch den Bericht unter « Eigenschaften » (60 s gemerkt)
-                            visible: win.smartOffen && smartCard.info !== undefined && smartCard.info.none === true
-                            text: win.trad("Read SMART\u2026")
-                            icon.name: "security-high"
-                            onClicked: backend.readSmartUsb(smartCard.dev)
-                        }
-                        QQC2.Label {   // Quelle der Werte, wenn sie aus einem smartctl-Bericht stammen (USB-Bridge)
-                            visible: win.smartOffen && smartCard.info !== undefined && smartCard.info.source === "smartctl"
-                            Layout.fillWidth: true
-                            wrapMode: Text.Wrap
-                            text: win.trad("Read with smartctl at {time}").replace("{time}", (smartCard.info && smartCard.info.stand) || "")
-                            font: win.kvLabelFont
-                            color: win.textTertiary
-                        }
-                        ColumnLayout {
-                            visible: smartCard.rows.length > 0
-                            Layout.fillWidth: true
-                            spacing: 0
-                            Repeater {
-                                model: smartCard.rows
-                                delegate: KvRow { k: modelData.k; v: modelData.v }
-                            }
+                            Layout.topMargin: 4
+                            gestapelt: true
+                            daten: aktivitaet.io
                         }
                     }
                     // Tintenstände (Drucker)
@@ -14093,9 +14365,9 @@ QQC2.ApplicationWindow {
                         readonly property var inks: (detCol.it !== null && detCol.it.kind === "printer") ? (detCol.it.d.inks || []) : []
                         visible: inks.length > 0
                         Layout.fillWidth: true
+                        Layout.topMargin: 20
                         spacing: 8
-                        Hairline {}
-                        SectionLabel { text: win.trad("Ink levels") }
+                        InspTitel { text: win.trad("Ink levels") }
                         Repeater {
                             model: inkCard.inks
                             delegate: RowLayout {
@@ -14105,9 +14377,8 @@ QQC2.ApplicationWindow {
                                 Accessible.name: modelData.name + " " + modelData.level + " %"
                                 QQC2.Label {
                                     text: modelData.name
-                                    font: win.kvLabelFont
+                                    font: win.inspLabelFont
                                     color: win.textSecondary
-                                    horizontalAlignment: Text.AlignRight
                                     Layout.preferredWidth: win.inspLabelW
                                     Layout.maximumWidth: win.inspLabelW
                                     elide: Text.ElideRight
@@ -14130,7 +14401,7 @@ QQC2.ApplicationWindow {
                                 }
                                 QQC2.Label {
                                     text: modelData.level + " %"
-                                    font: win.kvFont
+                                    font: win.inspFont
                                     color: modelData.low === true ? win.sysRed : Kirigami.Theme.textColor
                                     horizontalAlignment: Text.AlignRight
                                     Layout.preferredWidth: Math.round(40 * win.fontGrow)
@@ -14138,17 +14409,124 @@ QQC2.ApplicationWindow {
                             }
                         }
                     }
-                    Hairline {}
-                    Flow {
+                    // Details (ohne eigenen Titel : die Kopfzeile heißt schon so)
+                    Hairline { visible: kvRep.count > 0; Layout.topMargin: 20 }
+                    ColumnLayout {
+                        visible: kvRep.count > 0
                         Layout.fillWidth: true
-                        spacing: 8
+                        Layout.topMargin: 12
+                        spacing: 0
                         Repeater {
-                            model: win.inspActions(win.inspectorItem)
-                            delegate: QQC2.Button {
-                                text: modelData.t
-                                icon.name: modelData.i
-                                focusPolicy: Qt.NoFocus   // die Pfeiltasten bleiben bei der Tastatursteuerung des Hauptbereichs
-                                onClicked: win.inspRun(modelData.a, win.inspectorItem)
+                            id: kvRep
+                            model: detModell.kennungen
+                            delegate: KvRow {
+                                readonly property var zeile: detModell.daten[index] || ({ k: "", v: "" })
+                                k: zeile.k
+                                v: zeile.v
+                                zeilen: zeile.m === false ? 2 : 1   // Sätze (Zustand, Status) brechen um
+                            }
+                        }
+                    }
+                    // SMART-Zustand (udisks2, ohne Passwort ; USB-Gehäuse : smartctl) : das Wichtige sofort, der Rest aufklappbar
+                    ColumnLayout {
+                        id: smartCard
+                        readonly property var it: detCol.it
+                        readonly property string dev: (it !== null && it.kind === "disk" && win.smartGeeignet(it.d)) ? it.d.device : ""
+                        readonly property var info: win.smartFuer(dev)
+                        readonly property var rows: win.smartRows(info)
+                        readonly property var oben: rows.filter(function(r) { return r.haupt === true })
+                        readonly property var rest: rows.filter(function(r) { return r.haupt !== true })
+                        visible: dev !== ""
+                        Layout.fillWidth: true
+                        Layout.topMargin: 20
+                        spacing: 8
+                        Hairline {}
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 4
+                            spacing: 8
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: win.trad("SMART health") + (win.smartZustand(smartCard.info) !== "" ? ": " + win.smartZustand(smartCard.info) : "")
+                            InspTitel {
+                                text: win.trad("SMART health")
+                                Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            StatusBadge {
+                                text: win.smartZustand(smartCard.info)
+                                tone: win.smartFarbe(smartCard.info)
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                        }
+                        QQC2.Label {   // noch keine Antwort
+                            visible: smartCard.info === undefined
+                            text: win.trad("Reading SMART data\u2026")
+                            font: win.inspLabelFont
+                            color: win.textSecondary
+                        }
+                        QQC2.Label {   // udisks2 hat keine Daten (USB-Gehäuse u. a.)
+                            visible: smartCard.info !== undefined && smartCard.info.none === true
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: win.trad("This drive needs smartctl with the administrator password (e.g. a disk in a USB enclosure).")
+                            font: win.inspLabelFont
+                            color: win.textSecondary
+                        }
+                        QQC2.Button {   // einmal pkexec ; derselbe Lauf füllt auch den Bericht unter « Eigenschaften » (60 s gemerkt)
+                            visible: smartCard.info !== undefined && smartCard.info.none === true
+                            text: win.trad("Read SMART\u2026")
+                            icon.name: "security-high"
+                            onClicked: backend.readSmartUsb(smartCard.dev)
+                        }
+                        QQC2.Label {   // Quelle der Werte, wenn sie aus einem smartctl-Bericht stammen (USB-Bridge)
+                            visible: smartCard.info !== undefined && smartCard.info.source === "smartctl"
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: win.trad("Read with smartctl at {time}").replace("{time}", (smartCard.info && smartCard.info.stand) || "")
+                            font: win.inspLabelFont
+                            color: win.textTertiary
+                        }
+                        ColumnLayout {
+                            visible: smartCard.oben.length > 0
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Repeater {
+                                model: smartCard.oben
+                                delegate: KvRow { k: modelData.k; v: modelData.v; zeilen: modelData.m === false ? 2 : 1 }
+                            }
+                        }
+                        RowLayout {   // Aufklapper « Details »
+                            objectName: "smartMore"
+                            visible: smartCard.rest.length > 0
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.round(24 * win.fontGrow)
+                            spacing: 8
+                            Accessible.role: Accessible.Button
+                            Accessible.name: win.trad("Details")
+                            Accessible.onPressAction: win.smartOffen = !win.smartOffen
+                            Kirigami.Icon {
+                                source: win.smartOffen ? "arrow-down" : "arrow-right"
+                                Layout.preferredWidth: 12
+                                Layout.preferredHeight: 12
+                                Layout.alignment: Qt.AlignVCenter
+                                color: smartMoreHover.hovered ? Kirigami.Theme.textColor : win.textSecondary
+                            }
+                            QQC2.Label {
+                                text: win.trad("Details")
+                                Layout.fillWidth: true
+                                font: win.inspLabelFont
+                                color: smartMoreHover.hovered ? Kirigami.Theme.textColor : win.textSecondary
+                            }
+                            HoverHandler { id: smartMoreHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: win.smartOffen = !win.smartOffen }
+                        }
+                        ColumnLayout {
+                            visible: win.smartOffen && smartCard.rest.length > 0
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Repeater {
+                                model: smartCard.rest
+                                delegate: KvRow { k: modelData.k; v: modelData.v; zeilen: modelData.m === false ? 2 : 1 }
                             }
                         }
                     }
@@ -14189,6 +14567,26 @@ QQC2.ApplicationWindow {
 
     // Fensterknöpfe : sitzen oben rechts im Inspector, ohne Inspector rechts in der Titelleiste der Mittelspalte
     // Reihenfolge wie in KWin eingestellt (winButtonOrder) ; mit dem Systemrahmen zeichnet KWin die Knöpfe, dann gibt es diese nicht
+    QQC2.ToolButton {   // Inspector ein-/ausblenden (Strg+I), nur bei breiten Fenstern ; mit Systemrahmen : barInspToggle
+        id: inspToggle
+        objectName: "inspToggle"
+        parent: win.inspectorShown ? inspTogSlot : titleTogSlot
+        anchors.centerIn: parent
+        visible: win.wideLayout && !win.sysDeko
+        icon.name: win.inspectorWanted ? "sidebar-collapse-right" : "sidebar-expand-right"
+        flat: true
+        focusPolicy: Qt.NoFocus   // Mausklick nimmt den Fokus nicht ; per Tab erreichbar über win.ribbonStops
+        onClicked: win.inspectorWanted = !win.inspectorWanted
+        Keys.onTabPressed: win.ribbonMove(inspToggle, 1)
+        Keys.onBacktabPressed: win.ribbonMove(inspToggle, -1)
+        Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
+        Keys.onEscapePressed: win.leaveWinButtons(true)
+        Accessible.name: win.trad("Toggle inspector")
+        QQC2.ToolTip.visible: hovered || visualFocus
+        QQC2.ToolTip.delay: 400
+        QQC2.ToolTip.text: win.trad("Toggle inspector") + " (" + win.trad("Ctrl+I") + ")"
+    }
     RowLayout {
         id: winBtnRow
         objectName: "winBtnRow"
@@ -14377,8 +14775,22 @@ def bar_icons_ruban():
             if os.path.isfile(p):
                 res[cle] = "file://" + p
                 break
-    # Einstellungen von DriveDeck (Issue #5) : windows-modern hat kein passendes Symbol ; das farbige des Themas, sonst « configure »
+    # Einstellungen von DriveDeck (Issue #5) : eigene Schieberegler im Verlauf Violett-Cyan, passend zu den farbigen Nachbarn
+    regler = ('<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">\n'
+              '<defs><linearGradient id="v" x1="4" y1="28" x2="28" y2="4" gradientUnits="userSpaceOnUse">'
+              '<stop stop-color="#9955ff"/><stop offset="1" stop-color="#00ccff"/></linearGradient></defs>\n'
+              '<g stroke="url(#v)" stroke-width="2.6" stroke-linecap="round">'
+              '<path d="M4 8H15.2M22.8 8H28M4 16H7.2M14.8 16H28M4 24H17.2M24.8 24H28"/>'
+              '<circle cx="19" cy="8" r="3.6"/><circle cx="11" cy="16" r="3.6"/><circle cx="21" cy="24" r="3.6"/></g>\n</svg>\n')
     res["configure"] = "run-build-configure" if symbol_vorhanden("run-build-configure") else "configure"
+    chemin = os.path.join(CACHE_DIR, "einstellungen.svg")
+    try:
+        if not os.path.isfile(chemin) or _lire_texte(chemin) != regler:
+            with open(chemin, "w", encoding="utf-8") as f:
+                f.write(regler)
+        res["configure"] = "file://" + chemin
+    except OSError:
+        pass
     return res
 
 

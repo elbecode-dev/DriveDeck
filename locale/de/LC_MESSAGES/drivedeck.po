@@ -1608,3 +1608,18 @@ msgstr "„{name}“ kann nur ein Administrator trennen, weil die Freigabe nicht
 
 msgid "“{name}” is not responding. Check that it is turned on and connected to the network."
 msgstr "„{name}“ antwortet nicht. Prüfen Sie, ob das Gerät eingeschaltet und mit dem Netzwerk verbunden ist."
+
+msgid "Drives"
+msgstr "Laufwerke"
+
+msgid "Printers"
+msgstr "Drucker"
+
+msgid "System info"
+msgstr "Systeminfos"
+
+msgid "Monitor"
+msgstr "Monitor"
+
+msgid "SSD trim"
+msgstr "SSD-Trim"

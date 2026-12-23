@@ -1608,3 +1608,18 @@ msgstr "只有系統管理員才能中斷「{name}」,因為它未設定為允�
 
 msgid "“{name}” is not responding. Check that it is turned on and connected to the network."
 msgstr "「{name}」沒有回應。請確認它已開機並連線到網路。"
+
+msgid "Drives"
+msgstr "磁碟機"
+
+msgid "Printers"
+msgstr "印表機"
+
+msgid "System info"
+msgstr "系統資訊"
+
+msgid "Monitor"
+msgstr "監視器"
+
+msgid "SSD trim"
+msgstr "SSD Trim"

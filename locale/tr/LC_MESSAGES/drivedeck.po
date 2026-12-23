@@ -1608,3 +1608,18 @@ msgstr "“{name}” normal kullanıcılar için ayarlanmadığından (/etc/fsta
 
 msgid "“{name}” is not responding. Check that it is turned on and connected to the network."
 msgstr "“{name}” yanıt vermiyor. Açık ve ağa bağlı olduğunu denetleyin."
+
+msgid "Drives"
+msgstr "Sürücüler"
+
+msgid "Printers"
+msgstr "Yazıcılar"
+
+msgid "System info"
+msgstr "Sistem bilgisi"
+
+msgid "Monitor"
+msgstr "İzleyici"
+
+msgid "SSD trim"
+msgstr "SSD Trim"

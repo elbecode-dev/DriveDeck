@@ -1608,3 +1608,18 @@ msgstr "Tylko administrator może rozłączyć „{name}”, ponieważ udział n
 
 msgid "“{name}” is not responding. Check that it is turned on and connected to the network."
 msgstr "„{name}” nie odpowiada. Sprawdź, czy jest włączony i połączony z siecią."
+
+msgid "Drives"
+msgstr "Dyski"
+
+msgid "Printers"
+msgstr "Drukarki"
+
+msgid "System info"
+msgstr "Info o systemie"
+
+msgid "Monitor"
+msgstr "Monitor"
+
+msgid "SSD trim"
+msgstr "Trim SSD"

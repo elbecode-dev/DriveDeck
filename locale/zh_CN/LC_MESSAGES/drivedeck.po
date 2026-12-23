@@ -1608,3 +1608,18 @@ msgstr "只有管理员才能断开“{name}”,因为它未设置为允许普�
 
 msgid "“{name}” is not responding. Check that it is turned on and connected to the network."
 msgstr "“{name}”没有响应。请检查它是否已开机并连接到网络。"
+
+msgid "Drives"
+msgstr "驱动器"
+
+msgid "Printers"
+msgstr "打印机"
+
+msgid "System info"
+msgstr "系统信息"
+
+msgid "Monitor"
+msgstr "监视器"
+
+msgid "SSD trim"
+msgstr "SSD Trim"

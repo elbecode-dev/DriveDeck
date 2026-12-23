@@ -1608,3 +1608,18 @@ msgstr "Отключить «{name}» может только администр
 
 msgid "“{name}” is not responding. Check that it is turned on and connected to the network."
 msgstr "«{name}» не отвечает. Убедитесь, что устройство включено и подключено к сети."
+
+msgid "Drives"
+msgstr "Диски"
+
+msgid "Printers"
+msgstr "Принтеры"
+
+msgid "System info"
+msgstr "О системе"
+
+msgid "Monitor"
+msgstr "Монитор"
+
+msgid "SSD trim"
+msgstr "SSD Trim"

@@ -1608,3 +1608,18 @@ msgstr "Alleen een beheerder kan ‘{name}’ ontkoppelen, omdat het niet voor g
 
 msgid "“{name}” is not responding. Check that it is turned on and connected to the network."
 msgstr "‘{name}’ reageert niet. Controleer of het is ingeschakeld en met het netwerk is verbonden."
+
+msgid "Drives"
+msgstr "Schijven"
+
+msgid "Printers"
+msgstr "Printers"
+
+msgid "System info"
+msgstr "Systeeminfo"
+
+msgid "Monitor"
+msgstr "Monitor"
+
+msgid "SSD trim"
+msgstr "SSD-trim"
