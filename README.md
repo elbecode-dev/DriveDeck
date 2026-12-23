@@ -137,7 +137,7 @@ and **SMART health**; **Properties** shows the same in a dialog, together with t
 mounts and opens them.
 
 <p align="center">
-  <img src="docs/screenshots/main-dark.png" alt="Main window in a dark theme: Quick access sidebar, ribbon, folders, drives with live graphs, printers and devices, system overview in the inspector" width="100%">
+  <img src="docs/screenshots/main-dark.png" alt="Main window in a dark theme: Quick access sidebar, toolbar, drives with live graphs, folders, printers and devices, system overview in the inspector" width="100%">
 </p>
 
 <table>
@@ -186,7 +186,7 @@ A separate, resizable hardware inspector. Every card leads with the key figures,
 
 ### 📐 Fits any window size
 
-On narrow windows the ribbon turns into a **compact toolbar** with the same commands, and the live CPU, RAM and network
+On narrow windows the toolbar turns into a **compact toolbar** with the same commands, and the live CPU, RAM and network
 values move into the title bar – with the system window frame into a slim strip below the toolbar. Prefer it always?
 One switch in the settings. On wide windows the **inspector** column
 appears on the right (`Ctrl+I`). **Drag the line** next to the sidebar or the inspector to make it wider or narrower;
@@ -244,28 +244,26 @@ The window remembers its size, supports 13 languages and uses your own system co
   - On printers: *Properties*, *Set as default printer*, *Print test page* (the real CUPS test page), *Open settings*, *Copy name*.
     On scanners: *Scan…* (Skanpage, also as a Flatpak, otherwise simple-scan, kooka or xsane) and *Copy name*. On keyboards,
     mice and game controllers: *Open settings* and *Copy name*
-- **A ribbon in four groups, read from left to right.**
-  - *Navigation*: Properties, Open, Refresh and Add a network location.
-  - *Show*: tick which sections you see, and **Warning threshold…** (see below).
-  - *Actions & tools*: **System monitor** (Plasma System Monitor, otherwise btop or htop), **Analyze storage** (Filelight,
-    otherwise Baobab or ncdu), **SSD optimization** (runs `fstrim` on all mounted drives after asking, and Plasma asks for
-    your password), **Trash** (opens it and shows its size) and **Terminal**.
-  - *System centre*, stretching to the right edge: **System information**, **System Settings** and **About**, then a card with the **logo of
-    your distribution** (read from `os-release`, so it works for CachyOS, Arch, Ubuntu, Fedora … alike), the **uptime**, the
-    approximate **installation date**, computer name with distribution and version (shown in full) and **kernel and Plasma
-    version**, and at the far right the **system summary**: four live chips in one tinted panel (**CPU** load, **RAM** used /
-    total, **Storage** of all mounted local drives together and **Network** throughput ▲ sent, ▼ received; thin
-    purple-to-cyan bars that turn amber at 80 % and red at 90 %).
-  - What does not fit is left out in a fixed order: first the distribution card (below about 1990 px window width), then
-    the summary panel (below about 1710 px). If the window is narrower than the buttons need, the full ribbon gives way to a
-    48 px **compact toolbar** (see below). The ribbon grows with a larger system font.
+- **A toolbar in three groups, read from left to right.** The buttons carry short names; the tooltip and screen readers
+  give the full one.
+  - Properties, Open, Refresh and **Network +** (add a network location).
+  - **Monitor** (Plasma System Monitor, otherwise btop or htop), **Storage** (Filelight, otherwise Baobab or ncdu),
+    **SSD trim** (runs `fstrim` on all mounted drives after asking, and Plasma asks for your password), **Trash** (opens
+    it and shows its size) and **Terminal**.
+  - **System info**, **Settings** (of the desktop), **DriveDeck** (its own settings) and **About**. With the inspector hidden
+    and enough room follow a card with the **logo of your distribution**, uptime, installation date, computer name, kernel
+    and Plasma version, and four live tiles (CPU, RAM, storage, network) whose bars turn orange at 80 % and red at 90 %.
+  - If the window is narrower than the buttons need, the toolbar shows icons only (see below).
+- **Show and hide sections with one click.** The pills to the right of the first section heading switch drives, folders,
+  network locations, printers and Quick access on and off; **Warning threshold…** sits next to them. In narrow windows
+  the pills make room; the same switches are in the settings.
 - **Single or double click – as your desktop says.** Folders, drives, network locations and devices open with a
   **double click** by default, and with one click if your desktop explicitly uses single-click (KDE: *System Settings →
   Workspace Behavior → General Behavior*). You can also force it in `~/.config/drivedeck/settings.json` with
   `"click_mode": "double"` or `"single"`. *(Idea by Sadi58.)*
-- **Adjustable "almost full" warning.** In the ribbon group *Show*, **Warning threshold…** opens the settings at a
-  slider (1 to 50 % free space, default 20 %) with a live preview of the red bar and the warning badge. The bars and ⚠
-  badges change at once and the value is remembered. *(Idea by Sadi58.)*
+- **Adjustable "almost full" warning.** The pill **Warning threshold…** opens the settings at a slider (1 to 50 % free
+  space, default 20 %) with a live preview. Bars turn orange at the threshold and red halfway from there to full; the
+  change shows at once and the value is remembered. *(Idea by Sadi58.)*
 - **Your PC's brand and model** under the name in the sidebar header, for example "CASPER NevoPRO NB" or
   "Lenovo ThinkPad X1 Carbon Gen 9", read from `/sys/class/dmi/id` without root. Self-built PCs that only report
   placeholders such as "To Be Filled By O.E.M." show the mainboard instead; without any usable value the header shows the
@@ -346,7 +344,7 @@ The window remembers its size, supports 13 languages and uses your own system co
   folders you use most. Right-click any folder or drive card and choose *Pin to Quick access*, press **+**, or just
   drag a folder from Dolphin onto the pane. Click opens it, the little pin removes it again, right-click lets you
   reorder. Below it, **This PC** shows your drives as a tree: click a drive or folder to unfold it, double-click to open it
-  in Dolphin, and pin any folder you find. You can hide the pane with the *Quick access* check box in the *Show* group.
+  in Dolphin, and pin any folder you find. You can hide the pane with the *Quick access* pill above the drives.
 - **For tinkerers:** the user interface can be exported to a file and loaded from there, which makes it easy to edit
   with syntax colours (see [Developer notes](#-developer-notes)).
 

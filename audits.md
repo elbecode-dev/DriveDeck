@@ -1623,6 +1623,56 @@ draw of the graphics card.
 
 ---
 
+## 5ao. New main window look, branch `veredelt` (2026-12-23)
+
+Scope: the look described in the changelog under *Unreleased*, chosen by the maintainer from four drafts and adjusted on the real
+desktop (size, margins, noise, smoothness).
+
+### How it was checked
+
+- **`run_app.py --opengl` does not draw with OpenGL on the offscreen platform:** `GraphicsInfo.api` is *Software*, so
+  `MultiEffect` (shadows, glow, masks) never showed up in earlier pictures. Effects were checked with
+  `QT_QPA_PLATFORM=xcb` on a separate `Xvfb` with Mesa's software OpenGL. The session bus stays unreachable as before.
+- Software rendering has no shader effects: cards, bars and graphs fall back to plain shapes (`win.effekte`).
+
+### Found and fixed
+
+- The inspector toggle disappeared with the inspector (its slot was bound to its own visibility).
+- The fit of the full toolbar was measured from a layout one pass behind; toggling the sidebar could leave the compact toolbar on.
+  It is now computed from the smallest button widths.
+- `advanceWidth()` in `QuickBtn` was not measured again after a change of the font size: labels broke inside words.
+- Warning colours returned as strings reached `barTone()` without `r/g/b`: white bars. Now `Qt.color(…)`.
+- Mask threshold 0 filled the graphs completely; 0.5 with a spread of 1.0 gives smooth lines.
+- Noise against colour banding was far too strong and is removed.
+- Qt's animation clock ran fast without vsync, so graphs stopped before the next reading. They follow one `FrameAnimation` with the
+  measured frame time.
+- Pills with a yellow or green accent in the light theme reached 3.3 : 1; `satt()` darkens the accent until it reaches 4.8 : 1.
+- The telemetry tiles and the system card were cut off without the inspector.
+
+### Measured (Mesa software OpenGL, 1400 × 860, active window)
+
+| | Before gliding | After |
+|---|---|---|
+| Frames per second | 4 | 95 |
+| Longest gap between two frames | 969 ms | 38 ms |
+| Window thread per second | 9 ms | 25 ms |
+
+- Contrast of the pill text, measured in screenshots: 4.7 : 1 or better with Breeze Light and Dark and accents in blue, yellow, green and red.
+- Memory with software OpenGL settles at 480 MB after repeated folding and sliding (2.8.3: 360 MB). The effect textures are in main memory there.
+
+### Checked
+
+- 39 tests, `pyright` 0 errors; more than 1000 random state changes without a QML message.
+- Mouse on pills, headers and toggles; arrow keys in one to three columns; the Tab chain with the pills.
+- 13 languages for cut-off texts, a 14 pt system font, the system window frame, Plasma window buttons, monochrome icons.
+- Failing SMART, full share, offline server and printer, low ink, long names with markup.
+
+### Not verified
+
+GPU load and power draw on real hardware, gliding on screens with other refresh rates, Orca, and Qt versions older than 6.12.
+
+---
+
 ## 6. Not verified
 
 These need a real desktop session and were **not** covered by the offscreen tests:

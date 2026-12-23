@@ -10,6 +10,32 @@ hidden and everything else works).
 
 ---
 
+## Unreleased (branch `veredelt`)
+
+A new look for the main window. The hardware window and the dialogs keep their layout.
+
+### Changed
+- **Cards.** Drives, network locations, folders, printers and devices sit on glass cards with a soft shadow. Drive cards
+  grow with the window (one to four columns) and show free space, percentage, temperature and read/write rates without
+  cutting them off. A SMART warning replaces the rates.
+- **Usage bars** run in a gradient of the accent colour with a soft glow, orange from the warning threshold and red halfway
+  from there to full. The percentage has the same colour; the red ⚠ badge is gone. With a red, orange or yellow accent the normal
+  range is blue, so that it does not look like a warning.
+- **Toolbar** as one glass surface with short names (full name in the tooltip). The group *Show* became **pills** next to the
+  first section heading. Drives now come before folders. Empty network sections are hidden.
+- **Sidebar and inspector:** coloured folder icons, drive size next to the name, name and state of the selected drive in the
+  inspector header, actions on top, rarely needed SMART values folded away.
+- **Graphs glide.** The live graphs move continuously between two readings while the window is active; in the background they
+  step once per reading to save power. Rates use a square-root scale so that small values stay visible.
+- Sections fold, and sidebar and inspector slide, with a short animation.
+- Own symbol for *Configure DriveDeck*.
+- The properties ring and the preview in the settings use the same colour steps as the cards.
+
+### Translations
+- Six new texts in all 12 languages.
+
+---
+
 ## 2.8.3 – 2026-12-22
 
 A smoothness release. Nothing looks different; DriveDeck draws far fewer frames while you are not touching it.
