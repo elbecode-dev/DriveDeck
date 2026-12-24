@@ -10,6 +10,12 @@ hidden and everything else works).
 
 ---
 
+## Unreleased
+
+### Fixed
+- **The live graphs in the inspector stuttered for several seconds** after a selection was cleared: they ran too fast, stood still
+  and only slowly found their pace again. They now continue evenly at once.
+
 ## 3.1.2 – 2026-12-24
 
 A small update with one improvement.

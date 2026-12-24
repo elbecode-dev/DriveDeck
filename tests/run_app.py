@@ -42,6 +42,7 @@ parser.add_argument("--steps", help="""JSON list of steps after the drives are l
                     ["qml", "expression"] evaluates one (results in "steps"), ["shot", "out.png"] saves a picture""")
 parser.add_argument("--font-size", type=int, help="size of the system font in points")
 parser.add_argument("--no-animations", action="store_true", help="animation speed \"instant\" as in the system settings")
+parser.add_argument("--gliding", action="store_true", help="the graphs glide although no window is active offscreen")
 args = parser.parse_args()
 
 # ---- isolate: must happen before the application module is imported --------------------------------------------------
@@ -114,6 +115,10 @@ drivedeck = importlib.util.module_from_spec(spec)
 sys.modules["drivedeck"] = drivedeck
 sys.argv = [os.path.join(ROOT, "drivedeck.py")]
 spec.loader.exec_module(drivedeck)
+if args.gliding:
+    condition = "readonly property bool fliessend: win.active && win.fensterAktiv && effekte && bewegung"
+    assert condition in drivedeck.QML
+    setattr(drivedeck, "QML", drivedeck.QML.replace(condition, "readonly property bool fliessend: bewegung"))
 setattr(drivedeck, "list_network_mounts", lambda: [])      # would read the real /proc/mounts
 setattr(drivedeck, "lokale_ip", lambda: "192.168.1.10")    # no real address in reports or pictures
 

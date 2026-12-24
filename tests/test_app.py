@@ -133,6 +133,17 @@ class Window(unittest.TestCase):
         self.assertEqual(self.steps([["qml", "[win.bewegung, win.animMs, win.fliessend, win.dauer(600)]"]], "--no-animations"),
                          [[False, 0, False, 0]])
 
+    def test_graphs_glide_evenly_right_after_a_selection_is_cleared(self):
+        speed = "(function() { const g = liveCol.children[0].children[1]; return g.values.length > 1 ? g.tempo : -1 })()"
+        steps = [["qml", "1"]] * 12
+        for pause in (3, 5, 6):   # the graphs are created anew at different moments between two measurements
+            steps += [["qml", 'win.selectedKey = "/"']] + [["qml", "1"]] * pause + [["qml", 'win.selectedKey = ""']]
+            steps += [["qml", "1"]] * 5 + [["qml", "[%s]" % speed]] * 4
+        speeds = [s[0] for s in self.steps(steps, "--gliding", "--size", "1700x900") if isinstance(s, list)]
+        self.assertEqual(len(speeds), 12)
+        for value in speeds:   # one measurement per second
+            self.assertAlmostEqual(value, 1, delta=0.2)
+
     def test_network_dialog_keeps_wrong_input(self):
         ok = "addNetDialogLoader.item.standardButton(QQC2.Dialog.Ok).enabled"
         host = "win.activeFocusItem.text"

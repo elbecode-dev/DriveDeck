@@ -6951,21 +6951,30 @@ QQC2.ApplicationWindow {
         property real versatz: 0        // Rest des Wegs in Messwerten
         property real hoehe: 1          // Übergang, wenn sich der Maßstab ändert
         property double zuletzt: 0
-        property real abstand: 0        // ms zwischen zwei Messwerten
+        property real abstand: 1000     // ms zwischen zwei Messwerten : das Backend misst einmal je Sekunde
+        property double messzeit: 0     // Zeitpunkt des neuesten Messwerts, falls bekannt : eine neue Kurve steigt mitten im Takt ein
         property real tempo: 0          // Messwerte je Sekunde
         property real maxAlt: maxV
         readonly property bool gleitet: win.fliessend && visible
         onGleitetChanged: if (!gleitet) versatz = 0
         onValuesChanged: {
-            const jetzt = Date.now(), takt = Math.max(300, Math.min(4000, jetzt - zuletzt))
+            const jetzt = Date.now(), takt = jetzt - zuletzt
             const erster = zuletzt === 0
             zuletzt = jetzt
             if (!gleitet || erster || values.length < 2)
                 return
             versatz = Math.min(2, versatz + 1)
             // Tempo aus dem gemittelten Abstand der Messwerte, eine Spur langsamer : das Band steht nie still, bevor der nächste kommt
-            abstand = abstand > 0 ? abstand * 0.7 + takt * 0.3 : takt
+            // Nur volle Takte zählen : direkt nach dem Anlegen ist der erste zu kurz, nach einer Ruhepause zu lang (sonst ruckelt es sekundenlang)
+            if (takt > 700 && takt < 1500)
+                abstand = abstand * 0.7 + takt * 0.3
             tempo = versatz / (abstand / 1000 * 1.04)
+        }
+        Component.onCompleted: {
+            if (gleitet && messzeit > 0 && values.length > 1) {
+                tempo = 1 / (abstand / 1000 * 1.04)
+                versatz = Math.max(0, 1 - tempo * (Date.now() - messzeit) / 1000)
+            }
         }
         onMaxVChanged: {
             if (gleitet && maxAlt > 0 && maxV > 0) {
@@ -7576,6 +7585,7 @@ QQC2.ApplicationWindow {
             anchors.rightMargin: 1
             anchors.bottomMargin: 1
             boden: win.zs(7)
+            messzeit: win.histZeit
             values: win.liveHist(lr.idx)
             maxV: win.liveMax(lr.idx)
             tone: win.liveTone(lr.idx)
@@ -8814,6 +8824,7 @@ QQC2.ApplicationWindow {
         function onDisksChanged() { win.probeRoots() }
     }
     // ---- Inspector : Verlauf der letzten 60 s für die Sparklines (nur gesammelt, solange der Inspector sichtbar ist)
+    property double histZeit: 0   // Zeitpunkt des neuesten Eintrags der vier Verläufe
     property var histCpu: []
     property var histRam: []
     property var histIo: []
@@ -8840,6 +8851,7 @@ QQC2.ApplicationWindow {
             if (!st || st.cpu === undefined)
                 return
             var io = win.ioRates()
+            win.histZeit = Date.now()
             win.histCpu = win.pushHist(win.histCpu, st.cpu)
             win.histRam = win.pushHist(win.histRam, st.ramTotal > 0 ? 100 * st.ramUsed / st.ramTotal : 0)
             win.histIo = win.pushHist(win.histIo, io.r + io.w)
