@@ -90,11 +90,24 @@ class Window(unittest.TestCase):
         return report["steps"]
 
     def test_settings_fit_into_a_small_window(self):
-        result = self.steps([["qml", 'win.openSettings("")'],
+        result = self.steps([["qml", 'win.openSettings()'],
                              ["qml", "settingsDialogLoader.item.height <= win.height && settingsDialogLoader.item.y >= 0"],
                              ["qml", "settingsDialogLoader.item.contentItem.contentHeight > settingsDialogLoader.item.contentItem.height"],
                              ["key", "F2"], ["qml", "renameDialog.visible"]], "--size", "850x584")
         self.assertEqual(result[1:], [True, True, False])
+
+    def test_warning_threshold_has_its_own_small_window(self):
+        focus = '(win.activeFocusItem ? win.activeFocusItem.objectName : "")'
+        result = self.steps([["qml", "pilleWarn.forceActiveFocus(Qt.TabFocusReason)"], ["key", "Return"],
+                             ["qml", "[schwelleLoader.offen, settingsDialogLoader.offen, win.dialogOffen, %s]" % focus],
+                             ["qml", "(function() { const p = schwelleLoader.item.contentItem.mapToItem(null, 0, 0), i = schwelleLoader.item.contentItem;"
+                                     " return p.x >= 0 && p.y >= 0 && p.x + i.width <= win.width && p.y + i.height <= win.height })()"],
+                             ["key", "Right"], ["key", "Right"], ["qml", "backend.warnThreshold"],
+                             ["key", "Escape"], ["qml", "[schwelleLoader.offen, %s]" % focus],
+                             ["qml", "pilleWarn.clicked()"], ["qml", "win.width = 800"], ["qml", "[pillen.visible, schwelleLoader.offen]"]],
+                            "--size", "1100x700")
+        self.assertEqual(result[1:5], [[True, False, True, "wsRegler"], True, 22, [False, "pille_warn"]])
+        self.assertEqual(result[-1], [False, False])
 
     def test_compact_toolbar_never_leaves_its_place(self):
         for points, size in ((10, "800x520"), (14, "800x520"), (14, "1500x800"), (10, "1100x700")):

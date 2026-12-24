@@ -69,6 +69,11 @@ Folders, drives, network shares, printers and a full hardware inspector – in o
 
 ## 🆕 What's new
 
+**3.1.2**
+
+- 🎚️ **Warning threshold in its own small window:** the pill opens just the slider with its preview, right below the button and
+  with the drive cards still in view. *(Idea by Sadi58.)*
+
 **3.1.1**
 
 - 🛟 **Safer:** "Safely remove" unmounts every partition of a drive and only says that you can unplug it when nothing on it is in
@@ -288,8 +293,8 @@ The window remembers its size, supports 13 languages and uses your own system co
   **double click** by default, and with one click if your desktop explicitly uses single-click (KDE: *System Settings →
   Workspace Behavior → General Behavior*). You can also force it in `~/.config/drivedeck/settings.json` with
   `"click_mode": "double"` or `"single"`. *(Idea by Sadi58.)*
-- **Adjustable "almost full" warning.** The pill **Warning threshold…** opens the settings at a slider (1 to 50 % free
-  space, default 20 %) with a live preview. Bars turn orange at the threshold and red halfway from there to full; the
+- **Adjustable "almost full" warning.** The pill **Warning threshold…** opens a small window with a slider (1 to 50 % free
+  space, default 20 %) and a live preview. Bars turn orange at the threshold and red halfway from there to full; the
   change shows at once and the value is remembered. *(Idea by Sadi58.)*
 - **Your PC's brand and model** under the name in the sidebar header, for example "CASPER NevoPRO NB" or
   "Lenovo ThinkPad X1 Carbon Gen 9", read from `/sys/class/dmi/id` without root. Self-built PCs that only report
@@ -406,6 +411,10 @@ The window remembers its size, supports 13 languages and uses your own system co
 <br>
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
+
+### 3.1.2 – 2026-12-24
+
+The pill "Warning threshold…" opens a small window of its own instead of the whole settings. *(Idea by Sadi58.)*
 
 ### 3.1.1 – 2026-12-23
 

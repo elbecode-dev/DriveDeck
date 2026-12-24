@@ -10,6 +10,14 @@ hidden and everything else works).
 
 ---
 
+## 3.1.2 – 2026-12-24
+
+A small update with one improvement.
+
+### Changed
+- **"Warning threshold…"** opens a small window of its own below the button instead of the whole settings: slider, preview and
+  explanation, with the drive cards still in view. The setting also stays in the settings dialog. Idea by Sadi58 (issue 9).
+
 ## 3.1.1 – 2026-12-23
 
 A bug-fix release: the 20 errors found in a full audit of 3.1.0.

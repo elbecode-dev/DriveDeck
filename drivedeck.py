@@ -7364,6 +7364,66 @@ QQC2.ApplicationWindow {
         color: win.textTertiary
         elide: Text.ElideRight
     }
+    // Warnschwelle : Regler mit Tabellenziffern, Live-Vorschau des Balkens und Erklärung (Einstellungen und Fenster unter der Pille)
+    component WarnSchwelle: ColumnLayout {
+        id: ws
+        readonly property Item regler: wsRegler
+        spacing: 8
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+            QQC2.Slider {
+                id: wsRegler
+                objectName: "wsRegler"
+                Layout.fillWidth: true
+                from: 1
+                to: 50
+                stepSize: 1
+                snapMode: QQC2.Slider.SnapAlways
+                value: (backend && backend.warnThreshold) ? backend.warnThreshold : 20
+                onMoved: backend.setWarnThreshold(Math.round(value))
+                Accessible.name: win.trad("Warning threshold for free space")
+                Accessible.description: Math.round(value) + " %"
+            }
+            QQC2.Label {
+                Layout.preferredWidth: Math.round(40 * win.fontGrow)
+                horizontalAlignment: Text.AlignRight
+                font: win.infoFontT
+                text: Math.round(wsRegler.value) + " %"
+            }
+        }
+        RowLayout {   // Vorschau : so sieht eine Karte genau an der Schwelle aus
+            id: wsVorschau
+            readonly property int belegt: 100 - Math.round(wsRegler.value)
+            Layout.fillWidth: true
+            spacing: 8
+            Accessible.role: Accessible.StaticText
+            Accessible.name: win.trad("Preview") + ": " + belegt + " %"
+            CapacityBar {
+                Layout.preferredWidth: Math.round(160 * win.fontGrow)
+                Layout.preferredHeight: 6
+                Layout.alignment: Qt.AlignVCenter
+                anteil: wsVorschau.belegt / 100
+                stufe: 1
+            }
+            QQC2.Label {
+                text: wsVorschau.belegt + " %"
+                font.family: win.uiFont
+                font.features: { "tnum": 1 }
+                font.pixelSize: win.px13
+                font.weight: Font.DemiBold
+                color: win.darkTheme ? Qt.tint(win.stufeB(1), Qt.rgba(1, 1, 1, 0.25)) : Qt.darker(win.stufeB(1), 1.2)
+            }
+            Item { Layout.fillWidth: true }
+        }
+        QQC2.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            font: win.kvLabelFont
+            color: win.textSecondary
+            text: win.trad("Orange bar from this much free space or less, red shortly before the drive is full.")
+        }
+    }
     component InspTitel: QQC2.Label {
         font.family: win.uiFont
         font.pixelSize: win.fs(14)
@@ -9758,7 +9818,7 @@ QQC2.ApplicationWindow {
     // irgendein Dialog steht über dem Fenster : die Kürzel öffnen dann keinen zweiten darüber
     readonly property bool dialogOffen: renameDialog.visible || smartDialog.visible || msgDialog.visible || trimDialog.visible || adminUnmountDialog.visible
                                         || propsDialogLoader.offen || addNetDialogLoader.offen || printerDialogLoader.offen
-                                        || aboutDialogLoader.offen || settingsDialogLoader.offen
+                                        || aboutDialogLoader.offen || settingsDialogLoader.offen || schwelleLoader.offen
     // Globale Kürzel : Strg+Q beendet (über close, damit onClosing Größe und Zustand speichert), F2 benennt das Programm um
     Shortcut {
         sequence: "Ctrl+Q"
@@ -9775,7 +9835,7 @@ QQC2.ApplicationWindow {
         sequence: "Ctrl+,"
         context: Qt.ApplicationShortcut
         enabled: !win.dialogOffen
-        onActivated: win.openSettings("")
+        onActivated: win.openSettings()
     }
     Shortcut {
         sequence: "F2"
@@ -11858,10 +11918,8 @@ QQC2.ApplicationWindow {
     }
 
     // ---- Einstellungen (Strg+, · « Configure DriveDeck » in Ribbon und kompakter Leiste · Rechtsklick auf die Leiste) : alle App-Einstellungen an einem Ort
-    function openSettings(abschnitt) {
-        const dlg = lazy(settingsDialogLoader)
-        dlg.fokus = abschnitt || ""
-        dlg.open()
+    function openSettings() {
+        lazy(settingsDialogLoader).open()
     }
     Loader {   // Einstellungen : entsteht erst beim ersten Öffnen (schnellerer Start), bleibt danach erhalten
         id: settingsDialogLoader
@@ -11871,7 +11929,6 @@ QQC2.ApplicationWindow {
         sourceComponent: QQC2.Dialog {
             id: settingsDialog
             objectName: "settingsDialog"
-            property string fokus: ""
             modal: true
             anchors.centerIn: QQC2.Overlay.overlay
             width: Math.min(Math.round(440 * win.fontGrow), win.width - 2 * Kirigami.Units.gridUnit)
@@ -11923,7 +11980,7 @@ QQC2.ApplicationWindow {
                 if (fl)
                     fl.contentY = 0
             }
-            onOpened: (fokus === "threshold" ? setThreshold : setName).forceActiveFocus(Qt.TabFocusReason)
+            onOpened: setName.forceActiveFocus(Qt.TabFocusReason)
             Connections {   // mit Tab auf ein verdecktes Element : ins Bild rollen
                 target: win
                 enabled: settingsDialog.visible
@@ -12136,62 +12193,9 @@ QQC2.ApplicationWindow {
 
                     Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }
 
-                    // 2 · Warnschwelle : Regler mit Tabellenziffern und Live-Vorschau von Balken und Warn-Pille
+                    // 2 · Warnschwelle (derselbe Baustein steht im kleinen Fenster unter der Pille)
                     SectionLabel { text: win.trad("Warning threshold for free space") }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-                        QQC2.Slider {
-                            id: setThreshold
-                            objectName: "setThreshold"
-                            Layout.fillWidth: true
-                            from: 1
-                            to: 50
-                            stepSize: 1
-                            snapMode: QQC2.Slider.SnapAlways
-                            value: (backend && backend.warnThreshold) ? backend.warnThreshold : 20
-                            onMoved: backend.setWarnThreshold(Math.round(value))
-                            Accessible.name: win.trad("Warning threshold for free space")
-                            Accessible.description: Math.round(value) + " %"
-                        }
-                        QQC2.Label {
-                            Layout.preferredWidth: Math.round(40 * win.fontGrow)
-                            horizontalAlignment: Text.AlignRight
-                            font: win.infoFontT
-                            text: Math.round(setThreshold.value) + " %"
-                        }
-                    }
-                    RowLayout {   // Vorschau : so sieht eine Karte genau an der Schwelle aus
-                        id: setPreview
-                        readonly property int belegt: 100 - Math.round(setThreshold.value)
-                        Layout.fillWidth: true
-                        spacing: 8
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: win.trad("Preview") + ": " + belegt + " %"
-                        CapacityBar {
-                            Layout.preferredWidth: Math.round(160 * win.fontGrow)
-                            Layout.preferredHeight: 6
-                            Layout.alignment: Qt.AlignVCenter
-                            anteil: setPreview.belegt / 100
-                            stufe: 1
-                        }
-                        QQC2.Label {
-                            text: setPreview.belegt + " %"
-                            font.family: win.uiFont
-                            font.features: { "tnum": 1 }
-                            font.pixelSize: win.px13
-                            font.weight: Font.DemiBold
-                            color: win.darkTheme ? Qt.tint(win.stufeB(1), Qt.rgba(1, 1, 1, 0.25)) : Qt.darker(win.stufeB(1), 1.2)
-                        }
-                        Item { Layout.fillWidth: true }
-                    }
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        font: win.kvLabelFont
-                        color: win.textSecondary
-                        text: win.trad("Orange bar from this much free space or less, red shortly before the drive is full.")
-                    }
+                    WarnSchwelle { Layout.fillWidth: true }
 
                     Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }
 
@@ -12640,7 +12644,7 @@ QQC2.ApplicationWindow {
                                         iconName: "configure"
                                         kuerzel: win.trad("Ctrl+,")
                                         minW: 100
-                                        onActivated: win.openSettings("")
+                                        onActivated: win.openSettings()
                                     }
                                     QuickBtn { title: win.trad("About"); iconName: "about"; minW: 84; onActivated: barRoot.runCmd("about") }
                                 }
@@ -12978,7 +12982,7 @@ QQC2.ApplicationWindow {
                         title: win.trad("Configure DriveDeck")
                         iconName: "configure"
                         kuerzel: win.trad("Ctrl+,")
-                        onActivated: win.openSettings("")
+                        onActivated: win.openSettings()
                     }
                     CompactBtn { visible: compactRow.zeigt(12); title: win.trad("About"); iconName: "about"; onActivated: barRoot.runCmd("about") }
                     CompactBtn {
@@ -13009,7 +13013,7 @@ QQC2.ApplicationWindow {
                             MehrEintrag { platz: 8; text: win.trad("Terminal"); icon.name: "utilities-terminal"; onTriggered: backend.launchTool("terminal", "") }
                             MehrEintrag { platz: 9; text: win.trad("System information"); icon.name: "documentinfo"; onTriggered: barRoot.runCmd("specs") }
                             MehrEintrag { platz: 10; text: win.trad("System Settings"); icon.name: "preferences-system"; onTriggered: barRoot.runCmd("settings") }
-                            MehrEintrag { platz: 11; text: win.trad("Configure DriveDeck"); icon.name: "configure"; onTriggered: win.openSettings("") }
+                            MehrEintrag { platz: 11; text: win.trad("Configure DriveDeck"); icon.name: "configure"; onTriggered: win.openSettings() }
                             MehrEintrag { platz: 12; text: win.trad("About"); icon.name: "help-about"; onTriggered: barRoot.runCmd("about") }
                         }
                     }
@@ -13052,7 +13056,7 @@ QQC2.ApplicationWindow {
                     QQC2.MenuItem {
                         text: win.trad("Settings…")
                         icon.name: "configure"
-                        onTriggered: win.openSettings("")
+                        onTriggered: win.openSettings()
                     }
                 }
             }
@@ -13188,6 +13192,69 @@ QQC2.ApplicationWindow {
                         z: 5
                         Accessible.role: Accessible.Grouping
                         Accessible.name: win.trad("Show")
+                        onVisibleChanged: if (!visible && schwelleLoader.offen) schwelleLoader.item.close()   // Fenster wurde schmal
+                        Loader {   // nur die Warnschwelle, direkt unter ihrer Pille : die Karten bleiben sichtbar und färben sich mit
+                            id: schwelleLoader
+                            active: false
+                            readonly property bool offen: item !== null && (item as QQC2.Popup) !== null && (item as QQC2.Popup).visible
+                            sourceComponent: QQC2.Popup {
+                                id: schwellePopup
+                                objectName: "schwellePopup"
+                                parent: pilleWarn
+                                x: pilleWarn.width - width
+                                y: pilleWarn.height + 6
+                                width: Math.min(Math.round(340 * win.fontGrow), win.width - 2 * Kirigami.Units.gridUnit)
+                                margins: 8
+                                padding: 20
+                                topPadding: 0
+                                // ein Klick daneben schließt nur, er wählt keine Karte aus ; ohne Abdunkeln, sonst sähe man die Farben nicht
+                                modal: true
+                                dim: false
+                                focus: true
+                                closePolicy: QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutside
+                                Kirigami.Theme.colorSet: Kirigami.Theme.Window
+                                Kirigami.Theme.inherit: false
+                                background: Kirigami.ShadowedRectangle {   // Schatten statt Abdunkeln : hebt das Fenster von den Karten ab
+                                    shadow.size: 24
+                                    shadow.yOffset: 6
+                                    shadow.color: Qt.rgba(0, 0, 0, win.darkTheme ? 0.5 : 0.22)
+                                    radius: win.rPanel
+                                    color: Kirigami.Theme.backgroundColor
+                                    border.width: 1
+                                    border.color: win.hairline
+                                }
+                                onOpened: schwelleInhalt.regler.forceActiveFocus(Qt.TabFocusReason)
+                                contentItem: ColumnLayout {
+                                    spacing: 4
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: 8
+                                        Layout.rightMargin: -8
+                                        spacing: 8
+                                        QQC2.Label {
+                                            Layout.fillWidth: true
+                                            wrapMode: Text.Wrap
+                                            text: win.trad("Warning threshold for free space")
+                                            font.family: win.uiFont
+                                            font.weight: Font.DemiBold
+                                            font.pixelSize: win.px13
+                                            Accessible.role: Accessible.Heading
+                                        }
+                                        QQC2.ToolButton {
+                                            icon.name: "window-close"
+                                            display: QQC2.AbstractButton.IconOnly
+                                            text: win.trad("Close")
+                                            Accessible.name: win.trad("Close")
+                                            onClicked: schwellePopup.close()
+                                        }
+                                    }
+                                    WarnSchwelle {
+                                        id: schwelleInhalt
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                            }
+                        }
                         Row {
                             id: pillRow
                             anchors.right: parent.right
@@ -13215,10 +13282,11 @@ QQC2.ApplicationWindow {
                                 }
                             }
                             AnzeigePille {
+                                id: pilleWarn
                                 objectName: "pille_warn"
                                 text: win.trad("Warning threshold…")
                                 warnung: true
-                                onClicked: win.openSettings("threshold")
+                                onClicked: win.lazy(schwelleLoader).open()
                             }
                         }
                     }
@@ -15208,7 +15276,7 @@ QQC2.ApplicationWindow {
 """
 
 
-APP_VERSION = '3.1.1'
+APP_VERSION = '3.1.2'
 APP_AUTEUR = """Original Copyright (C) 2026 naykkalak
 Modified and maintained by Christian (2026), with help from his son Leon"""
 APP_LICENCE = 'GPL-3.0-or-later'

@@ -241,7 +241,7 @@ def act():
         if args.open == "properties":
             qml('win.showProps(backend.disks[0])')
         elif args.open == "settings":
-            qml('win.openSettings("")')
+            qml('win.openSettings()')
         elif args.open == "about":
             qml('win.lazy(aboutDialogLoader).open()')
         elif args.open == "hardware":
