@@ -233,6 +233,7 @@ fi
 echo "Installing…"
 mkdir -p "$BIN" "$DATA" "$APPS" "$ICONS/hicolor"
 install -m 755 "$SRC/drivedeck.py" "$BIN/drivedeck.py"
+install -m 644 "$SRC/assets/start.py" "$DATA/start.py"   # keeps the compiled program in the cache : faster start
 rm -rf "$DATA/icons" "$DATA/locale"
 cp -r "$SRC/icons" "$DATA/icons"
 cp -r "$SRC/locale" "$DATA/locale"
@@ -251,7 +252,7 @@ Name=DriveDeck
 Comment=Folders, drives, network locations, printers and devices at a glance
 Comment[de]=Ordner, Laufwerke, Netzwerkorte, Drucker und Geräte auf einen Blick
 Comment[fr]=Dossiers, disques, emplacements réseau, imprimantes et périphériques en un coup d'œil
-Exec=python3 "$BIN/drivedeck.py"
+Exec=python3 "$DATA/start.py" "$BIN/drivedeck.py"
 Icon=drivedeck
 Terminal=false
 Categories=System;FileTools;

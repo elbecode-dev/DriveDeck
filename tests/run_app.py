@@ -133,14 +133,24 @@ def drive_data(device):
 setattr(drivedeck, "laufwerk_daten", drive_data)
 setattr(drivedeck, "lire_diskstats", computer.diskstats if args.activity else dict)
 
-messages = []
-report = {"version": drivedeck.APP_VERSION, "messages": messages, "drives": [], "ok": False}
+messages: list[str] = []
+report: dict = {"version": drivedeck.APP_VERSION, "messages": messages, "drives": [], "ok": False}
 def collect(_kind, _context, text):
     if text and not text.startswith(HARMLESS):
         messages.append(text)
 
 
 qInstallMessageHandler(collect)
+
+
+class FirstValues(drivedeck.Backend):
+    """Note what the window can show in its very first frame."""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        report["firstStats"], report["firstSystem"] = dict(self._stats), dict(self._sysInfo)
+
+
+setattr(drivedeck, "Backend", FirstValues)
 
 
 def window():

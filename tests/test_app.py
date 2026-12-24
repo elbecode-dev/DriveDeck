@@ -32,6 +32,13 @@ class Window(unittest.TestCase):
         self.check(report)
         self.assertEqual(report["drives"], DRIVES)
 
+    def test_live_values_are_there_in_the_first_frame(self):
+        report = start()
+        self.check(report)
+        self.assertGreater(report["firstStats"].get("ramTotal", 0), 0)
+        self.assertGreaterEqual(report["firstStats"].get("cpu", -1), 0)
+        self.assertIn("session", report["firstSystem"])
+
     def test_inspector_shown_after_the_selection_still_reads_smart(self):
         report = start("--inspector-later", "--size", "1600x900")
         self.check(report)

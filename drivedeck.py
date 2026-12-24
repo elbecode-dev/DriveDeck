@@ -52,7 +52,7 @@ from PyQt6.QtCore import QEvent, QFileSystemWatcher, QObject, QSocketNotifier, Q
 # für pyright als Any behandeln, sonst meldet es jede Signal-Deklaration. Kein Laufzeiteffekt.
 pyqtSignal = cast(Any, pyqtSignal)
 from PyQt6.QtGui import QFont, QFontDatabase, QIcon, QWindow
-from PyQt6.QtQml import QQmlApplicationEngine
+from PyQt6.QtQml import QQmlApplicationEngine, QQmlComponent
 from PyQt6.QtWidgets import QApplication
 
 
@@ -2295,6 +2295,34 @@ def system_info():
             "kernel": u.release.split("-")[0], "arch": u.machine,
             "logoName": logo or ("distributor-logo-" + kennung), "logoFile": _logo_datei(namen),
             "plasma": "", "installed": 0, "model": pc_modell()}
+
+
+SYSTEM_CACHE = os.path.join(CACHE_DIR, "system-cache.json")   # langsam ermittelte Systemdaten des letzten Starts
+_SYSTEM_CACHE_FELDER = {"plasma": str, "installed": int, "cpuName": str, "gpuName": str}
+
+
+def charger_cache_system():
+    """Plasma-Version, Installationsdatum, CPU- und GPU-Name vom letzten Start : die Zeilen stehen damit im ersten Bild, statt
+    nacheinander zu erscheinen und alles darunter zu verschieben. Im Hintergrund werden sie bei jedem Start neu gelesen."""
+    try:
+        with open(SYSTEM_CACHE, encoding="utf-8") as f:
+            daten = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(daten, dict):
+        return {}
+    return {k: daten[k] for k, art in _SYSTEM_CACHE_FELDER.items() if type(daten.get(k)) is art}
+
+
+def sauver_cache_system(info):
+    neu = {k: info[k] for k in _SYSTEM_CACHE_FELDER if k in info}
+    if neu == charger_cache_system():
+        return
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        schreibe_atomar(SYSTEM_CACHE, json.dumps(neu, ensure_ascii=False))
+    except OSError as e:
+        print("[drivedeck] system information cache:", e)
 
 
 def system_info_spaeter():
@@ -4801,6 +4829,23 @@ def specs_text(zeilen):
     return "\n".join([kopf] + ["%s: %s" % (z["en"], " — ".join(z["lines"])) for z in zeilen])
 
 
+def stats_messen():
+    """Zählerstände für die Live-Werte : (Zeit, CPU, Netz, RAM). Drei kleine Dateien in /proc, unter 1 ms."""
+    return time.monotonic(), lire_cpu(), lire_netz(), lire_ram()
+
+
+def stats_werte(vor, jetzt, disks, extra):
+    """Live-Werte aus zwei Messungen : CPU und Netz sind Zähler, die Rate ist die Differenz geteilt durch die Zeit dazwischen."""
+    dt = max(jetzt[0] - vor[0], 1e-3)
+    d_idle, d_ges = jetzt[1][0] - vor[1][0], jetzt[1][1] - vor[1][1]
+    ram_gesamt, ram_frei = jetzt[3]
+    belegt, gesamt = speicher_summe(disks)
+    return {"cpu": max(0, min(100, round(100 * (1 - d_idle / d_ges)))) if d_ges > 0 else 0,   # d_ges <= 0 : Standby/Zählersprung
+            "ramUsed": ram_gesamt - ram_frei, "ramTotal": ram_gesamt,
+            "down": max(jetzt[2][0] - vor[2][0], 0) / dt, "up": max(jetzt[2][1] - vor[2][1], 0) / dt,
+            "diskUsed": belegt, "diskTotal": gesamt, "uptime": laufzeit(), **extra}
+
+
 class Backend(QObject):
     disksChanged = pyqtSignal()
     networksChanged = pyqtSignal()
@@ -4846,9 +4891,10 @@ class Backend(QObject):
     specsReady = pyqtSignal(list)
     reportReady = pyqtSignal("QVariantMap")   # nicht « dict » : das käme in QML als undurchsichtiges Python-Objekt an
 
-    def __init__(self, verzoegert=False):
+    def __init__(self, verzoegert=False, stats_vor=None):
         """verzoegert : die Hintergrund-Threads (Laufwerke, Netz, Drucker, Sensoren …) erst mit hintergrundStarten() loslaufen
-        lassen. main() startet sie nach dem ersten gezeichneten Bild ; bis dahin zeigt das Fenster die gespeicherten Caches."""
+        lassen. main() startet sie nach dem ersten gezeichneten Bild ; bis dahin zeigt das Fenster die gespeicherten Caches.
+        stats_vor : Messung (stats_messen) vom Programmanfang ; mit ihr stehen die Live-Werte schon im ersten Bild."""
         super().__init__()
         self._wartend: list[threading.Thread] | None = [] if verzoegert else None
         # fensterAktiv : solange das Fenster minimiert/versteckt ist, ruhen alle Abfrage-Threads (CPU, Prozessstarts,
@@ -4945,21 +4991,24 @@ class Backend(QObject):
         self._pinInfos = pin_infos(self._pins, pruefen=False)   # sofort anzeigen ; Erreichbarkeit folgt im Hintergrund
         self._refreshPins()
         self._starten(self._ioLoop)
+        self._statsVor = stats_vor
+        self._ersteStats()
         self._starten(self._statsLoop)
-        self._sysInfo = system_info()
+        self._sysInfo = dict(system_info(), session=sitzungstyp(), **charger_cache_system())
 
         def nachladen():
             try:
                 self._sysInfo = dict(self._sysInfo, **system_info_spaeter())
                 self.sysInfoChanged.emit()
-                hw = {"cpuName": "", "gpuName": "", "session": ""}
-                for schluessel, funktion in (("cpuName", cpu_kurzname), ("gpuName", gpu_kurzname), ("session", sitzungstyp)):
+                hw = {"cpuName": "", "gpuName": ""}
+                for schluessel, funktion in (("cpuName", cpu_kurzname), ("gpuName", gpu_kurzname)):
                     try:
                         hw[schluessel] = funktion()
                     except Exception as e:   # ein exotisches System darf nur diesen Wert kosten
                         print("[drivedeck] %s:" % schluessel, e)
                 self._sysInfo = dict(self._sysInfo, **hw)
                 self.sysInfoChanged.emit()
+                sauver_cache_system(self._sysInfo)
             except Exception as e:
                 print("[drivedeck] system information:", e)
         self._los(threading.Thread(target=nachladen, daemon=True))
@@ -5173,10 +5222,22 @@ class Backend(QObject):
             self._stats = neu
             self.statsChanged.emit()
 
+    def _ersteStats(self):
+        """Live-Werte für das erste Bild : gegen die Messung vom Programmanfang, nur kleine Dateien (zusammen unter 2 ms)."""
+        if self._statsVor is None:
+            return
+        try:
+            c = _hwmon_wert("cpu")
+            g = _hwmon_wert("gpu")
+            self._stats = stats_werte(self._statsVor, stats_messen(), self._disks, {
+                "cpuTemp": None if c is None else round(c), "gpuTemp": None if g is None else round(g),
+                "sched": scheduler_name(), "ip": lokale_ip()})
+        except Exception as e:   # dann kommen die Werte wie sonst mit der ersten Messung der Schleife
+            print("[drivedeck] first system values:", e)
+
     def _statsLoop(self):
         # Einmal pro Sekunde : /proc/stat, /proc/meminfo, /proc/net/dev (drei kleine Dateien, kein Prozessstart).
-        # CPU und Netz sind Zähler : die Rate ist die Differenz zweier Messungen geteilt durch die Zeit dazwischen.
-        vor = None
+        vor = self._statsVor   # Messung vom Programmanfang : der erste Durchgang liefert schon Werte
         # Zusatzwerte der Inspector-Kopfkachel : Sensoren jede Sekunde (eine kleine Datei), Scheduler alle 5 s, nvidia-smi alle 15 s, IP alle 30 s
         takt, extra = 0, {"cpuTemp": None, "gpuTemp": None, "sched": "", "ip": ""}
         nvidia = shutil.which("nvidia-smi") is not None
@@ -5204,18 +5265,10 @@ class Backend(QObject):
                     print("[drivedeck] system values:", e)
             takt += 1
             try:
-                t = time.monotonic()
-                cpu, netz, (ram_gesamt, ram_frei) = lire_cpu(), lire_netz(), lire_ram()
+                jetzt = stats_messen()
                 if vor is not None:
-                    dt = max(t - vor[0], 1e-3)
-                    d_idle, d_ges = cpu[0] - vor[1][0], cpu[1] - vor[1][1]
-                    belegt, gesamt = speicher_summe(self._disks)
-                    self.statsUpdated.emit({
-                        "cpu": max(0, min(100, round(100 * (1 - d_idle / d_ges)))) if d_ges > 0 else 0,   # d_ges <= 0 : Standby/Zählersprung
-                        "ramUsed": ram_gesamt - ram_frei, "ramTotal": ram_gesamt,
-                        "down": max(netz[0] - vor[2][0], 0) / dt, "up": max(netz[1] - vor[2][1], 0) / dt,
-                        "diskUsed": belegt, "diskTotal": gesamt, "uptime": laufzeit(), **extra})
-                vor = (t, cpu, netz)
+                    self.statsUpdated.emit(stats_werte(vor, jetzt, self._disks, extra))
+                vor = jetzt
             except (OSError, ValueError, IndexError, KeyError):
                 vor = None
             _ENDE.wait(1)
@@ -15607,6 +15660,10 @@ def main():
     def thread_fehler(args):   # ein Hintergrund-Thread endet : eine Zeile statt eines Tracebacks, das Programm läuft weiter
         print("[drivedeck] thread %s ended: %s: %s" % (args.thread.name if args.thread else "?", args.exc_type.__name__, args.exc_value))
     threading.excepthook = thread_fehler
+    try:
+        stats_vor = stats_messen()   # so früh wie möglich : je länger der Abstand, desto ruhiger der erste Wert
+    except (OSError, ValueError, IndexError, KeyError):
+        stats_vor = None
     app = QApplication(sys.argv)
     app.setApplicationName(APP_ID)
     if _HASH_SEED_EIGEN:   # Qt hat den Startwert gelesen : gestartete Programme sollen ihn nicht erben
@@ -15624,6 +15681,21 @@ def main():
     if not os.environ.get("DRIVEDECK_MULTI") and instance_existante(nom_instance):
         return 0
     _profil("single-instance check")
+    # Die Oberfläche lädt ab hier in einem eigenen Thread von Qt (Bytecode, Qt-Quick-Module), während das Backend entsteht ;
+    # engine.load() weiter unten nimmt das Ergebnis und wartet nur noch auf den Rest.
+    qml = QML
+    chemin_qml = os.environ.get("DRIVEDECK_QML")   # Entwicklung: QML aus Datei laden (siehe --dump-qml)
+    if chemin_qml:
+        try:
+            with open(chemin_qml, encoding="utf-8") as f:
+                qml = f.read()
+        except OSError as e:
+            print("[drivedeck] cannot read DRIVEDECK_QML:", e)
+    engine = QQmlApplicationEngine()
+    qml_netz_sperren(engine)
+    datei = chemin_qml or qml_datei(qml)   # aus einer Datei geladen, nutzt Qt seinen Bytecode-Cache
+    vorab = QQmlComponent(engine, QUrl.fromLocalFile(datei), QQmlComponent.CompilationMode.Asynchronous) if datei else None
+    _profil("QML engine, loading in the background")
     alte_temp_dateien_entfernen(CONFIG_DIR)   # Reste eines harten Abbruchs mitten im Schreiben
     theme = get_icon_theme_name()
     QIcon.setThemeName(theme)
@@ -15638,19 +15710,9 @@ def main():
           {f["label"]: f["icon"] for f in folders})
 
     _profil("icon theme, folders")
-    backend = Backend(verzoegert=True)   # zeigt die Caches ; die Abfragen starten erst nach dem ersten Bild (siehe unten)
+    backend = Backend(verzoegert=True, stats_vor=stats_vor)   # zeigt die Caches ; die Abfragen starten erst nach dem ersten Bild (siehe unten)
     _profil("backend (caches)")
     serveur = None if os.environ.get("DRIVEDECK_MULTI") else serveur_instance(nom_instance, backend)   # Referenz halten
-    qml = QML
-    chemin_qml = os.environ.get("DRIVEDECK_QML")   # Entwicklung: QML aus Datei laden (siehe --dump-qml)
-    if chemin_qml:
-        try:
-            with open(chemin_qml, encoding="utf-8") as f:
-                qml = f.read()
-        except OSError as e:
-            print("[drivedeck] cannot read DRIVEDECK_QML:", e)
-    engine = QQmlApplicationEngine()
-    qml_netz_sperren(engine)
     ctx = engine.rootContext()
     if ctx is None:
         print("[drivedeck] loading the QML interface failed")
@@ -15659,7 +15721,8 @@ def main():
     ctx.setContextProperty("backend", backend)
     ctx.setContextProperty("uiFontFamily", ui_schrift)
     ctx.setContextProperty("monoFontFamily", mono_schrift)
-    ctx.setContextProperty("trTable", table_traductions(qml))
+    # Als fertiges JavaScript-Objekt : ein dict würde Qt bei jedem trad() neu umwandeln (zusammen ~25 ms beim Start)
+    ctx.setContextProperty("trTable", engine.toScriptValue(table_traductions(qml)))
     ctx.setContextProperty("trDecimal", DECIMAL)
     ctx.setContextProperty("barIconsRuban", bar_icons_ruban())
     ctx.setContextProperty("barIconsMono", bar_icons_mono())
@@ -15672,15 +15735,15 @@ def main():
     ctx.setContextProperty("badgeHealth", badge_health())
     ctx.setContextProperty("liveIcons", live_icons())
     backend.trimmed.connect(engine.trimComponentCache)   # queued : läuft im GUI-Thread
-    _profil("QML engine, context properties")
+    _profil("context properties")
     blur = blur_setup()
     glass = GlassFx()
     ctx.setContextProperty("glassFx", glass)   # QML macht die Flächen nur dann durchscheinend
     ctx.setContextProperty("appIconUrl", QUrl.fromLocalFile(app_icon).toString() if app_icon else "")
     _profil("blur, glass")
-    datei = chemin_qml or qml_datei(qml)   # aus einer Datei geladen, nutzt Qt seinen Bytecode-Cache
     if datei:
         engine.load(QUrl.fromLocalFile(datei))
+    del vorab
     if not engine.rootObjects() and not chemin_qml:
         # ohne Datei, oder die Datei im Cache ließ sich nicht laden (etwa ein kaputter Bytecode, den Qt nicht verwirft) :
         # die Oberfläche direkt aus dem Speicher übersetzen ; der Start dauert dann nur länger

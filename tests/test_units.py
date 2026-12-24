@@ -3,12 +3,14 @@
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
 from fake_system import FakeComputer
-from support import load_app
+from support import ROOT, load_app
 
 app = load_app()
 GIB = 1024 ** 3
@@ -348,6 +350,46 @@ class LiveLists(unittest.TestCase):
                 if thread is not app.threading.current_thread() and "_scanAppPruefen" in thread.name:
                     thread.join(5)
         self.assertNotIn(app.threading.main_thread(), threads)
+
+
+class FastStart(unittest.TestCase):
+    def test_rates_between_two_measurements(self):
+        before, now = (10.0, (100, 200), (1000, 500), (8000, 3000)), (12.0, (150, 300), (5000, 1500), (8000, 2000))
+        values = app.stats_werte(before, now, [], {"ip": "x"})
+        self.assertEqual((values["cpu"], values["down"], values["up"]), (50, 2000, 500))
+        self.assertEqual((values["ramUsed"], values["ramTotal"], values["ip"]), (6000, 8000, "x"))
+
+    def test_system_information_of_the_last_start(self):
+        app.sauver_cache_system({"cpuName": "Ryzen", "gpuName": "", "plasma": "6.8", "installed": 5, "host": "secret"})
+        self.assertEqual(app.charger_cache_system(), {"cpuName": "Ryzen", "gpuName": "", "plasma": "6.8", "installed": 5})
+        for damaged in ("[1]", "{", '{"cpuName": 5, "installed": "x"}'):
+            with open(app.SYSTEM_CACHE, "w", encoding="utf-8") as f:
+                f.write(damaged)
+            self.assertEqual(app.charger_cache_system(), {}, damaged)
+
+    def test_starter_keeps_the_compiled_program(self):
+        home = tempfile.mkdtemp(prefix="drivedeck-starter-")
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        program = os.path.join(home, "program.py")
+
+        def run(text):
+            with open(program, "w", encoding="utf-8") as f:
+                f.write("import sys\nprint(%r, __name__, __file__ == sys.argv[0], sys.argv[1:], sys.pycache_prefix)\n" % text)
+            return start()
+
+        def start():
+            return subprocess.run([sys.executable, os.path.join(ROOT, "assets", "start.py"), program, "-a"], check=True,
+                                  env=dict(os.environ, HOME=home), capture_output=True, text=True, timeout=30).stdout.strip()
+
+        expected = "%s __main__ True ['-a'] None"
+        self.assertEqual(run("one"), expected % "one")
+        cached = [os.path.join(d, n) for d, _, names in os.walk(os.path.join(home, ".cache")) for n in names]
+        self.assertEqual(len(cached), 1, cached)
+        self.assertEqual(start(), expected % "one")
+        self.assertEqual(run("changed"), expected % "changed", "an update must not start the old version")
+        with open(cached[0], "r+b") as f:
+            f.truncate(40)
+        self.assertEqual(start(), expected % "changed", "a damaged cache must not prevent the start")
 
 
 class SettingsAndNetwork(unittest.TestCase):

@@ -12,6 +12,14 @@ hidden and everything else works).
 
 ## Unreleased
 
+### Changed
+- **Faster start.** The window is complete in its first frame: CPU, RAM, storage and network values are measured right at the
+  beginning, and CPU, GPU, Plasma version and installation date are remembered from the last start (and checked again in the
+  background). Before, the right column stayed empty for about a second and its rows moved down one after another.
+- **The window itself appears about 15 % earlier** (first frame after 0.47 s instead of 0.56 s on the developer's computer):
+  the menu entry uses a small starter (`start.py`) that keeps the compiled program in `~/.cache/drivedeck`, the interface loads
+  in the background while the program prepares its data, and the table of translations is handed over only once.
+
 ### Fixed
 - **The live graphs in the inspector stuttered for several seconds** after a selection was cleared: they ran too fast, stood still
   and only slowly found their pace again. They now continue evenly at once.

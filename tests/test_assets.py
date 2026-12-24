@@ -64,7 +64,7 @@ class Installer(unittest.TestCase):
             found = set()
             for folder, _dirs, files in os.walk(home):
                 found.update(os.path.relpath(os.path.join(folder, f), home) for f in files
-                             if f.startswith("drivedeck") and "/.cache/" not in folder + "/")
+                             if (f.startswith("drivedeck") or f == "start.py") and "/.cache/" not in folder + "/")
             return found
 
         result = run("install.sh", "--no-deps", "--no-extras", "--no-desktop-icon")
@@ -73,6 +73,7 @@ class Installer(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         files = installed()
         for expected in (".local/bin/drivedeck.py", ".local/share/drivedeck/drivedeck.svg",
+                         ".local/share/drivedeck/start.py",
                          ".local/share/applications/drivedeck.desktop",
                          ".local/share/icons/hicolor/scalable/apps/drivedeck.svg",
                          ".local/share/icons/hicolor/16x16/apps/drivedeck.png"):
