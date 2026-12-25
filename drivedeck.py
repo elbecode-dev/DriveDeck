@@ -32,6 +32,14 @@ from typing import Any, cast
 from collections import deque
 from functools import lru_cache
 
+# Speicherverwaltung der glibc : höchstens zwei Vorratsbereiche statt eines je Thread, und freie große Blöcke gehen sofort ans System
+# zurück. Sonst hält das Programm nach dem Start rund 25 MB fest, die niemand mehr benutzt. Ohne glibc wirkungslos.
+try:
+    for _schluessel, _wert in ((-8, 2), (-1, 128 * 1024), (-3, 64 * 1024)):   # M_ARENA_MAX, M_TRIM_THRESHOLD, M_MMAP_THRESHOLD
+        ctypes.CDLL("libc.so.6").mallopt(_schluessel, _wert)
+except (OSError, AttributeError):
+    pass
+
 os.environ["QT_QUICK_CONTROLS_STYLE"] = "org.kde.desktop"
 # Manche Symbolthemen (z. B. Vivid-Dark-Icons) enthalten SVGs mit fehlenden Farbverläufen : Qt meldet das bei jedem
 # Start im Terminal (« qt.svg: Could not resolve property … »), zeichnet das Icon aber trotzdem. Diese eine Meldung
@@ -6997,19 +7005,28 @@ QQC2.ApplicationWindow {
         property color tone2: tone
         property bool wurzel: false   // Raten : Wurzelmaßstab, sonst verschwindet Kleines neben einer Spitze
         property real boden: 1   // Luft unter der Nulllinie : in Karten bleibt die Linie von den runden Ecken weg
+        property real fuss: 0.04   // Deckkraft der Fläche am unteren Rand
         readonly property int fenster: 40   // so viele Messwerte sind zu sehen
         readonly property real schritt: width / (fenster - 1)
         // Der neueste Wert entsteht rechts neben dem Rand, dann gleitet das ganze Band bis zum nächsten Messwert nach links.
         // Je Bild ändert sich nur die Verschiebung, die Kurve selbst wird einmal je Messwert gebaut
         property real versatz: 0        // Rest des Wegs in Messwerten
-        property real hoehe: 1          // Übergang, wenn sich der Maßstab ändert
+        property real hoehe: 1          // Übergang, wenn sich der Maßstab ändert : 0,5 s im Takt der Kurven, nicht mit der Bildschirmfrequenz
+        property real hubVon: 1         // Höhe am Anfang des Übergangs
+        property real hubRest: 0        // 1 → 0 : so viel des Übergangs steht noch aus
         property double zuletzt: 0
         property real abstand: 1000     // ms zwischen zwei Messwerten : das Backend misst einmal je Sekunde
         property double messzeit: 0     // Zeitpunkt des neuesten Messwerts, falls bekannt : eine neue Kurve steigt mitten im Takt ein
         property real tempo: 0          // Messwerte je Sekunde
         property real maxAlt: maxV
         readonly property bool gleitet: win.fliessend && visible
-        onGleitetChanged: if (!gleitet) versatz = 0
+        onGleitetChanged: {
+            if (!gleitet) {
+                versatz = 0
+                hubRest = 0
+                hoehe = 1
+            }
+        }
         onValuesChanged: {
             const jetzt = Date.now(), takt = jetzt - zuletzt
             const erster = zuletzt === 0
@@ -7032,18 +7049,23 @@ QQC2.ApplicationWindow {
         onMaxVChanged: {
             if (gleitet && maxAlt > 0 && maxV > 0) {
                 const v = maxV / maxAlt
-                hub.stop()
-                hoehe = Math.max(0.3, Math.min(3, hoehe * (wurzel ? Math.sqrt(v) : v)))
-                hub.start()
+                hubVon = Math.max(0.3, Math.min(3, hoehe * (wurzel ? Math.sqrt(v) : v)))
+                hoehe = hubVon
+                hubRest = 1
             }
             maxAlt = maxV
         }
         Connections {
             target: win
-            enabled: sp.gleitet && sp.versatz > 0
-            function onBild(dt) { sp.versatz = Math.max(0, sp.versatz - sp.tempo * dt) }
+            enabled: sp.gleitet && (sp.versatz > 0 || sp.hubRest > 0)
+            function onBild(dt) {
+                sp.versatz = Math.max(0, sp.versatz - sp.tempo * dt)
+                if (sp.hubRest > 0) {   // schnell los, sanft an (OutCubic)
+                    sp.hubRest = Math.max(0, sp.hubRest - dt / 0.5)
+                    sp.hoehe = 1 + (sp.hubVon - 1) * Math.pow(sp.hubRest, 3)
+                }
+            }
         }
-        NumberAnimation { id: hub; target: sp; property: "hoehe"; to: 1; duration: win.dauer(500); easing.type: Easing.OutCubic }
         function anteil(v) {
             const a = Math.min(1, Math.max(0, v) / Math.max(1e-9, maxV))
             return wurzel ? Math.sqrt(a) : a
@@ -7083,50 +7105,61 @@ QQC2.ApplicationWindow {
                 fillGradient: LinearGradient {
                     x1: 0; y1: 0; x2: 0; y2: sp.height
                     GradientStop { position: 0.0; color: Qt.alpha(sp.tone2, 0.50) }
-                    GradientStop { position: 1.0; color: Qt.alpha(sp.tone, 0.04) }
+                    GradientStop { position: 1.0; color: Qt.alpha(sp.tone, sp.fuss) }
                 }
                 PathSvg { path: sp.weg(true) }
             }
         }
-        Item {   // die Linie ; mit Grafik-Backend nur als Maske für den Verlauf darunter
-            id: spLinie
-            anchors.fill: parent
-            visible: !win.effekte
-            layer.enabled: win.effekte
-            layer.samples: 4
-            Shape {
-                width: sp.width
-                height: sp.height
-                transform: [ Scale { origin.y: sp.height - sp.boden; yScale: sp.hoehe }, Translate { x: sp.versatz * sp.schritt } ]
-                preferredRendererType: Shape.CurveRenderer
-                ShapePath {
-                    strokeColor: sp.tone
-                    strokeWidth: 1.8
-                    fillColor: "transparent"
-                    joinStyle: ShapePath.RoundJoin
-                    capStyle: ShapePath.RoundCap
-                    PathSvg { path: sp.weg(false) }
+        // Die Linie mit ihrem Verlauf ist ein fertiges Bild, das nur bei einem neuen Messwert entsteht ; dazwischen wird es verschoben.
+        // Bewegte sich etwas innerhalb der Ebene, zeichnete Qt das ganze Fenster je Takt zweimal (Ebene geändert -> noch ein Bild)
+        Item {
+            id: band
+            readonly property real links: width - sp.width   // so weit reicht die Kurve links über den Rand hinaus
+            x: sp.versatz * sp.schritt - links
+            width: Math.ceil(sp.width + 3 * sp.schritt)
+            height: sp.height
+            Item {   // die Linie ; mit Grafik-Backend nur als Maske für den Verlauf darunter
+                id: spLinie
+                anchors.fill: parent
+                visible: !win.effekte
+                layer.enabled: win.effekte
+                layer.samples: 4
+                layer.smooth: true   // das Band steht meist zwischen zwei Pixeln
+                Shape {
+                    x: band.links
+                    width: sp.width
+                    height: sp.height
+                    transform: Scale { origin.y: sp.height - sp.boden; yScale: sp.hoehe }
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath {
+                        strokeColor: sp.tone
+                        strokeWidth: 1.8
+                        fillColor: "transparent"
+                        joinStyle: ShapePath.RoundJoin
+                        capStyle: ShapePath.RoundCap
+                        PathSvg { path: sp.weg(false) }
+                    }
                 }
             }
-        }
-        Rectangle {
-            id: spVerlauf
-            anchors.fill: parent
-            visible: false
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: sp.tone }
-                GradientStop { position: 1; color: sp.tone2 }
+            Rectangle {
+                id: spVerlauf
+                anchors.fill: parent
+                visible: false
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: band.width > 0 ? band.links / band.width : 0; color: sp.tone }
+                    GradientStop { position: 1; color: sp.tone2 }
+                }
             }
-        }
-        MultiEffect {
-            anchors.fill: parent
-            visible: win.effekte
-            source: spVerlauf
-            maskEnabled: true
-            maskSource: spLinie
-            maskThresholdMin: 0.5
-            maskSpreadAtMin: 1.0   // weiche Kanten statt harter Schwelle
+            MultiEffect {
+                anchors.fill: parent
+                visible: win.effekte
+                source: spVerlauf
+                maskEnabled: true
+                maskSource: spLinie
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0   // weiche Kanten statt harter Schwelle
+            }
         }
     }
     // Füllstandsbalken (Karten, Seitenleiste, Inspector) : anteil 0…1, stufe 0 normal, 1 Warnschwelle, 2 kurz vor voll
@@ -7634,8 +7667,8 @@ QQC2.ApplicationWindow {
         Spark {
             anchors.fill: parent
             anchors.topMargin: win.zs(34)
-            anchors.leftMargin: 1
-            anchors.rightMargin: 1
+            anchors.leftMargin: 2
+            anchors.rightMargin: 2
             anchors.bottomMargin: 1
             boden: win.zs(7)
             messzeit: win.histZeit
@@ -7644,20 +7677,8 @@ QQC2.ApplicationWindow {
             tone: win.liveTone(lr.idx)
             tone2: win.liveTone2(lr.idx)
             wurzel: lr.idx >= 2
-            layer.enabled: win.effekte   // Ecken wie die Karte
-            layer.effect: MultiEffect { maskEnabled: true; maskSource: lrMaske; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
-        }
-        Item {   // Maske : Karte ohne den oberen Teil
-            id: lrMaske
-            anchors.fill: parent
-            anchors.topMargin: win.zs(34)
-            anchors.leftMargin: 1
-            anchors.rightMargin: 1
-            anchors.bottomMargin: 1
-            visible: false
-            clip: true
-            layer.enabled: win.effekte
-            Rectangle { y: -win.zs(34); width: parent.width; height: parent.height + win.zs(34); radius: win.rKarte - 1; color: "white" }
+            // Ohne Eckenmaske (sie kostete je Takt ein zweites Bild) : seitlich 1 px Luft zum Rand, unten läuft die Fläche ganz aus
+            fuss: 0
         }
         RowLayout {
             x: win.zs(14)

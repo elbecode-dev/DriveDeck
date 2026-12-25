@@ -151,6 +151,14 @@ class Window(unittest.TestCase):
         for value in speeds:   # one measurement per second
             self.assertAlmostEqual(value, 1, delta=0.2)
 
+    def test_a_new_scale_eases_in_and_ends(self):
+        graph = "liveCol.children[0].children[1]"
+        steps = [["qml", "1"]] * 12 + [["qml", "(function() { const g = %s; g.maxV = g.maxV * 2; return g.hoehe })()" % graph]]
+        steps += [["qml", "1"]] * 8 + [["qml", "[%s.hoehe, %s.hubRest]" % (graph, graph)]]
+        result = self.steps(steps, "--gliding", "--size", "1700x900")
+        self.assertAlmostEqual(result[12], 2, delta=0.1)   # the curve keeps its height at first
+        self.assertEqual(result[-1], [1, 0])
+
     def test_network_dialog_keeps_wrong_input(self):
         ok = "addNetDialogLoader.item.standardButton(QQC2.Dialog.Ok).enabled"
         host = "win.activeFocusItem.text"

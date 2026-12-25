@@ -19,6 +19,10 @@ hidden and everything else works).
 - **The window itself appears about 15 % earlier** (first frame after 0.47 s instead of 0.56 s on the developer's computer):
   the menu entry uses a small starter (`start.py`) that keeps the compiled program in `~/.cache/drivedeck`, the interface loads
   in the background while the program prepares its data, and the table of translations is handed over only once.
+- **About a third less processor time while the window is open.** Every step of the gliding live graphs made Qt draw the whole
+  window twice; the curve is now drawn once per measurement and only moved in between, still in 30 steps a second. A
+  change of scale follows the same beat instead of the refresh rate of the screen.
+- **Less memory held back:** memory that is no longer needed goes back to the system earlier (glibc settings `mallopt`).
 
 ### Fixed
 - **The live graphs in the inspector stuttered for several seconds** after a selection was cleared: they ran too fast, stood still
