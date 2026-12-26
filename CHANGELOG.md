@@ -10,7 +10,9 @@ hidden and everything else works).
 
 ---
 
-## Unreleased
+## 3.1.3 – 2026-12-26
+
+A small update: faster start, less processor time and memory, smoother live graphs.
 
 ### Changed
 - **Faster start.** The window is complete in its first frame: CPU, RAM, storage and network values are measured right at the

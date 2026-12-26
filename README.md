@@ -69,6 +69,14 @@ Folders, drives, network shares, printers and a full hardware inspector – in o
 
 ## 🆕 What's new
 
+**3.1.3**
+
+- 🚀 **Faster start:** the window is complete in its first frame instead of filling up over the first second, and it appears a
+  little earlier.
+- 🍃 **Lighter while it is open:** about a third less processor time, and memory that is no longer needed goes back to the system
+  earlier.
+- 📈 **Smoother live graphs:** they no longer stutter after a selection is cleared.
+
 **3.1.2**
 
 - 🎚️ **Warning threshold in its own small window:** the pill opens just the slider with its preview, right below the button and
@@ -411,6 +419,11 @@ The window remembers its size, supports 13 languages and uses your own system co
 <br>
 
 Newest first. Each version in one or two lines; every change in detail is in the [CHANGELOG](CHANGELOG.md).
+
+### 3.1.3 – 2026-12-26
+
+Faster start with a complete first frame, about a third less processor time while the window is open, and live graphs that no longer
+stutter after a selection is cleared.
 
 ### 3.1.2 – 2026-12-24
 
