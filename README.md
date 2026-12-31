@@ -11,8 +11,9 @@
 ![Platform: KDE Plasma 6](https://img.shields.io/badge/Made_for-KDE_Plasma_6-1d99f3?style=flat-square&logo=kde&logoColor=white)
 ![Made with Python, PyQt6 and Kirigami](https://img.shields.io/badge/Made_with-Python_%2B_PyQt6_%2B_Kirigami-cf5a22?style=flat-square)
 [![A fork of Fenestra](https://img.shields.io/badge/Fork_of-naykkalak%2Ffenestra--ce--pc-555555?style=flat-square)](https://github.com/naykkalak/fenestra-ce-pc)
+[![Buy me a coffee](https://img.shields.io/badge/Buy_me_a_coffee-elbecode-ffdd00?style=flat-square&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/elbecode)
 
-[**Install**](#-install) · [**Look around**](#-a-little-house-tour) · [**What's new**](#-freshly-painted) · [**Is it safe?**](#-a-drive-manager-with-manners) · [**Questions**](#-frequently-asked)
+[**Install**](#-install) · [**Look around**](#-a-little-house-tour) · [**What's new**](#-freshly-painted) · [**Is it safe?**](#-a-drive-manager-with-manners) · [**Questions**](#-frequently-asked) · [**Coffee?**](#-coffee-for-the-night-shift)
 
 </div>
 
@@ -256,6 +257,18 @@ DRIVEDECK_QML=drivedeck.qml python3 drivedeck.py      # … and run with your ed
 | [`audits.md`](audits.md) | What we found when we looked very closely |
 
 </details>
+
+## ☕ Coffee for the night shift
+
+<a href="https://buymeacoffee.com/elbecode"><img src="docs/art/coffee-qr.webp" align="right" width="170" alt="QR code to buymeacoffee.com/elbecode with a smiling coffee cup in the middle"></a>
+
+DriveDeck is free and stays free: no premium version, no locked rooms in the house. It is built by one person after work, and Flitzi is the only one here who runs without caffeine.
+
+If DriveDeck makes you smile or has saved your evening, you can [**buy me a coffee**](https://buymeacoffee.com/elbecode). Your phone knows the way too: just scan the code.
+
+No coffee to spare? A ⭐ or a kind word in an [issue](https://github.com/elbecode-dev/DriveDeck/issues) warms the heart just as well.
+
+<br clear="right">
 
 ## 💙 Credits
 

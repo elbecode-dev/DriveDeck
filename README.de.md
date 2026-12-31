@@ -11,8 +11,9 @@
 ![Plattform: KDE Plasma 6](https://img.shields.io/badge/Gemacht_f%C3%BCr-KDE_Plasma_6-1d99f3?style=flat-square&logo=kde&logoColor=white)
 ![Gebaut mit Python, PyQt6 und Kirigami](https://img.shields.io/badge/Gebaut_mit-Python_%2B_PyQt6_%2B_Kirigami-cf5a22?style=flat-square)
 [![Ein Fork von Fenestra](https://img.shields.io/badge/Fork_von-naykkalak%2Ffenestra--ce--pc-555555?style=flat-square)](https://github.com/naykkalak/fenestra-ce-pc)
+[![Spendier mir einen Kaffee](https://img.shields.io/badge/Buy_me_a_coffee-elbecode-ffdd00?style=flat-square&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/elbecode)
 
-[**Installieren**](#-installieren) · [**Umschauen**](#-kleiner-hausrundgang) · [**Neu**](#-frisch-gestrichen) · [**Ist das sicher?**](#-ein-laufwerksfenster-mit-manieren) · [**Fragen**](#-häufig-gefragt)
+[**Installieren**](#-installieren) · [**Umschauen**](#-kleiner-hausrundgang) · [**Neu**](#-frisch-gestrichen) · [**Ist das sicher?**](#-ein-laufwerksfenster-mit-manieren) · [**Fragen**](#-häufig-gefragt) · [**Kaffee?**](#-kaffee-für-die-nachtschicht)
 
 </div>
 
@@ -256,6 +257,18 @@ DRIVEDECK_QML=drivedeck.qml python3 drivedeck.py      # … und mit der geänder
 | [`audits.md`](audits.md) | Was wir gefunden haben, als wir ganz genau hingesehen haben |
 
 </details>
+
+## ☕ Kaffee für die Nachtschicht
+
+<a href="https://buymeacoffee.com/elbecode"><img src="docs/art/coffee-qr.webp" align="right" width="170" alt="QR-Code zu buymeacoffee.com/elbecode mit einer lächelnden Kaffeetasse in der Mitte"></a>
+
+DriveDeck ist kostenlos und bleibt es: keine Premium-Version, keine abgeschlossenen Zimmer im Haus. Gebaut wird es von einer einzelnen Person nach Feierabend, und Flitzi ist hier der Einzige, der ohne Koffein läuft.
+
+Wenn DriveDeck dich zum Schmunzeln bringt oder dir den Abend gerettet hat, kannst du mir [**einen Kaffee spendieren**](https://buymeacoffee.com/elbecode). Dein Handy kennt den Weg auch: einfach den Code scannen.
+
+Gerade kein Kaffee übrig? Ein ⭐ oder ein nettes Wort in einem [Issue](https://github.com/elbecode-dev/DriveDeck/issues) wärmt das Herz genauso.
+
+<br clear="right">
 
 ## 💙 Danke
 
