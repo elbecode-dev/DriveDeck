@@ -12,6 +12,7 @@
 ![Gebaut mit Python, PyQt6 und Kirigami](https://img.shields.io/badge/Gebaut_mit-Python_%2B_PyQt6_%2B_Kirigami-cf5a22?style=flat-square)
 [![Ein Fork von Fenestra](https://img.shields.io/badge/Fork_von-naykkalak%2Ffenestra--ce--pc-555555?style=flat-square)](https://github.com/naykkalak/fenestra-ce-pc)
 [![Spendier mir einen Kaffee](https://img.shields.io/badge/Spendier_mir_einen_Kaffee-ffdd00?style=flat-square&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/elbecode)
+[![Website](https://img.shields.io/badge/Web-www.elbecode.dev-22b8cf?style=flat-square)](https://www.elbecode.dev)
 
 [**Installieren**](#-installieren) · [**Umschauen**](#-kleiner-hausrundgang) · [**Neu**](#-frisch-gestrichen) · [**Ist das sicher?**](#-ein-laufwerksfenster-mit-manieren) · [**Fragen**](#-häufig-gefragt) · [**Kaffee?**](#-kaffee-für-die-nachtschicht)
 
