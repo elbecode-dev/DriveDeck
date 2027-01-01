@@ -10,6 +10,17 @@ hidden and everything else works).
 
 ---
 
+## Unreleased
+
+### Fixed
+- **Unmounted drives could not be mounted from the sidebar.** A click on a drive there now shows it in the inspector, with its
+  *Mount* button; a right-click offers *Open* and *Mount*; a double-click or Enter mounts and opens it, as on the cards.
+
+### Added
+- **Unmount** in the sidebar's right-click menu of mounted drives (not for the system itself).
+
+---
+
 ## 3.1.3 – 2026-12-26
 
 A small update: faster start, less processor time and memory, smoother live graphs.

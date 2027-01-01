@@ -136,6 +136,32 @@ class Window(unittest.TestCase):
                              ["qml", "keyHandler.activeFocus"]], "--size", "1600x900")
         self.assertEqual(result[1:], ["inspAction_eject", [True, "/media/demo/Stick"], True, True, True])
 
+    def test_drives_can_be_mounted_from_the_sidebar(self):
+        row = 'sideList.itemAtIndex(win.sidebarRows.findIndex(r => r.label === "%s"))'
+        menu = "[0,1,2,3,4,5,6,7,8,9,10,11].map(i => rowMenuL.item.itemAt(i)).filter(i => i && i.visible && i.text).map(i => i.text)"
+        key = "unmounted:/dev/sdz1"
+        entries = lambda *steps: start("--size", "1600x900", "--steps", json.dumps(list(steps)))   # noqa: E731
+        report = entries(["click", row % "System"],
+                         ["qml", "[win.selectedKey, win.inspActions(win.inspectorItem).map(a => a.a)]"],
+                         ["right", row % "System"], ["qml", menu], ["key", "Escape"], ["right", row % "STICK"], ["qml", menu], ["key", "Escape"],
+                         ["right", row % "Local Disk"], ["qml", menu], ["key", "Escape"],
+                         ["right", row % "System"], ["qml", "rowMenuL.item.itemAt(1).triggered()"])
+        self.check(report)
+        clicked, unmounted, stick, system, _mounting = report["steps"]
+        self.assertEqual(clicked, [key, ["mount", "props"]])
+        self.assertEqual(unmounted, ["Open", "Mount"])
+        self.assertIn("Unmount", stick)
+        self.assertNotIn("Mount", stick)
+        self.assertNotIn("Unmount", system)
+        mount = ["mount", "-b", "/dev/sdz1"]
+        self.assertEqual(report["udisks"], [mount])
+        for steps in ([["double", row % "System"]],
+                      [["click", row % "STICK"], ["key", "Down"], ["qml", "win.selectedKey"], ["key", "Return"]]):
+            report = entries(*steps)
+            self.check(report)
+            self.assertEqual(report["udisks"], [mount])
+            self.assertEqual(report.get("steps", [key]), [key], "the inspector follows the arrow keys")
+
     def test_instant_animation_speed_stops_all_motion(self):
         self.assertEqual(self.steps([["qml", "[win.bewegung, win.animMs, win.fliessend, win.dauer(600)]"]], "--no-animations"),
                          [[False, 0, False, 0]])

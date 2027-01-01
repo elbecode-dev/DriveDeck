@@ -8,7 +8,7 @@ Everything DriveDeck can do, plainly and completely. For the short and cheerful 
 
 - **Unmounted drives are now visible.** A second hard disk, a Windows partition or a USB stick that was not opened
   automatically shows up as a card marked "Not mounted". **Double-click it** (or right-click → *Mount*) and it is
-  connected and opened. Tiny system partitions (boot, recovery, swap, encrypted) are hidden on purpose.
+  connected and opened. The same works in the sidebar. Tiny system partitions (boot, recovery, swap, encrypted) are hidden on purpose.
 - **More right-click options**
   - On drives: *Mount*, *Unmount*, *Open in terminal*, *Analyze storage*, *Copy path* (folder cards and the Quick access pane
     also offer *Analyze storage*)

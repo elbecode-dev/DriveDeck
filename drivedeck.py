@@ -9156,6 +9156,11 @@ QQC2.ApplicationWindow {
     }
     onInspectorItemChanged: inspectorLesen()
     onInspectorShownChanged: inspectorLesen()
+    // Aushängen : nicht für das System selbst (« / », /boot, /home, /var …) und nicht für optische Laufwerke
+    function aushaengbar(d) {
+        return d.isUnmounted !== true && d.isOptical !== true && d.mountpoint.charAt(0) === "/"
+            && !/^[/](boot|home|var|usr|opt|etc|nix)?([/]|$)/.test(d.mountpoint)
+    }
     function inspActions(it) {
         if (!it)
             return []
@@ -9168,9 +9173,7 @@ QQC2.ApplicationWindow {
                 a.push({ a: "mount", t: trad("Mount"), i: "media-mount" })
             else if (d.mountpoint.charAt(0) === "/")
                 a.push({ a: "open", t: trad("Open"), i: "folder-open" })
-            // Aushängen wie im Kartenmenü : nicht für das System selbst (« / », /boot, /home, /var …) und nicht für optische Laufwerke
-            if (d.isUnmounted !== true && d.isOptical !== true && d.mountpoint.charAt(0) === "/"
-                    && !/^[/](boot|home|var|usr|opt|etc|nix)?([/]|$)/.test(d.mountpoint))
+            if (aushaengbar(d))
                 a.push({ a: "unmount", t: trad("Unmount"), i: "media-mount" })
             if (d.isUsb === true && d.isUnmounted !== true && d.mountpoint.charAt(0) === "/")
                 a.push({ a: "eject", t: trad("Safely remove"), i: "media-eject" })
@@ -9252,17 +9255,18 @@ QQC2.ApplicationWindow {
             for (let j = 0; j < ds.length; j++) {
                 let d = ds[j]
                 if (d.mountpoint.charAt(0) !== "/" || d.isUnmounted === true || d.isOptical === true) {
-                    // Nicht eingehängte Laufwerke : gedimmte Zeile ohne Pfad (nicht öffnen, nicht anheften)
+                    // Nicht eingehängte Laufwerke : gedimmte Zeile ohne Pfad (nicht anheften) ; driveKey = ihre Karte
                     if (d.isUnmounted === true && d.isOptical !== true)
                         rows.push({ type: "node", selKey: "node:" + d.mountpoint, parentKey: "head:pc", path: "", label: d.label, icon: d.icon,
-                                    depth: 0, open: false, expandable: false, loading: false, drive: true, unmounted: true, device: d.device })
+                                    depth: 0, open: false, expandable: false, loading: false, drive: true, unmounted: true, device: d.device, driveKey: d.mountpoint })
                     continue
                 }
                 let idx = rows.length
                 addNode(rows, backend.displayPath(d.mountpoint), d.label, d.icon, 0, true, "head:pc")
                 // Kapazitätsbalken und Größe unter dem Namen ; Auswerfen nur bei Wechselmedien
                 Object.assign(rows[idx], { drive: true, frac: d.total > 0 ? d.used / d.total : 0, size: taille(d.total),
-                                           removable: d.isUsb === true, device: d.device })
+                                           removable: d.isUsb === true, device: d.device, driveKey: d.mountpoint,
+                                           canUnmount: aushaengbar(d) })
             }
         }
         return rows
@@ -9635,9 +9639,11 @@ QQC2.ApplicationWindow {
     }
     function sideSetSel(key) {
         sideSelKey = key
+        selectedKey = ""
         var rs = sidebarRows
         for (let i = 0; i < rs.length; i++)
             if (rs[i].selKey === key) {
+                selectedKey = rs[i].driveKey || ""   // Laufwerk : der Inspector zeigt es wie nach einem Klick auf die Karte
                 sideList.positionViewAtIndex(i, ListView.Contain)
                 break
             }
@@ -9702,8 +9708,8 @@ QQC2.ApplicationWindow {
             toggleHead(r.key)
         else if (r.type === "node" && nurAufklappen)
             toggleNode(r.path)
-        else if (r.path)
-            backend.openFolder(r.path)
+        else if (r.path || r.driveKey)
+            backend.openFolder(r.path || r.driveKey)   // nicht eingehängt : einhängen und öffnen, wie auf der Karte
     }
     property var lastRevealed: null   // zuletzt gewählte Karte (Streifen, Issue #7) ; neu aufgebaut : navSel fehlt dann
     // Der Streifen nimmt der Liste Höhe : nur nachrücken, wenn er die gewählte Karte unten angeschnitten hat ; wer
@@ -9758,7 +9764,7 @@ QQC2.ApplicationWindow {
         if (r.type === "head") {
             if (r.key === "pc")
                 nameMenuL.openMenu(null, an)
-        } else if (r.path) {
+        } else if (r.path || r.driveKey) {
             rowMenuL.openMenu({ "t": r }, an)
         }
     }
@@ -13623,10 +13629,7 @@ QQC2.ApplicationWindow {
                                         QQC2.MenuItem {
                                             text: win.trad("Unmount")
                                             icon.name: "media-mount"
-                                            // nicht für das System selbst (« / », /boot, /home, /var …) und nicht für optische Laufwerke
-                                            visible: modelData.isUnmounted !== true && modelData.isOptical !== true
-                                                     && modelData.mountpoint.charAt(0) === "/"
-                                                     && !/^[/](boot|home|var|usr|opt|etc|nix)?([/]|$)/.test(modelData.mountpoint)
+                                            visible: win.aushaengbar(modelData)
                                             height: visible ? implicitHeight : 0
                                             onTriggered: backend.unmountDevice(modelData.device, modelData.label)
                                         }
@@ -14423,27 +14426,46 @@ QQC2.ApplicationWindow {
                 id: rowMenu
                 property var t: ({})
                 readonly property bool isPin: t.type === "pin"
+                readonly property bool hatPfad: !!t.path   // false : nicht eingehängtes Laufwerk
                 QQC2.MenuItem {
                     text: win.openLabel(rowMenu.t.path)
                     icon.name: win.openIcon(rowMenu.t.path)
-                    onTriggered: backend.openFolder(rowMenu.t.path)
+                    onTriggered: backend.openFolder(rowMenu.t.path || rowMenu.t.driveKey)
+                }
+                QQC2.MenuItem {
+                    text: win.trad("Mount")
+                    icon.name: "media-mount"
+                    visible: rowMenu.t.unmounted === true
+                    height: visible ? implicitHeight : 0
+                    onTriggered: backend.mountDevice(rowMenu.t.device)
                 }
                 QQC2.MenuItem {
                     text: win.terminalLabel
                     icon.name: backend.terminalIcon
+                    visible: rowMenu.hatPfad
+                    height: visible ? implicitHeight : 0
                     onTriggered: backend.openTerminal(rowMenu.t.path)
                 }
                 QQC2.MenuItem {
                     text: win.trad("Analyze storage")
                     icon.name: "filelight"
-                    visible: ((backend && backend.tools) ? backend.tools : ({})).analyze
+                    visible: ((backend && backend.tools) ? backend.tools : ({})).analyze === true && rowMenu.hatPfad
                     height: visible ? implicitHeight : 0
                     onTriggered: backend.launchTool("analyze", rowMenu.t.path)
                 }
                 QQC2.MenuItem {
                     text: win.trad("Copy path")
                     icon.name: "edit-copy"
+                    visible: rowMenu.hatPfad
+                    height: visible ? implicitHeight : 0
                     onTriggered: backend.copyPath(rowMenu.t.path)
+                }
+                QQC2.MenuItem {
+                    text: win.trad("Unmount")
+                    icon.name: "media-mount"
+                    visible: rowMenu.t.canUnmount === true
+                    height: visible ? implicitHeight : 0
+                    onTriggered: backend.unmountDevice(rowMenu.t.device, rowMenu.t.label)
                 }
                 QQC2.MenuItem {
                     text: win.trad("Safely remove")
@@ -14452,7 +14474,10 @@ QQC2.ApplicationWindow {
                     height: visible ? implicitHeight : 0
                     onTriggered: backend.ejectDevice(rowMenu.t.device, rowMenu.t.label)
                 }
-                QQC2.MenuSeparator {}
+                QQC2.MenuSeparator {
+                    visible: rowMenu.hatPfad
+                    height: visible ? implicitHeight : 0
+                }
                 QQC2.MenuItem {
                     text: win.trad("Move up")
                     icon.name: "go-up"
@@ -14473,6 +14498,8 @@ QQC2.ApplicationWindow {
                     text: win.isPinned(rowMenu.t.path || "") ? win.trad("Unpin from Quick access")
                                                              : win.trad("Pin to Quick access")
                     icon.name: win.isPinned(rowMenu.t.path || "") ? "window-unpin" : "window-pin"
+                    visible: rowMenu.hatPfad
+                    height: visible ? implicitHeight : 0
                     onTriggered: win.isPinned(rowMenu.t.path) ? backend.unpinPath(rowMenu.t.path)
                                                               : backend.pinPath(rowMenu.t.path, rowMenu.t.label, rowMenu.t.icon)
                 }
@@ -14513,7 +14540,7 @@ QQC2.ApplicationWindow {
                 // Symbol-Spalte : 28 px vom Rand (8 px Pille + 20 px Innenabstand, Platz für den Aufklapp-Pfeil), je Baumebene 16 px weiter
                 readonly property real einzug: 28 + 16 * (isNode ? (r.depth || 0) : 0)
                 readonly property bool istLaufwerk: r.drive === true && r.unmounted !== true
-                // nicht eingehängt (Klick hängt ein) : Sekundärtext, Symbol blasser ; fehlender Ordner : Tertiärtext
+                // nicht eingehängt (Doppelklick hängt ein) : Sekundärtext, Symbol blasser ; fehlender Ordner : Tertiärtext
                 readonly property bool fehlt: isPinRow && r.exists === false
                 readonly property bool gedimmt: fehlt || r.unmounted === true
                 height: r.type === "hint" ? 56 : (isHead ? win.zs(38) : (istLaufwerk ? win.zs(48) : win.zs(37)))   // 34 px : Pille 32 px, 2 px Luft dazwischen
@@ -14740,6 +14767,8 @@ QQC2.ApplicationWindow {
                     onPressed: {
                         if (row.selKey !== "")
                             win.sideSelKey = row.selKey
+                        if (r.driveKey)
+                            win.selectedKey = r.driveKey   // der Inspector zeigt das Laufwerk (mit « Einhängen »)
                         win.navZone = "sidebar"
                         keyHandler.forceActiveFocus()
                     }
@@ -14749,7 +14778,7 @@ QQC2.ApplicationWindow {
                         } else if (row.isHead) {
                             if (r.key === "quick") win.quickCollapsed = !win.quickCollapsed
                             else win.pcCollapsed = !win.pcCollapsed
-                        } else if (mouse.button === Qt.RightButton && r.path) {
+                        } else if (mouse.button === Qt.RightButton && (r.path || r.driveKey)) {
                             rowMenuL.openMenu({"t": r})
                         } else if (row.isNode) {
                             win.toggleNode(r.path)   // Klick klappt auf/zu
@@ -14758,8 +14787,8 @@ QQC2.ApplicationWindow {
                         }
                     }
                     onDoubleClicked: function(mouse) {
-                        if (row.isNode && r.path && mouse.button === Qt.LeftButton)   // ohne Pfad : nicht eingebunden
-                            backend.openFolder(r.path)   // Doppelklick öffnet in Dolphin
+                        if (row.isNode && mouse.button === Qt.LeftButton)   // ohne Pfad : erst einhängen, dann öffnen
+                            backend.openFolder(r.path || r.driveKey || "")   // Doppelklick öffnet in Dolphin
                     }
                 }
                 // gekürzter Name (schmale Seitenleiste) : der volle Name vor dem Pfad

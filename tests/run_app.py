@@ -39,7 +39,8 @@ parser.add_argument("--icon-theme", help="name of an installed icon theme")
 parser.add_argument("--opengl", action="store_true", help="draw with OpenGL (shadows and effects, for pictures)")
 parser.add_argument("--wait", type=int, default=2500, help="milliseconds to wait after the drives are listed")
 parser.add_argument("--steps", help="""JSON list of steps after the drives are listed: ["key", "Shift+F10"] presses a key,
-                    ["qml", "expression"] evaluates one (results in "steps"), ["shot", "out.png"] saves a picture""")
+                    ["qml", "expression"] evaluates one (results in "steps"), ["shot", "out.png"] saves a picture,
+                    ["click" | "right" | "double", "item"] uses the mouse in the middle of an item""")
 parser.add_argument("--font-size", type=int, help="size of the system font in points")
 parser.add_argument("--no-animations", action="store_true", help="animation speed \"instant\" as in the system settings")
 parser.add_argument("--gliding", action="store_true", help="the graphs glide although no window is active offscreen")
@@ -102,7 +103,7 @@ from fake_system import FakeComputer   # noqa: E402
 computer = FakeComputer()
 computer.install()
 
-from PyQt6.QtCore import QTimer, qInstallMessageHandler   # noqa: E402
+from PyQt6.QtCore import QPoint, Qt, QTimer, qInstallMessageHandler   # noqa: E402
 from PyQt6.QtGui import QFont, QKeySequence   # noqa: E402
 from PyQt6.QtTest import QTest   # noqa: E402
 from PyQt6.QtQml import QQmlEngine, QQmlExpression   # noqa: E402
@@ -215,6 +216,7 @@ def done():
     shutil.rmtree(base, ignore_errors=True)
     report["blocked"] = sorted(computer.blocked)
     report["privileged"] = [c for c in computer.commands if os.path.basename(c[0]) in ("pkexec", "sudo")]
+    report["udisks"] = [c[1:] for c in computer.commands if os.path.basename(c[0]) == "udisksctl"]
     print(json.dumps(report), flush=True)
     os._exit(0)
 
@@ -232,6 +234,12 @@ def run_steps(steps):
             getattr(QTest, "keyClick")(target, combination.key(), combination.keyboardModifiers())
         elif kind == "qml":
             report.setdefault("steps", []).append(json.loads(qml("JSON.stringify([%s])" % value))[0])
+        elif kind in ("click", "right", "double"):
+            x, y = json.loads(qml("(function(i) { const p = i.mapToItem(null, i.width / 2, i.height / 2); "
+                                  "return JSON.stringify([p.x, p.y]) })(%s)" % value))
+            button = Qt.MouseButton.RightButton if kind == "right" else Qt.MouseButton.LeftButton
+            for action in ("mouseClick", "mouseDClick") if kind == "double" else ("mouseClick",):
+                getattr(QTest, action)(window(), button, Qt.KeyboardModifier.NoModifier, QPoint(round(x), round(y)))
         elif kind == "shot":
             window().grabWindow().save(value)
     except Exception as error:
