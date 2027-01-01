@@ -103,17 +103,17 @@ Manche werden bei 50 % nervös. Andere nennen 3 GB frei „reichlich“. Stell d
 
 ## 🆕 Frisch gestrichen
 
-**3.1.3** ist die aktuelle Version:
+**3.1.4** ist die aktuelle Version:
 
-- 🚀 **Schneller aus dem Bett:** Das Fenster ist schon beim ersten Bild komplett, statt sich nach und nach zu füllen.
-- 🍃 **Leichtfüßiger:** rund ein Drittel weniger Prozessorzeit, solange das Fenster offen ist.
-- 📈 **Schluckauf kuriert:** Die Live-Diagramme ruckeln nicht mehr, wenn du eine Auswahl aufhebst.
+- 👂 **Die Seitenleiste hört jetzt zu:** Klick dort auf ein schlafendes Laufwerk, und der Inspector bietet *Einbinden* an; Rechtsklick und Doppelklick gehen auch.
+- 💤 **Und wieder ab ins Bett:** *Aushängen* steht jetzt ebenfalls im Rechtsklickmenü der Seitenleiste.
 
 <details>
 <summary><b>Was davor geschah</b></summary>
 
 <br>
 
+- **3.1.3** startete schneller, brauchte rund ein Drittel weniger Prozessorzeit und kurierte den Schluckauf der Live-Diagramme.
 - **3.1.2** hat der Warnschwelle ein eigenes kleines Fenster spendiert.
 - **3.1.1** hat 20 Fehler aus einer großen Prüfung behoben, darunter beim sicheren Entfernen von Laufwerken mit mehreren Partitionen, und alles per Tastatur erreichbar gemacht.
 - **3.1.0** brachte den Glas-Look in die Systeminfos.

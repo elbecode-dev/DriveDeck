@@ -7,6 +7,11 @@ Newest first. Every change in detail is in the [CHANGELOG](../CHANGELOG.md), the
 
 ## Highlights since 2.6
 
+**3.1.4**
+
+- 🔌 **Mount from the sidebar:** a click on an unmounted drive shows it in the inspector with its *Mount* button, and right-click
+  and double-click work there too. Mounted drives can be unmounted from the same menu.
+
 **3.1.3**
 
 - 🚀 **Faster start:** the window is complete in its first frame instead of filling up over the first second, and it appears a
@@ -102,6 +107,10 @@ Newest first. Every change in detail is in the [CHANGELOG](../CHANGELOG.md), the
 - 🚀 **About twice as fast to start:** cached interface, scans after the first frame, dialogs created on demand.
 
 ## Release history
+
+### 3.1.4 – 2027-01-01
+
+Drives can be mounted and unmounted from the sidebar: by click (through the inspector), right-click, double-click or Enter.
 
 ### 3.1.3 – 2026-12-26
 

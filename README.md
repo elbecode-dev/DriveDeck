@@ -103,17 +103,17 @@ Some people get nervous at 50 %. Others call 3 GB free "plenty". Set the slider 
 
 ## 🆕 Freshly painted
 
-**3.1.3** is the current version:
+**3.1.4** is the current version:
 
-- 🚀 **Faster out of bed:** the window is complete in its first frame instead of filling up bit by bit.
-- 🍃 **Lighter on its feet:** about a third less processor time while the window is open.
-- 📈 **No more hiccups:** the live graphs no longer stutter after you clear a selection.
+- 👂 **The sidebar listens now:** click a sleeping drive there and the inspector offers *Mount*; right-click and double-click work too.
+- 💤 **And back to bed:** *Unmount* is in the sidebar's right-click menu as well.
 
 <details>
 <summary><b>What happened before that</b></summary>
 
 <br>
 
+- **3.1.3** started faster, needed about a third less processor time and cured the live graphs of their hiccups.
 - **3.1.2** gave the warning threshold its own small window.
 - **3.1.1** fixed 20 bugs from a big audit, including safer removal of drives with several partitions, and made everything reachable by keyboard.
 - **3.1.0** gave the system information its glass look.

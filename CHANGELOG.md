@@ -10,7 +10,9 @@ hidden and everything else works).
 
 ---
 
-## Unreleased
+## 3.1.4 – 2027-01-01
+
+A small update: drives can be mounted and unmounted from the sidebar.
 
 ### Fixed
 - **Unmounted drives could not be mounted from the sidebar.** A click on a drive there now shows it in the inspector, with its
