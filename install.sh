@@ -237,6 +237,7 @@ install -m 644 "$SRC/assets/start.py" "$DATA/start.py"   # keeps the compiled pr
 rm -rf "$DATA/icons" "$DATA/locale"
 cp -r "$SRC/icons" "$DATA/icons"
 cp -r "$SRC/locale" "$DATA/locale"
+install -m 644 "$SRC/COPYING" "$DATA/COPYING"   # shown in the "About" dialog
 install -m 644 "$SRC/assets/hicolor/256x256/apps/drivedeck.png" "$DATA/drivedeck.png"
 install -m 644 "$SRC/assets/hicolor/scalable/apps/drivedeck.svg" "$DATA/drivedeck.svg"
 

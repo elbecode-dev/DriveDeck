@@ -162,6 +162,28 @@ class Window(unittest.TestCase):
             self.assertEqual(report["udisks"], [mount])
             self.assertEqual(report.get("steps", [key]), [key], "the inspector follows the arrow keys")
 
+    def test_color_themes_switch_at_once_and_back(self):
+        look = "[String(viewProbe.bg), String(themeProbe.accent), win.darkTheme, String(win.glanzA)]"
+        before, _, aurora, _, light, _, _, after = self.steps(
+            [["qml", look], ["qml", 'backend.setColorTheme("aurora") || backend.setAppearance("dark") || 0'], ["qml", look],
+             ["qml", 'backend.setColorTheme("forest") || backend.setAppearance("light") || 0'], ["qml", look],
+             ["qml", 'backend.setColorTheme("nonsense") || backend.setAppearance("nonsense") || 0'],
+             ["qml", 'backend.setColorTheme("desktop") || backend.setAppearance("system") || 0'], ["qml", look]])
+        self.assertEqual(aurora, ["#101524", "#4c9bf5", True, "#22b8d6"])
+        self.assertEqual(light, ["#f8fbff", "#0f7b4a", False, "#0f7b4a"])
+        self.assertEqual(after, before, "\"System\" with \"Desktop\" must give the colors of Plasma back")
+
+    def test_about_dialog_shows_links_and_licenses(self):
+        dialog = "aboutDialogLoader.item"
+        fits, _, text, names = self.steps(
+            [["qml", "%s.height <= win.height && %s.y >= 0" % (dialog, dialog)], ["qml", "(%s.lizenz = backend.licenseText()).length" % dialog],
+             ["qml", "[%s.lizenz.indexOf('GNU GENERAL PUBLIC LICENSE') > 0, %s.lizenz.indexOf('MIT License') > 0]" % (dialog, dialog)],
+             ["qml", "aboutInfo.licenses.map(l => l.name.split(' ')[0])"], ["qml", "0"]], "--open", "about", "--size", "800x520")[:4]
+        self.assertTrue(fits)
+        self.assertEqual(text, [True, True])
+        for name in ("DriveDeck", "Fenestra", "Fluent", "Qt", "PyQt6"):
+            self.assertIn(name, names)
+
     def test_instant_animation_speed_stops_all_motion(self):
         self.assertEqual(self.steps([["qml", "[win.bewegung, win.animMs, win.fliessend, win.dauer(600)]"]], "--no-animations"),
                          [[False, 0, False, 0]])

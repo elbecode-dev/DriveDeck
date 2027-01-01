@@ -88,6 +88,9 @@ Everything DriveDeck can do, plainly and completely. For the short and cheerful 
 - **Disk health that works with USB drives.** Many USB enclosures need a special mode before they report SMART data.
   DriveDeck tries the usual ones for you (SAT, then several NVMe bridge types), asks for your password **only once**
   when root rights are needed, and explains clearly when an enclosure simply does not pass SMART through.
+- **Color themes.** In the settings, choose *System*, *Light* or *Dark* and one of the themes *Aurora*, *Ocean*, *Forest*,
+  *Amber*, *Rose* or *Desktop* (the accent color of Plasma). "System" with "Desktop" is the default and follows Plasma completely.
+  The choice only affects DriveDeck, never your system settings.
 - **Use it with the keyboard.** The arrow keys move through **everything**: folders, drives, network locations,
   printers and devices, and the sidebar. **Left** in the first column jumps into the sidebar, **Right** on a pinned folder (or
   **Tab**) comes back. In the sidebar **Right** unfolds a folder and then goes to its first sub-folder, **Left** folds it

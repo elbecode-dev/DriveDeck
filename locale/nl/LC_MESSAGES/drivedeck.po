@@ -19,9 +19,6 @@ msgstr "1 update"
 msgid "192.168.1.10, nas-name or smb://..."
 msgstr "192.168.1.10, naam-van-de-nas of smb://..."
 
-msgid "A community fork of Fenestra “This PC” by naykkalak: your folders, drives, network locations, printers and devices in one window for KDE Plasma."
-msgstr "Een communityfork van Fenestra ‘Deze pc’ door naykkalak: je mappen, stations, netwerklocaties, printers en apparaten in één venster voor KDE Plasma."
-
 msgid "ADF duplex"
 msgstr "ADF dubbelzijdig"
 
@@ -61,6 +58,9 @@ msgstr "Bijna vol"
 msgid "Always use the compact toolbar"
 msgstr "Altijd de compacte werkbalk gebruiken"
 
+msgid "Amber"
+msgstr "Barnsteen"
+
 msgid "Analyze storage"
 msgstr "Opslag analyseren"
 
@@ -79,8 +79,8 @@ msgstr "Audiosubsysteem"
 msgid "Audio, input and USB"
 msgstr "Audio, invoer en USB"
 
-msgid "Author: {author}"
-msgstr "Auteur: {author}"
+msgid "Aurora"
+msgstr "Aurora"
 
 msgid "Available"
 msgstr "Beschikbaar"
@@ -127,8 +127,14 @@ msgstr "Build"
 msgid "Built-in"
 msgstr "Ingebouwd"
 
+msgid "Buy me a coffee"
+msgstr "Trakteer me op koffie"
+
 msgid "CD/DVD Drive"
 msgstr "Cd/dvd-station"
+
+msgid "Color theme"
+msgstr "Kleurthema"
 
 msgid "CPU & Board"
 msgstr "Processor en moederbord"
@@ -214,9 +220,6 @@ msgstr "Klik om te kopiëren"
 msgid "Close"
 msgstr "Sluiten"
 
-msgid "Command bar icons: Fluent UI System Icons, © Microsoft Corporation, MIT license."
-msgstr "Pictogrammen van de opdrachtbalk: Fluent UI System Icons, © Microsoft Corporation, MIT-licentie."
-
 msgid "Compatibility profile"
 msgstr "Compatibiliteitsprofiel"
 
@@ -285,6 +288,12 @@ msgstr "De naam van de toepassing aanpassen (bijv. Deze pc, CyberDeck)"
 
 msgid "Cyan"
 msgstr "Cyaan"
+
+msgid "Dark"
+msgstr "Donker"
+
+msgid "Design"
+msgstr "Ontwerp"
 
 msgid "DNS servers"
 msgstr "DNS-servers"
@@ -376,6 +385,9 @@ msgstr "DriveDeck voert ‘fstrim’ uit op alle gekoppelde stations die dit ond
 msgid "Driver"
 msgstr "Stuurprogramma"
 
+msgid "E-mail"
+msgstr "E-mail"
+
 msgid "Eject"
 msgstr "Uitwerpen"
 
@@ -445,6 +457,9 @@ msgstr "Map niet gevonden"
 msgid "Folders ({n})"
 msgstr "Mappen ({n})"
 
+msgid "Forest"
+msgstr "Bos"
+
 msgid "Free"
 msgstr "Vrij"
 
@@ -453,9 +468,6 @@ msgstr "Vrij: {size}"
 
 msgid "GB"
 msgstr "GB"
-
-msgid "GPL-3.0 only"
-msgstr "alleen GPL-3.0"
 
 msgid "GPL-3.0 or later"
 msgstr "GPL-3.0 of later"
@@ -492,6 +504,9 @@ msgstr "HDD"
 
 msgid "Health"
 msgstr "Gezondheid"
+
+msgid "Hide license text"
+msgstr "Licentietekst verbergen"
 
 msgid "Hide serial number"
 msgstr "Serienummer verbergen"
@@ -556,8 +571,11 @@ msgstr "L1 instructies"
 msgid "L3 cache"
 msgstr "L3-cache"
 
-msgid "License: {license}"
-msgstr "Licentie: {license}"
+msgid "Licenses"
+msgstr "Licenties"
+
+msgid "Light"
+msgstr "Licht"
 
 msgid "Light cyan"
 msgstr "Lichtcyaan"
@@ -594,6 +612,9 @@ msgstr "Locatie niet beschikbaar"
 
 msgid "MAC address"
 msgstr "MAC-adres"
+
+msgid "Made by Christian (elbecode-dev) with help from his son Leon, based on Fenestra “This PC” by naykkalak."
+msgstr "Gemaakt door Christian (elbecode-dev) met hulp van zijn zoon Leon, gebaseerd op Fenestra ‘This PC’ van naykkalak."
 
 msgid "Magenta"
 msgstr "Magenta"
@@ -759,6 +780,9 @@ msgstr "Meldingen"
 
 msgid "Notifications are working."
 msgstr "Meldingen werken."
+
+msgid "Ocean"
+msgstr "Oceaan"
 
 msgid "Offline"
 msgstr "Offline"
@@ -982,6 +1006,9 @@ msgstr "Vorig formaat"
 msgid "Right now"
 msgstr "Op dit moment"
 
+msgid "Rose"
+msgstr "Roze"
+
 msgid "Running"
 msgstr "Actief"
 
@@ -1002,6 +1029,9 @@ msgstr "SATA-verbindingen"
 
 msgid "SD card"
 msgstr "SD-kaart"
+
+msgid "Show license text"
+msgstr "Licentietekst tonen"
 
 msgid "SMART health"
 msgstr "SMART-gezondheid"
@@ -1378,9 +1408,6 @@ msgstr "VRAM-type"
 msgid "Vendor"
 msgstr "Fabrikant"
 
-msgid "Version {version} · Plasma version"
-msgstr "Versie {version} · Plasma-versie"
-
 msgid "Videos"
 msgstr "Video's"
 
@@ -1404,6 +1431,9 @@ msgstr "Waarschuwingsdrempel…"
 
 msgid "Wear"
 msgstr "Slijtage"
+
+msgid "Website"
+msgstr "Website"
 
 msgid "When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session."
 msgstr "Wanneer een station onder de waarschuwingsdrempel komt of een SMART-waarschuwing meldt – hoogstens één keer per station en sessie."
@@ -1656,3 +1686,9 @@ msgstr "{d} d {h} u {m} min"
 
 msgid "{h} h {m} min"
 msgstr "{h} u {m} min"
+
+msgid "“System” with “Desktop” uses the colors of your Plasma desktop."
+msgstr "‘Systeem’ met ‘Bureaublad’ gebruikt de kleuren van je Plasma-bureaublad."
+
+msgid "Your folders, drives, network locations, printers and devices in one window for KDE Plasma."
+msgstr "Je mappen, schijven, netwerklocaties, printers en apparaten in één venster voor KDE Plasma."

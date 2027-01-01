@@ -10,6 +10,23 @@ hidden and everything else works).
 
 ---
 
+## Unreleased
+
+### Added
+- **Color themes** in the settings, as in Flux, Flusel and TaskDeck: *Design* (System, Light, Dark) and *Color theme* (Aurora,
+  Ocean, Forest, Amber, Rose, Desktop). A choice applies at once to the whole window, including menus, dialogs and input fields.
+  "System" with "Desktop" is the default and keeps the colors of Plasma, exactly as before. Other choices are a KDE color scheme
+  for DriveDeck alone, stored in `~/.cache/drivedeck/colors`; the system settings are never changed.
+
+### Changed
+- **New "About" dialog** in the style of the sister apps: links to the website, e-mail, GitHub and Buy Me a Coffee, a list of all
+  licenses with their holders, and the full license texts inside the program (also offline).
+
+### Fixed
+- In small windows the orange example bar of the warning threshold could shine through the bottom of the settings.
+
+---
+
 ## 3.1.4 – 2027-01-01
 
 A small update: drives can be mounted and unmounted from the sidebar.

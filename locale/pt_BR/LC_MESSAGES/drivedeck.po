@@ -19,9 +19,6 @@ msgstr "1 atualização"
 msgid "192.168.1.10, nas-name or smb://..."
 msgstr "192.168.1.10, nome-do-nas ou smb://..."
 
-msgid "A community fork of Fenestra “This PC” by naykkalak: your folders, drives, network locations, printers and devices in one window for KDE Plasma."
-msgstr "Um fork comunitário do Fenestra “Este Computador” de naykkalak: suas pastas, unidades, locais de rede, impressoras e dispositivos em uma única janela para o KDE Plasma."
-
 msgid "ADF duplex"
 msgstr "ADF frente e verso"
 
@@ -61,6 +58,9 @@ msgstr "Quase cheio"
 msgid "Always use the compact toolbar"
 msgstr "Sempre usar a barra de ferramentas compacta"
 
+msgid "Amber"
+msgstr "Âmbar"
+
 msgid "Analyze storage"
 msgstr "Analisar armazenamento"
 
@@ -79,8 +79,8 @@ msgstr "Subsistema de áudio"
 msgid "Audio, input and USB"
 msgstr "Áudio, entrada e USB"
 
-msgid "Author: {author}"
-msgstr "Autor: {author}"
+msgid "Aurora"
+msgstr "Aurora"
 
 msgid "Available"
 msgstr "Disponível"
@@ -127,8 +127,14 @@ msgstr "Compilação"
 msgid "Built-in"
 msgstr "Integrado"
 
+msgid "Buy me a coffee"
+msgstr "Me pague um café"
+
 msgid "CD/DVD Drive"
 msgstr "Unidade de CD/DVD"
+
+msgid "Color theme"
+msgstr "Tema de cores"
 
 msgid "CPU & Board"
 msgstr "CPU e placa-mãe"
@@ -214,9 +220,6 @@ msgstr "Clique para copiar"
 msgid "Close"
 msgstr "Fechar"
 
-msgid "Command bar icons: Fluent UI System Icons, © Microsoft Corporation, MIT license."
-msgstr "Ícones da barra de comandos: Fluent UI System Icons, © Microsoft Corporation, licença MIT."
-
 msgid "Compatibility profile"
 msgstr "Perfil de compatibilidade"
 
@@ -285,6 +288,12 @@ msgstr "Personalizar o nome do aplicativo (ex.: Este Computador, CyberDeck)"
 
 msgid "Cyan"
 msgstr "Ciano"
+
+msgid "Dark"
+msgstr "Escuro"
+
+msgid "Design"
+msgstr "Design"
 
 msgid "DNS servers"
 msgstr "Servidores DNS"
@@ -376,6 +385,9 @@ msgstr "O DriveDeck executa o “fstrim” em todas as unidades montadas que o s
 msgid "Driver"
 msgstr "Driver"
 
+msgid "E-mail"
+msgstr "E-mail"
+
 msgid "Eject"
 msgstr "Ejetar"
 
@@ -445,6 +457,9 @@ msgstr "Pasta não encontrada"
 msgid "Folders ({n})"
 msgstr "Pastas ({n})"
 
+msgid "Forest"
+msgstr "Floresta"
+
 msgid "Free"
 msgstr "Livre"
 
@@ -453,9 +468,6 @@ msgstr "Livre: {size}"
 
 msgid "GB"
 msgstr "GB"
-
-msgid "GPL-3.0 only"
-msgstr "somente GPL-3.0"
 
 msgid "GPL-3.0 or later"
 msgstr "GPL-3.0 ou posterior"
@@ -492,6 +504,9 @@ msgstr "HDD"
 
 msgid "Health"
 msgstr "Saúde"
+
+msgid "Hide license text"
+msgstr "Ocultar o texto da licença"
 
 msgid "Hide serial number"
 msgstr "Ocultar número de série"
@@ -556,8 +571,11 @@ msgstr "L1 instruções"
 msgid "L3 cache"
 msgstr "Cache L3"
 
-msgid "License: {license}"
-msgstr "Licença: {license}"
+msgid "Licenses"
+msgstr "Licenças"
+
+msgid "Light"
+msgstr "Claro"
 
 msgid "Light cyan"
 msgstr "Ciano claro"
@@ -594,6 +612,9 @@ msgstr "Local indisponível"
 
 msgid "MAC address"
 msgstr "Endereço MAC"
+
+msgid "Made by Christian (elbecode-dev) with help from his son Leon, based on Fenestra “This PC” by naykkalak."
+msgstr "Feito por Christian (elbecode-dev) com a ajuda do filho Leon, baseado no Fenestra “This PC” de naykkalak."
 
 msgid "Magenta"
 msgstr "Magenta"
@@ -759,6 +780,9 @@ msgstr "Notificações"
 
 msgid "Notifications are working."
 msgstr "As notificações estão funcionando."
+
+msgid "Ocean"
+msgstr "Oceano"
 
 msgid "Offline"
 msgstr "Offline"
@@ -982,6 +1006,9 @@ msgstr "Restaurar"
 msgid "Right now"
 msgstr "Agora"
 
+msgid "Rose"
+msgstr "Rosa"
+
 msgid "Running"
 msgstr "Em execução"
 
@@ -1002,6 +1029,9 @@ msgstr "Links SATA"
 
 msgid "SD card"
 msgstr "Cartão SD"
+
+msgid "Show license text"
+msgstr "Mostrar o texto da licença"
 
 msgid "SMART health"
 msgstr "Saúde SMART"
@@ -1378,9 +1408,6 @@ msgstr "Tipo de VRAM"
 msgid "Vendor"
 msgstr "Fabricante"
 
-msgid "Version {version} · Plasma version"
-msgstr "Versão {version} · versão para Plasma"
-
 msgid "Videos"
 msgstr "Vídeos"
 
@@ -1404,6 +1431,9 @@ msgstr "Limite de aviso…"
 
 msgid "Wear"
 msgstr "Desgaste"
+
+msgid "Website"
+msgstr "Site"
 
 msgid "When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session."
 msgstr "Quando uma unidade fica abaixo do limite de aviso ou relata um aviso SMART – no máximo uma vez por unidade e sessão."
@@ -1656,3 +1686,9 @@ msgstr "{d} d {h} h {m} min"
 
 msgid "{h} h {m} min"
 msgstr "{h} h {m} min"
+
+msgid "“System” with “Desktop” uses the colors of your Plasma desktop."
+msgstr "“Sistema” com “Área de trabalho” usa as cores da sua área de trabalho Plasma."
+
+msgid "Your folders, drives, network locations, printers and devices in one window for KDE Plasma."
+msgstr "Suas pastas, unidades, locais de rede, impressoras e dispositivos em uma só janela para o KDE Plasma."

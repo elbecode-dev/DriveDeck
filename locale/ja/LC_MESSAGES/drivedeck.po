@@ -19,9 +19,6 @@ msgstr "1 件の更新"
 msgid "192.168.1.10, nas-name or smb://..."
 msgstr "192.168.1.10、NAS 名、または smb://..."
 
-msgid "A community fork of Fenestra “This PC” by naykkalak: your folders, drives, network locations, printers and devices in one window for KDE Plasma."
-msgstr "naykkalak による Fenestra「PC」のコミュニティフォーク：フォルダー、ドライブ、ネットワークの場所、プリンター、デバイスを KDE Plasma のひとつのウィンドウにまとめます。"
-
 msgid "ADF duplex"
 msgstr "ADF 両面"
 
@@ -61,6 +58,9 @@ msgstr "空き容量わずか"
 msgid "Always use the compact toolbar"
 msgstr "常にコンパクトなツールバーを使う"
 
+msgid "Amber"
+msgstr "アンバー"
+
 msgid "Analyze storage"
 msgstr "ストレージを分析"
 
@@ -79,8 +79,8 @@ msgstr "オーディオサブシステム"
 msgid "Audio, input and USB"
 msgstr "オーディオ、入力、USB"
 
-msgid "Author: {author}"
-msgstr "作者: {author}"
+msgid "Aurora"
+msgstr "オーロラ"
 
 msgid "Available"
 msgstr "利用可能"
@@ -127,8 +127,14 @@ msgstr "ビルド"
 msgid "Built-in"
 msgstr "内蔵"
 
+msgid "Buy me a coffee"
+msgstr "コーヒーをおごる"
+
 msgid "CD/DVD Drive"
 msgstr "CD/DVD ドライブ"
+
+msgid "Color theme"
+msgstr "カラーテーマ"
 
 msgid "CPU & Board"
 msgstr "CPU とマザーボード"
@@ -214,9 +220,6 @@ msgstr "クリックしてコピー"
 msgid "Close"
 msgstr "閉じる"
 
-msgid "Command bar icons: Fluent UI System Icons, © Microsoft Corporation, MIT license."
-msgstr "コマンド バーのアイコン: Fluent UI System Icons、© Microsoft Corporation、MIT ライセンス。"
-
 msgid "Compatibility profile"
 msgstr "互換プロファイル"
 
@@ -285,6 +288,12 @@ msgstr "アプリケーション名をカスタマイズ (例: PC、CyberDeck)"
 
 msgid "Cyan"
 msgstr "シアン"
+
+msgid "Dark"
+msgstr "ダーク"
+
+msgid "Design"
+msgstr "デザイン"
 
 msgid "DNS servers"
 msgstr "DNS サーバー"
@@ -376,6 +385,9 @@ msgstr "DriveDeck は対応するすべてのマウント済みドライブで�
 msgid "Driver"
 msgstr "ドライバー"
 
+msgid "E-mail"
+msgstr "メール"
+
 msgid "Eject"
 msgstr "取り出し"
 
@@ -445,6 +457,9 @@ msgstr "フォルダーが見つかりません"
 msgid "Folders ({n})"
 msgstr "フォルダー ({n})"
 
+msgid "Forest"
+msgstr "フォレスト"
+
 msgid "Free"
 msgstr "空き"
 
@@ -453,9 +468,6 @@ msgstr "空き: {size}"
 
 msgid "GB"
 msgstr "GB"
-
-msgid "GPL-3.0 only"
-msgstr "GPL-3.0 のみ"
 
 msgid "GPL-3.0 or later"
 msgstr "GPL-3.0 以降"
@@ -492,6 +504,9 @@ msgstr "HDD"
 
 msgid "Health"
 msgstr "健康状態"
+
+msgid "Hide license text"
+msgstr "ライセンス本文を隠す"
 
 msgid "Hide serial number"
 msgstr "シリアル番号を非表示"
@@ -556,8 +571,11 @@ msgstr "L1 命令"
 msgid "L3 cache"
 msgstr "L3 キャッシュ"
 
-msgid "License: {license}"
-msgstr "ライセンス: {license}"
+msgid "Licenses"
+msgstr "ライセンス"
+
+msgid "Light"
+msgstr "ライト"
 
 msgid "Light cyan"
 msgstr "ライトシアン"
@@ -594,6 +612,9 @@ msgstr "場所を利用できません"
 
 msgid "MAC address"
 msgstr "MAC アドレス"
+
+msgid "Made by Christian (elbecode-dev) with help from his son Leon, based on Fenestra “This PC” by naykkalak."
+msgstr "Christian (elbecode-dev) が息子 Leon の協力を得て、naykkalak の Fenestra「This PC」をもとに開発しました。"
 
 msgid "Magenta"
 msgstr "マゼンタ"
@@ -759,6 +780,9 @@ msgstr "通知"
 
 msgid "Notifications are working."
 msgstr "通知は正常に動作しています。"
+
+msgid "Ocean"
+msgstr "オーシャン"
 
 msgid "Offline"
 msgstr "オフライン"
@@ -982,6 +1006,9 @@ msgstr "元のサイズに戻す"
 msgid "Right now"
 msgstr "現在"
 
+msgid "Rose"
+msgstr "ローズ"
+
 msgid "Running"
 msgstr "実行中"
 
@@ -1002,6 +1029,9 @@ msgstr "SATA リンク"
 
 msgid "SD card"
 msgstr "SD カード"
+
+msgid "Show license text"
+msgstr "ライセンス本文を表示"
 
 msgid "SMART health"
 msgstr "SMART の健康状態"
@@ -1378,9 +1408,6 @@ msgstr "VRAM の種類"
 msgid "Vendor"
 msgstr "ベンダー"
 
-msgid "Version {version} · Plasma version"
-msgstr "バージョン {version} · Plasma 版"
-
 msgid "Videos"
 msgstr "ビデオ"
 
@@ -1404,6 +1431,9 @@ msgstr "警告しきい値…"
 
 msgid "Wear"
 msgstr "消耗度"
+
+msgid "Website"
+msgstr "ウェブサイト"
 
 msgid "When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session."
 msgstr "ドライブの空き容量が警告しきい値を下回ったとき、または SMART の警告を報告したとき (ドライブごと、セッションごとに最大 1 回)。"
@@ -1656,3 +1686,9 @@ msgstr "{d}日 {h}時間 {m}分"
 
 msgid "{h} h {m} min"
 msgstr "{h}時間 {m}分"
+
+msgid "“System” with “Desktop” uses the colors of your Plasma desktop."
+msgstr "「システム」と「デスクトップ」の組み合わせでは、Plasma デスクトップの色を使います。"
+
+msgid "Your folders, drives, network locations, printers and devices in one window for KDE Plasma."
+msgstr "フォルダー、ドライブ、ネットワークの場所、プリンター、デバイスを一つのウィンドウにまとめた KDE Plasma 用アプリです。"

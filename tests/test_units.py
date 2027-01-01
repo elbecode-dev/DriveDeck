@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The functions that turn system data into what the window shows."""
+import configparser
 import json
 import os
 import shutil
@@ -14,6 +15,40 @@ from support import ROOT, load_app
 
 app = load_app()
 GIB = 1024 ** 3
+
+
+class ColorThemes(unittest.TestCase):
+    def test_every_theme_is_readable_in_light_and_dark(self):
+        for dark in (True, False):
+            i = 0 if dark else 1
+            surfaces = {name: pair[i] for name, pair in app.FARBFLAECHEN.items()}
+            for ground in ("rand", "ansicht", "fenster", "knopf", "tipp", "wechsel"):
+                for text in ("text", "gedimmt"):
+                    self.assertGreaterEqual(app.farb_kontrast(surfaces[text], surfaces[ground]), 4.5, (dark, text, ground))
+            for theme in app.FARBTHEMEN:
+                for accent in ("", "#9b59b6", "#ffff00", "#101010"):
+                    tones = app.farbtoene(theme, dark, accent)
+                    self.assertEqual(len(tones), 2)
+                    self.assertGreaterEqual(app.farb_kontrast(tones[0], surfaces["fenster"]), 4.5, (theme, dark, accent))
+                    self.assertGreaterEqual(app.farb_kontrast(tones[0], surfaces["auf_akzent"]), 4.5, (theme, dark, accent))
+
+    def test_scheme_file_is_complete(self):
+        scheme = configparser.ConfigParser()
+        scheme.read_string(app.farbschema_text(True, "#22b8d6"))
+        for group in ("Button", "Complementary", "Header", "Selection", "Tooltip", "View", "Window"):
+            self.assertEqual(len(scheme["Colors:" + group]), 12, group)
+        self.assertEqual(scheme["Colors:Selection"]["BackgroundNormal"], "34,184,214")
+
+    def test_colors_of_the_desktop(self):
+        folder = tempfile.mkdtemp(prefix="drivedeck-colors-")
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": folder}):
+            for text, expected in (("[Colors:Window]\nBackgroundNormal=32,35,38\n[Colors:Selection]\nBackgroundNormal=61,174,233\n",
+                                    (True, "#3daee9")),
+                                   ("[General]\nAccentColor=155,89,182\n[Colors:Window]\nBackgroundNormal=239,240,241\n", (False, "#9b59b6"))):
+                with open(os.path.join(folder, "kdeglobals"), "w", encoding="utf-8") as f:
+                    f.write(text)
+                self.assertEqual(app.plasma_farben(), expected)
 
 
 class Sizes(unittest.TestCase):

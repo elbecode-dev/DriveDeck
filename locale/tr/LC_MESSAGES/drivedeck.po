@@ -19,9 +19,6 @@ msgstr "1 güncelleme"
 msgid "192.168.1.10, nas-name or smb://..."
 msgstr "192.168.1.10, nas-adı veya smb://..."
 
-msgid "A community fork of Fenestra “This PC” by naykkalak: your folders, drives, network locations, printers and devices in one window for KDE Plasma."
-msgstr "naykkalak tarafından geliştirilen Fenestra “Bu bilgisayar”ın topluluk çatalı: klasörleriniz, sürücüleriniz, ağ konumlarınız, yazıcılarınız ve aygıtlarınız KDE Plasma için tek bir pencerede."
-
 msgid "ADF duplex"
 msgstr "ADF çift taraflı"
 
@@ -61,6 +58,9 @@ msgstr "Neredeyse dolu"
 msgid "Always use the compact toolbar"
 msgstr "Her zaman kompakt araç çubuğunu kullan"
 
+msgid "Amber"
+msgstr "Kehribar"
+
 msgid "Analyze storage"
 msgstr "Depolamayı analiz et"
 
@@ -79,8 +79,8 @@ msgstr "Ses alt sistemi"
 msgid "Audio, input and USB"
 msgstr "Ses, giriş ve USB"
 
-msgid "Author: {author}"
-msgstr "Yazar: {author}"
+msgid "Aurora"
+msgstr "Aurora"
 
 msgid "Available"
 msgstr "Kullanılabilir"
@@ -127,8 +127,14 @@ msgstr "Derleme"
 msgid "Built-in"
 msgstr "Dahili"
 
+msgid "Buy me a coffee"
+msgstr "Bana bir kahve ısmarla"
+
 msgid "CD/DVD Drive"
 msgstr "CD/DVD sürücüsü"
+
+msgid "Color theme"
+msgstr "Renk teması"
 
 msgid "CPU & Board"
 msgstr "İşlemci ve anakart"
@@ -214,9 +220,6 @@ msgstr "Kopyalamak için tıklayın"
 msgid "Close"
 msgstr "Kapat"
 
-msgid "Command bar icons: Fluent UI System Icons, © Microsoft Corporation, MIT license."
-msgstr "Komut çubuğu simgeleri: Fluent UI System Icons, © Microsoft Corporation, MIT lisansı."
-
 msgid "Compatibility profile"
 msgstr "Uyumluluk profili"
 
@@ -285,6 +288,12 @@ msgstr "Uygulama adını özelleştir (ör. Bu bilgisayar, CyberDeck)"
 
 msgid "Cyan"
 msgstr "Camgöbeği"
+
+msgid "Dark"
+msgstr "Koyu"
+
+msgid "Design"
+msgstr "Tasarım"
 
 msgid "DNS servers"
 msgstr "DNS sunucuları"
@@ -376,6 +385,9 @@ msgstr "DriveDeck, destekleyen tüm bağlı sürücülerde “fstrim” çalış
 msgid "Driver"
 msgstr "Sürücü"
 
+msgid "E-mail"
+msgstr "E-posta"
+
 msgid "Eject"
 msgstr "Çıkar"
 
@@ -445,6 +457,9 @@ msgstr "Klasör bulunamadı"
 msgid "Folders ({n})"
 msgstr "Klasörler ({n})"
 
+msgid "Forest"
+msgstr "Orman"
+
 msgid "Free"
 msgstr "Boş alan"
 
@@ -453,9 +468,6 @@ msgstr "Boş: {size}"
 
 msgid "GB"
 msgstr "GB"
-
-msgid "GPL-3.0 only"
-msgstr "yalnızca GPL-3.0"
 
 msgid "GPL-3.0 or later"
 msgstr "GPL-3.0 veya sonrası"
@@ -492,6 +504,9 @@ msgstr "HDD"
 
 msgid "Health"
 msgstr "Sağlık"
+
+msgid "Hide license text"
+msgstr "Lisans metnini gizle"
 
 msgid "Hide serial number"
 msgstr "Seri numarasını gizle"
@@ -556,8 +571,11 @@ msgstr "L1 komut"
 msgid "L3 cache"
 msgstr "L3 önbelleği"
 
-msgid "License: {license}"
-msgstr "Lisans: {license}"
+msgid "Licenses"
+msgstr "Lisanslar"
+
+msgid "Light"
+msgstr "Açık"
 
 msgid "Light cyan"
 msgstr "Açık camgöbeği"
@@ -594,6 +612,9 @@ msgstr "Konum kullanılamıyor"
 
 msgid "MAC address"
 msgstr "MAC adresi"
+
+msgid "Made by Christian (elbecode-dev) with help from his son Leon, based on Fenestra “This PC” by naykkalak."
+msgstr "Christian (elbecode-dev) tarafından, oğlu Leon'un yardımıyla, naykkalak'ın Fenestra “This PC” uygulaması temel alınarak geliştirildi."
 
 msgid "Magenta"
 msgstr "Macenta"
@@ -759,6 +780,9 @@ msgstr "Bildirimler"
 
 msgid "Notifications are working."
 msgstr "Bildirimler çalışıyor."
+
+msgid "Ocean"
+msgstr "Okyanus"
 
 msgid "Offline"
 msgstr "Çevrimdışı"
@@ -982,6 +1006,9 @@ msgstr "Önceki boyut"
 msgid "Right now"
 msgstr "Şu anda"
 
+msgid "Rose"
+msgstr "Gül"
+
 msgid "Running"
 msgstr "Çalışıyor"
 
@@ -1002,6 +1029,9 @@ msgstr "SATA bağlantıları"
 
 msgid "SD card"
 msgstr "SD kart"
+
+msgid "Show license text"
+msgstr "Lisans metnini göster"
 
 msgid "SMART health"
 msgstr "SMART sağlığı"
@@ -1378,9 +1408,6 @@ msgstr "VRAM türü"
 msgid "Vendor"
 msgstr "Üretici"
 
-msgid "Version {version} · Plasma version"
-msgstr "Sürüm {version} · Plasma sürümü"
-
 msgid "Videos"
 msgstr "Videolar"
 
@@ -1404,6 +1431,9 @@ msgstr "Uyarı eşiği…"
 
 msgid "Wear"
 msgstr "Yıpranma"
+
+msgid "Website"
+msgstr "Web sitesi"
 
 msgid "When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session."
 msgstr "Bir sürücü uyarı eşiğinin altına düştüğünde veya SMART uyarısı bildirdiğinde – sürücü ve oturum başına en fazla bir kez."
@@ -1656,3 +1686,9 @@ msgstr "{d} g {h} sa {m} dk"
 
 msgid "{h} h {m} min"
 msgstr "{h} sa {m} dk"
+
+msgid "“System” with “Desktop” uses the colors of your Plasma desktop."
+msgstr "“Sistem” ile “Masaüstü”, Plasma masaüstünüzün renklerini kullanır."
+
+msgid "Your folders, drives, network locations, printers and devices in one window for KDE Plasma."
+msgstr "Klasörleriniz, sürücüleriniz, ağ konumlarınız, yazıcılarınız ve aygıtlarınız KDE Plasma için tek bir pencerede."

@@ -59,7 +59,7 @@ from PyQt6.QtCore import QEvent, QFileSystemWatcher, QObject, QSocketNotifier, Q
 # Die Typdateien von PyQt6 6.12.1 verlangen bei pyqtSignal(...) fälschlich das Schlüsselwort « arguments » (zur Laufzeit optional) :
 # für pyright als Any behandeln, sonst meldet es jede Signal-Deklaration. Kein Laufzeiteffekt.
 pyqtSignal = cast(Any, pyqtSignal)
-from PyQt6.QtGui import QFont, QFontDatabase, QIcon, QWindow
+from PyQt6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPalette, QWindow
 from PyQt6.QtQml import QQmlApplicationEngine, QQmlComponent
 from PyQt6.QtWidgets import QApplication
 
@@ -1541,6 +1541,159 @@ def _spaltenbreite(w):
     return w if isinstance(w, int) and not isinstance(w, bool) and 120 <= w <= 1200 else 0
 
 
+# ---- Farbthemen : dieselbe Farbwelt wie in Flux, Flusel und TaskDeck. « System » + « Desktop » (Standard) lässt Plasma alles
+# bestimmen ; jede andere Wahl ist ein eigenes KDE-Farbschema nur für dieses Programm (KDE_COLOR_SCHEME_PATH, wie KColorSchemeManager) :
+# so folgen auch Dialoge, Menüs, Eingabefelder und der Fensterrahmen von KWin.
+DESIGNS = ("system", "light", "dark")
+# je Thema die zwei Töne : (auf dunklem Grund, auf hellem Grund)
+FARBTOENE = {"aurora": (("#22b8d6", "#9a8cff"), ("#0a7489", "#6248d6")),
+             "ocean": (("#22c3d6", "#4c8dff"), ("#0a7489", "#1a5fd0")),
+             "forest": (("#3ecf8e", "#a8e05f"), ("#0f7b4a", "#4d7c0f")),
+             "amber": (("#f5a524", "#ff6b5a"), ("#8f5600", "#b3431f")),
+             "rose": (("#ff6fae", "#b37dff"), ("#b8235f", "#7a3fc0"))}
+FARBTHEMEN = tuple(FARBTOENE) + ("desktop",)
+# Flächen und Texte : (dunkel, hell)
+FARBFLAECHEN = {"rand": ("#0b0f1c", "#e7ecf6"), "ansicht": ("#101524", "#f8fbff"), "fenster": ("#161c2e", "#f3f6fc"),
+                "knopf": ("#1c243b", "#ffffff"), "tipp": ("#1b2238", "#ffffff"), "wechsel": ("#1d2540", "#e7ecf6"),
+                "text": ("#ecf0fa", "#141b2e"), "gedimmt": ("#9aa6c0", "#55617c"), "auf_akzent": ("#061121", "#ffffff"),
+                "gut": ("#4fd69a", "#0e7f4d"), "achtung": ("#f2b84b", "#8f5b00"), "fehler": ("#ff7d74", "#c2352d")}
+
+
+def _rgb(farbe):
+    return tuple(int(farbe[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def farb_kontrast(a, b):
+    """Kontrastverhältnis nach WCAG, 1 bis 21."""
+    def hell(farbe):
+        r, g, b = (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (c / 255 for c in _rgb(farbe)))
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    x, y = hell(a), hell(b)
+    return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+
+
+def farbe_lesbar(farbe, grund, ziel="#ffffff"):
+    """Rückt eine Farbe so weit Richtung ziel, bis sie sich mit 4,7 : 1 vom Grund abhebt."""
+    von, nach = _rgb(farbe), _rgb(ziel)
+    for schritt in range(21):
+        c = "#%02x%02x%02x" % tuple(round(v + (n - v) * schritt / 20) for v, n in zip(von, nach))
+        if farb_kontrast(c, grund) >= 4.7:
+            return c
+    return ziel
+
+
+def farbtoene(thema, dunkel, akzent=""):
+    """Die zwei Töne eines Themas. « desktop » : die Akzentfarbe von Plasma, lesbar gemacht, mit dem Gegenpol von Aurora."""
+    i = 0 if dunkel else 1
+    if thema in FARBTOENE:
+        return list(FARBTOENE[thema][i])
+    if not akzent:
+        return list(FARBTOENE["aurora"][i])
+    farbton = QColor(akzent)
+    violett = farbton.hslSaturationF() > 0.15 and abs(farbton.hslHueF() - 0.69) < 0.12
+    return [farbe_lesbar(akzent, FARBFLAECHEN["tipp" if dunkel else "fenster"][i], "#ffffff" if dunkel else "#000000"),
+            FARBTOENE["aurora"][i][0 if violett else 1]]
+
+
+def plasma_farben():
+    """(dunkel, Akzentfarbe) aus den Systemeinstellungen ; None bzw. "" : dort steht nichts."""
+    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    werte: dict[str, str] = {}
+    for datei in (os.path.join(config, "kdeglobals"), os.path.join(config, "kdedefaults", "kdeglobals"), "/etc/xdg/kdeglobals"):
+        abschnitt = ""
+        for zeile in (_lire_texte(datei) or "").splitlines():
+            zeile = zeile.strip()
+            if zeile.startswith("["):
+                abschnitt = zeile
+            elif "=" in zeile and abschnitt in ("[General]", "[Colors:Selection]", "[Colors:Window]"):
+                schluessel, wert = zeile.split("=", 1)
+                werte.setdefault(abschnitt + schluessel.strip(), wert.strip())
+
+    def farbe(name):
+        try:
+            teile = [int(t) for t in werte.get(name, "").split(",")[:3]]
+        except ValueError:
+            return ""
+        return "#%02x%02x%02x" % tuple(teile) if len(teile) == 3 and all(0 <= t <= 255 for t in teile) else ""
+    grund = farbe("[Colors:Window]BackgroundNormal")
+    return ((max(_rgb(grund)) + min(_rgb(grund)) < 255) if grund else None,
+            farbe("[General]AccentColor") or farbe("[Colors:Selection]BackgroundNormal"))
+
+
+def farbschema_text(dunkel, akzent):
+    """Ein vollständiges KDE-Farbschema (.colors) mit den Flächen der App-Familie und dieser Akzentfarbe."""
+    i = 0 if dunkel else 1
+    f = {name: ",".join(map(str, _rgb(paar[i]))) for name, paar in FARBFLAECHEN.items()}
+    a = ",".join(map(str, _rgb(akzent)))
+    zeilen = ["[ColorEffects:Disabled]", "ColorAmount=0", "ColorEffect=0", "ContrastAmount=0.65", "ContrastEffect=1", "IntensityAmount=0.1",
+              "IntensityEffect=2", "", "[ColorEffects:Inactive]", "Enable=false", ""]
+    for satz, grund, wechsel in (("Button", "knopf", "wechsel"), ("Complementary", "rand", "fenster"), ("Header", "rand", "fenster"),
+                                 ("Selection", "", ""), ("Tooltip", "tipp", "wechsel"), ("View", "ansicht", "wechsel"),
+                                 ("Window", "fenster", "wechsel")):
+        wahl = satz == "Selection"
+        text, gedimmt = (f["auf_akzent"],) * 2 if wahl else (f["text"], f["gedimmt"])
+        zeilen += ["[Colors:%s]" % satz, "BackgroundNormal=" + (a if wahl else f[grund]), "BackgroundAlternate=" + (a if wahl else f[wechsel]),
+                   "DecorationFocus=" + a, "DecorationHover=" + a, "ForegroundNormal=" + text, "ForegroundInactive=" + gedimmt,
+                   "ForegroundActive=" + (text if wahl else a), "ForegroundLink=" + (text if wahl else a), "ForegroundVisited=" + gedimmt,
+                   "ForegroundPositive=" + (text if wahl else f["gut"]), "ForegroundNeutral=" + (text if wahl else f["achtung"]),
+                   "ForegroundNegative=" + (text if wahl else f["fehler"]), ""]
+    zeilen += ["[General]", "ColorScheme=DriveDeck", "Name=DriveDeck", "", "[KDE]", "contrast=4", "", "[WM]",
+               "activeBackground=" + f["rand"], "activeForeground=" + f["text"], "activeBlend=" + f["text"],
+               "inactiveBackground=" + f["rand"], "inactiveForeground=" + f["gedimmt"], "inactiveBlend=" + f["gedimmt"], ""]
+    return "\n".join(zeilen)
+
+
+def farb_palette(dunkel, akzent):
+    """Dieselben Farben als QPalette : für alles, was Qt selbst zeichnet, und als Anstoß für Kirigami, das Schema neu zu lesen."""
+    i = 0 if dunkel else 1
+    f = {name: QColor(paar[i]) for name, paar in FARBFLAECHEN.items()}
+    R = QPalette.ColorRole
+    rollen = {R.Window: f["fenster"], R.WindowText: f["text"], R.Base: f["ansicht"], R.AlternateBase: f["wechsel"], R.Text: f["text"],
+              R.Button: f["knopf"], R.ButtonText: f["text"], R.BrightText: QColor("#ffffff"), R.ToolTipBase: f["tipp"], R.ToolTipText: f["text"],
+              R.PlaceholderText: f["gedimmt"], R.Highlight: QColor(akzent), R.Accent: QColor(akzent), R.HighlightedText: f["auf_akzent"],
+              R.Link: QColor(akzent), R.LinkVisited: f["gedimmt"], R.Light: f["knopf"].lighter(150), R.Midlight: f["knopf"].lighter(120),
+              R.Mid: f["knopf"].darker(125), R.Dark: f["knopf"].darker(160), R.Shadow: QColor("#000000")}
+    palette = QPalette()
+    for rolle, farbe in rollen.items():
+        palette.setColor(QPalette.ColorGroup.All, rolle, farbe)
+    for rolle in (R.WindowText, R.Text, R.ButtonText, R.HighlightedText):
+        palette.setColor(QPalette.ColorGroup.Disabled, rolle, f["gedimmt"])
+    return palette
+
+
+_PLASMA_DUNKEL = [False]   # Rückfall ohne Farben in kdeglobals : die Palette beim Start, bevor ein eigenes Schema gilt
+_FARBSTAND = [("", "")]    # (Schemadatei, Inhalt), die gerade gelten
+
+
+def farben_anwenden(app, design, thema):
+    """Setzt Design und Farbthema. Gibt die zwei Töne zurück ; leer : Plasma bestimmt die Farben."""
+    plasma_dunkel, akzent = plasma_farben()
+    if plasma_dunkel is None:
+        plasma_dunkel = _PLASMA_DUNKEL[0]
+    pfad, text, toene, palette = "", "", [], QPalette()
+    if (design, thema) != ("system", "desktop"):
+        dunkel = plasma_dunkel if design == "system" else design == "dark"
+        toene = farbtoene(thema, dunkel, akzent)
+        aurora = thema == "aurora" or (thema == "desktop" and not akzent)
+        betont = ("#4c9bf5" if dunkel else "#1f6fd6") if aurora else toene[0]
+        text = farbschema_text(dunkel, betont)
+        # Name je Inhalt : KConfig merkt sich Dateien, eine geänderte unter demselben Namen sähe es nicht
+        pfad = os.path.join(CACHE_DIR, "colors", "%s-%s.colors" % ("dark" if dunkel else "light", betont[1:]))
+        try:
+            if _lire_texte(pfad) != text:
+                os.makedirs(os.path.dirname(pfad), exist_ok=True)
+                schreibe_atomar(pfad, text)
+            palette = farb_palette(dunkel, betont)
+        except OSError as e:   # ohne Datei gäbe es zwei Farbwelten nebeneinander : lieber ganz bei Plasma bleiben
+            print("[drivedeck] color theme:", e)
+            pfad, text, toene = "", "", []
+    if (pfad, text) != _FARBSTAND[0]:
+        _FARBSTAND[0] = (pfad, text)
+        app.setProperty("KDE_COLOR_SCHEME_PATH", pfad or None)
+        app.setPalette(palette)
+    return toene
+
+
 def lade_einstellungen():
     """Persönliche Einstellungen aus settings.json : {"warn_threshold_percent", "click_mode", "custom_name"} – ungültig = Standard."""
     try:
@@ -1558,6 +1711,8 @@ def lade_einstellungen():
     modus = data.get("click_mode")
     return {"warn_threshold_percent": warn_begrenzen(data.get("warn_threshold_percent", WARN_STD)),
             "click_mode": modus if modus in CLICK_MODES else "system",
+            "appearance": data.get("appearance") if data.get("appearance") in DESIGNS else "system",   # hell, dunkel oder wie Plasma
+            "color_theme": data.get("color_theme") if data.get("color_theme") in FARBTHEMEN else "desktop",   # Farben von Plasma oder ein eigenes Thema
             "custom_name": name_begrenzen(data.get("custom_name", "")),
             "compact_toolbar": data.get("compact_toolbar") is True,   # immer die kompakte Leiste (sonst nur, wenn das Ribbon nicht passt)
             "notifications": data.get("notifications") is True,   # Desktop-Benachrichtigungen (Warnschwelle, SMART) : bewusst einschalten
@@ -4865,6 +5020,7 @@ class Backend(QObject):
     smartInfoChanged = pyqtSignal()
     driveInfoChanged = pyqtSignal()
     compactToolbarChanged = pyqtSignal()
+    colorsChanged = pyqtSignal()
     notificationsChanged = pyqtSignal()
     displayPrefsChanged = pyqtSignal()   # Live-Anzeigen und Symbolstil
     paneWidthsChanged = pyqtSignal()     # Breite von Seitenleiste und Inspector
@@ -4953,6 +5109,7 @@ class Backend(QObject):
         self._schleifen = []   # die Dauer-Threads : beim Beenden kurz abwarten (shutdown)
         self._starten(self._scanLoop)
         self._einst = lade_einstellungen()
+        self._toene = farben_anwenden(QApplication.instance(), self._einst["appearance"], self._einst["color_theme"])
         self._einfachklick = einfachklick_aktiv(self._einst["click_mode"])
         self._kdeglobalsBeobachten()
         self._smartInfo: dict[str, dict] = {}   # Gerät -> SMART-Kennzahlen über udisks2 (siehe smart_udisks)
@@ -5824,6 +5981,50 @@ class Backend(QObject):
     def setInspectorWidth(self, breite):
         self._spalte("inspector_width", breite)
 
+    def _farben(self):
+        """Design und Farbthema anwenden ; auch nach einer Änderung in den Systemeinstellungen (Hell/Dunkel, Akzentfarbe)."""
+        self._toene = farben_anwenden(QApplication.instance(), self._einst["appearance"], self._einst["color_theme"])
+        self.colorsChanged.emit()
+
+    def _farbwahl(self, schluessel, wert, erlaubt):
+        if wert in erlaubt and wert != self._einst[schluessel]:
+            self._einst[schluessel] = wert
+            self._verzoegert("einst", lambda: speichere_einstellungen(dict(self._einst)))
+            self._farben()
+
+    @pyqtProperty(str, notify=colorsChanged)
+    def appearance(self):
+        """Design : « system » (wie Plasma), « light » oder « dark »."""
+        return self._einst["appearance"]
+
+    @pyqtSlot(str)
+    def setAppearance(self, design):
+        self._farbwahl("appearance", design, DESIGNS)
+
+    @pyqtProperty(str, notify=colorsChanged)
+    def colorTheme(self):
+        """Farbthema ; « desktop » : die Akzentfarbe von Plasma."""
+        return self._einst["color_theme"]
+
+    @pyqtSlot(str)
+    def setColorTheme(self, thema):
+        self._farbwahl("color_theme", thema, FARBTHEMEN)
+
+    @pyqtProperty(list, notify=colorsChanged)
+    def themeTones(self):
+        """Die zwei Töne des gewählten Themas ; leer : Plasma bestimmt die Farben."""
+        return self._toene
+
+    @pyqtSlot(str, bool, result=list)
+    def tonesOf(self, thema, dunkel):
+        """Die zwei Töne eines Themas für den Punkt neben seinem Namen."""
+        return farbtoene(thema, dunkel, plasma_farben()[1])
+
+    @pyqtSlot(result=str)
+    def licenseText(self):
+        """Vollständige Lizenztexte (MIT der Symbole, GPL-3.0) ; leer, wenn die Dateien fehlen."""
+        return lizenztext()
+
     @pyqtProperty(str, notify=displayPrefsChanged)
     def windowButtons(self):
         """Stil der eigenen Fensterknöpfe : « traffic » (farbige Punkte) oder « plasma » (Breeze-Stil, Symbole in Textfarbe)."""
@@ -6086,6 +6287,7 @@ class Backend(QObject):
             return
         self._kdgStand = stand
         self.refreshClickMode()
+        self._farben()
 
     @pyqtSlot()
     def refreshClickMode(self):
@@ -7167,11 +7369,13 @@ QQC2.ApplicationWindow {
         id: cap
         property real anteil: 0
         property int stufe: 0
+        property bool ebene: false   // in scrollenden Dialogen : Qt lässt einen Verlauf, der außerhalb beginnt, sonst als Rest stehen
         implicitHeight: 4
         radius: height / 2
         color: Qt.alpha(Kirigami.Theme.textColor, 0.10)   // Spur
         Item {
             id: capFill
+            layer.enabled: cap.ebene
             z: 1
             property real gezeigt: 0
             property bool gleiten: true   // unter 1 px springt der Balken : sonst 600 ms neu zeichnen für nichts Sichtbares
@@ -7495,6 +7699,7 @@ QQC2.ApplicationWindow {
             Accessible.role: Accessible.StaticText
             Accessible.name: win.trad("Preview") + ": " + belegt + " %"
             CapacityBar {
+                ebene: true
                 Layout.preferredWidth: Math.round(160 * win.fontGrow)
                 Layout.preferredHeight: 6
                 Layout.alignment: Qt.AlignVCenter
@@ -8134,10 +8339,13 @@ QQC2.ApplicationWindow {
     readonly property color groundColor: darkTheme ? viewProbe.bg : Qt.tint(viewProbe.bg, Qt.rgba(0, 0, 0, 0.03))
     readonly property color cardFill: darkTheme ? Qt.rgba(1, 1, 1, 0.05) : viewProbe.bg
     // Zweiter Ton zum Akzent (Violett und Blau laufen nach Cyan) und die Lichter im Hintergrund, alles aus der Akzentfarbe
-    readonly property real tonA: themeProbe.accent.hslSaturation < 0.08 ? 0.62 : themeProbe.accent.hslHue
-    readonly property real tonB: tonA > 0.58 && tonA < 0.86 ? 0.54 : (tonA - 0.07 + 1) % 1
-    readonly property color glanzA: darkTheme ? Qt.hsla(tonA, 1.0, 0.70, 1) : Qt.hsla(tonA, 0.62, 0.52, 1)
-    readonly property color glanzB: darkTheme ? Qt.hsla(tonB, 0.85, 0.62, 1) : Qt.hsla(tonB, 0.80, 0.42, 1)
+    // eigenes Farbthema (Einstellungen) : dessen zwei Töne statt der abgeleiteten
+    readonly property var themenToene: (backend && backend.themeTones) ? backend.themeTones : []
+    readonly property bool eigenesThema: themenToene.length === 2
+    readonly property real tonA: eigenesThema ? Qt.color(themenToene[0]).hslHue : themeProbe.accent.hslSaturation < 0.08 ? 0.62 : themeProbe.accent.hslHue
+    readonly property real tonB: eigenesThema ? Qt.color(themenToene[1]).hslHue : tonA > 0.58 && tonA < 0.86 ? 0.54 : (tonA - 0.07 + 1) % 1
+    readonly property color glanzA: eigenesThema ? Qt.color(themenToene[0]) : darkTheme ? Qt.hsla(tonA, 1.0, 0.70, 1) : Qt.hsla(tonA, 0.62, 0.52, 1)
+    readonly property color glanzB: eigenesThema ? Qt.color(themenToene[1]) : darkTheme ? Qt.hsla(tonB, 0.85, 0.62, 1) : Qt.hsla(tonB, 0.80, 0.42, 1)
     // Akzent als Schrift : so weit Richtung Schwarz bzw. Weiß gemischt, bis er auch auf Pille und Auswahl 4,8 : 1 erreicht
     readonly property color glanzText: satt(Qt.tint(glanzA, darkTheme ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(0, 0, 0, 0.30)), 4.8)
     function satt(c, ziel) {
@@ -8150,7 +8358,7 @@ QQC2.ApplicationWindow {
         return Qt.rgba(e, e, e, 1)
     }
     // Füllstand im Normalbereich : bei rotem, orangem oder gelbem Akzent Blau-Cyan, sonst sähe er wie eine Warnung aus
-    readonly property bool warmerAkzent: tonA < 0.19 || tonA > 0.93
+    readonly property bool warmerAkzent: tonA < 0.19 || tonA > 0.94
     readonly property color balkenA: warmerAkzent ? (darkTheme ? Qt.hsla(0.60, 1.0, 0.70, 1) : Qt.hsla(0.60, 0.62, 0.52, 1)) : glanzA
     readonly property color balkenB: warmerAkzent ? (darkTheme ? Qt.hsla(0.53, 0.85, 0.62, 1) : Qt.hsla(0.53, 0.80, 0.42, 1)) : glanzB
     readonly property color balkenText: warmerAkzent ? satt(Qt.tint(balkenA, darkTheme ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(0, 0, 0, 0.30)), 4.8) : glanzText
@@ -8589,6 +8797,129 @@ QQC2.ApplicationWindow {
         visible: auf > 0
         opacity: auf
         clip: auf < 1
+    }
+    // Auswahlknopf wie in Flux, Flusel und TaskDeck : für Farbthemen mit zweifarbigem Punkt
+    component WahlChip: QQC2.AbstractButton {
+        id: wc
+        property bool gewaehlt: false
+        property var punkte: []   // zwei Farben oder leer
+        readonly property color ton: punkte.length === 2 ? Qt.color(punkte[0]) : win.glanzA
+        implicitHeight: Math.round(28 * win.fontGrow)
+        implicitWidth: wcZeile.implicitWidth + 24
+        focusPolicy: Qt.StrongFocus
+        Keys.onReturnPressed: wc.click()
+        Keys.onEnterPressed: wc.click()
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: wc.text
+        Accessible.checkable: true
+        Accessible.checked: wc.gewaehlt
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        background: Rectangle {
+            radius: height / 2
+            color: wc.gewaehlt ? Qt.alpha(wc.ton, 0.18) : Qt.alpha(Kirigami.Theme.textColor, wc.pressed ? 0.14 : wc.hovered ? 0.10 : 0.04)
+            border.width: wc.gewaehlt ? 2 : 1
+            border.color: wc.gewaehlt ? wc.ton : win.hairline
+            FocusRing { shown: wc.visualFocus; innerRadius: parent.radius }
+        }
+        contentItem: Item {
+            Row {
+                id: wcZeile
+                anchors.centerIn: parent
+                spacing: 7
+                Item {
+                    visible: wc.punkte.length === 2
+                    width: 14
+                    height: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    Rectangle { width: 13; height: 13; radius: 6.5; color: wc.punkte.length === 2 ? wc.punkte[0] : "transparent" }
+                    Rectangle { x: 6; y: 6; width: 8; height: 8; radius: 4; color: wc.punkte.length === 2 ? wc.punkte[1] : "transparent" }
+                }
+                QQC2.Label {
+                    text: wc.text
+                    font.family: win.uiFont
+                    font.pixelSize: win.px12
+                    font.weight: wc.gewaehlt ? Font.DemiBold : Font.Medium
+                    color: wc.gewaehlt ? win.textHell : win.textSecondary
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+        }
+    }
+    // Über-Dialog : Karte mit Strichsymbol, Bezeichnung und Ziel (Website, E-Mail, GitHub, Kaffee)
+    component LinkKarte: QQC2.AbstractButton {
+        id: lk
+        property string titel: ""
+        property string ziel: ""
+        property string strich: ""   // SVG-Pfad in 24 × 24
+        property color ton: win.glanzText
+        property color fuellung: Qt.alpha(Kirigami.Theme.textColor, lk.pressed ? 0.12 : lk.hovered ? 0.09 : 0.045)
+        property color rand: lk.hovered ? Qt.alpha(win.glanzA, 0.45) : win.hairline
+        property color tinte: win.textHell
+        property color tinteLeise: win.textSecondary
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1   // beide Spalten gleich breit
+        implicitHeight: Math.round(52 * win.fontGrow)
+        focusPolicy: Qt.StrongFocus
+        onClicked: Qt.openUrlExternally(lk.ziel)
+        Keys.onReturnPressed: lk.click()
+        Keys.onEnterPressed: lk.click()
+        Accessible.role: Accessible.Link
+        Accessible.name: lk.titel + ", " + lk.text
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        QQC2.ToolTip.visible: hovered
+        QQC2.ToolTip.delay: 700
+        QQC2.ToolTip.text: lk.ziel.replace("mailto:", "")
+        background: Rectangle {
+            radius: 10
+            color: lk.fuellung
+            border.width: 1
+            border.color: lk.rand
+            Behavior on color { ColorAnimation { duration: win.animMs } }
+            FocusRing { shown: lk.visualFocus; innerRadius: parent.radius }
+        }
+        contentItem: Item {
+            Shape {
+                id: lkSymbol
+                x: 13
+                anchors.verticalCenter: parent.verticalCenter
+                width: 24
+                height: 24
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeColor: lk.ton
+                    strokeWidth: 1.7
+                    fillColor: "transparent"
+                    capStyle: ShapePath.RoundCap
+                    joinStyle: ShapePath.RoundJoin
+                    PathSvg { path: lk.strich }
+                }
+            }
+            ColumnLayout {
+                anchors.left: lkSymbol.right
+                anchors.leftMargin: 12
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 0
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    text: lk.titel
+                    elide: Text.ElideRight
+                    font.family: win.uiFont
+                    font.pixelSize: win.px13
+                    font.weight: Font.DemiBold
+                    color: lk.tinte
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    text: lk.text
+                    elide: Text.ElideRight
+                    font.family: win.uiFont
+                    font.pixelSize: win.px12
+                    color: lk.tinteLeise
+                }
+            }
+        }
     }
     component AnzeigePille: QQC2.AbstractButton {
         id: ap
@@ -11926,84 +12257,312 @@ QQC2.ApplicationWindow {
         readonly property bool offen: item !== null && (item as QQC2.Dialog) !== null && (item as QQC2.Dialog).visible
         sourceComponent: QQC2.Dialog {
             id: aboutDialog
+            objectName: "aboutDialog"
+            property bool lizenzOffen: false
+            property string lizenz: ""
             modal: true
             anchors.centerIn: QQC2.Overlay.overlay
+            width: Math.min(Math.round(540 * win.fontGrow), win.width - 2 * Kirigami.Units.gridUnit)
+            height: Math.min(implicitHeight, win.height - 2 * Kirigami.Units.gridUnit)   // höher als das Fenster nie : der Inhalt scrollt
+            padding: 20
+            rightPadding: 4
+            topPadding: 4
             title: win.trad("About DriveDeck")
-            width: 460
-            standardButtons: QQC2.Dialog.Close
-
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.largeSpacing
-
+            closePolicy: QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutside
+            Kirigami.Theme.colorSet: Kirigami.Theme.Window
+            Kirigami.Theme.inherit: false
+            background: Rectangle {   // Fläche wie die Einstellungen
+                radius: win.rPanel
+                color: Kirigami.Theme.backgroundColor
+                border.width: 1
+                border.color: win.hairline
+            }
+            header: Item {
+                implicitHeight: Math.round(48 * win.fontGrow)
+                QQC2.Label {
+                    x: 20
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: aboutDialog.title
+                    font.family: win.uiFont
+                    font.weight: Font.DemiBold
+                    font.pixelSize: win.px15
+                    Accessible.role: Accessible.Heading
+                }
+                QQC2.ToolButton {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    icon.name: "window-close"
+                    display: QQC2.AbstractButton.IconOnly
+                    text: win.trad("Close")
+                    Accessible.name: win.trad("Close")
+                    onClicked: aboutDialog.close()
+                }
+            }
+            footer: Item {
+                implicitHeight: ueberFuss.implicitHeight + 24
+                Hairline { width: parent.width }
                 RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Kirigami.Units.largeSpacing * 2
-                    Image {
-                        visible: aboutInfo.icon !== ""
-                        source: aboutInfo.icon
-                        readonly property bool vektor: aboutInfo.icon.endsWith(".svg")
-                        Layout.preferredWidth: 56
-                        Layout.preferredHeight: 56
-                        sourceSize.width: vektor ? 56 : 112
-                        sourceSize.height: vektor ? 56 : 112
-                        fillMode: Image.PreserveAspectFit
-                        smooth: true
-                        mipmap: !vektor
+                    id: ueberFuss
+                    anchors.fill: parent
+                    anchors.leftMargin: 20
+                    anchors.rightMargin: 20
+                    spacing: 8
+                    QQC2.Button {
+                        objectName: "aboutLicense"
+                        text: aboutDialog.lizenzOffen ? win.trad("Hide license text") : win.trad("Show license text")
+                        icon.name: "view-list-text"
+                        onClicked: {
+                            if (aboutDialog.lizenz === "")
+                                aboutDialog.lizenz = backend.licenseText()
+                            if (aboutDialog.lizenz === "")   // nicht mitinstalliert : die Fassung auf GitHub
+                                Qt.openUrlExternally(aboutInfo.repository + "/blob/main/COPYING")
+                            else
+                                aboutDialog.lizenzOffen = !aboutDialog.lizenzOffen
+                        }
                     }
+                    Item { Layout.fillWidth: true }
+                    QQC2.Button {
+                        id: ueberZu
+                        text: win.trad("Close")
+                        icon.name: "dialog-close"
+                        onClicked: aboutDialog.close()
+                    }
+                }
+            }
+            onAboutToShow: {
+                lizenzOffen = false
+                const fl = ueberScroll.contentItem as Flickable
+                if (fl)
+                    fl.contentY = 0
+            }
+            onOpened: ueberZu.forceActiveFocus(Qt.PopupFocusReason)
+
+            contentItem: QQC2.ScrollView {
+                id: ueberScroll
+                contentWidth: availableWidth
+                contentHeight: ueberInhalt.implicitHeight
+                background: Rectangle { color: (aboutDialog.background as Rectangle).color }   // deckend, siehe Einstellungen
+                QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
+                ColumnLayout {
+                    id: ueberInhalt
+                    width: ueberScroll.width - Math.max(16, Math.ceil(ueberScroll.QQC2.ScrollBar.vertical.implicitWidth) + 6)
+                    spacing: 10
+
+                    Item {   // Kopfkarte im Umgebungslicht des Themas, wie in Flusel
+                        Layout.fillWidth: true
+                        implicitHeight: kopfZeile.implicitHeight + 40
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 14
+                            color: win.groundColor
+                        }
+                        layer.enabled: true   // Verläufe in scrollendem Inhalt, siehe CapacityBar
+                        Licht { ecke: 14; mx: 0.12; my: 0; rx: 0.55; ry: 1.1; ton: Qt.alpha(win.glanzA, win.darkTheme ? 0.34 : 0.24) }
+                        Licht { ecke: 14; mx: 0.95; my: 1; rx: 0.50; ry: 1.0; ton: Qt.alpha(win.glanzB, win.darkTheme ? 0.28 : 0.20) }
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 14
+                            color: "transparent"
+                            border.width: 1
+                            border.color: win.hairline
+                        }
+                        RowLayout {
+                            id: kopfZeile
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 20
+                            anchors.rightMargin: 20
+                            spacing: 20
+                            Image {
+                                visible: aboutInfo.icon !== ""
+                                source: aboutInfo.icon
+                                readonly property bool vektor: aboutInfo.icon.endsWith(".svg")
+                                Layout.preferredWidth: 88
+                                Layout.preferredHeight: 88
+                                sourceSize.width: vektor ? 88 : 176
+                                sourceSize.height: vektor ? 88 : 176
+                                fillMode: Image.PreserveAspectFit
+                                smooth: true
+                                mipmap: !vektor
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                RowLayout {
+                                    spacing: 10
+                                    QQC2.Label {
+                                        text: "DriveDeck"
+                                        font.family: win.uiFont
+                                        font.pixelSize: Math.round(24 * win.fontGrow)
+                                        font.weight: Font.Bold
+                                        color: win.textHell
+                                    }
+                                    Rectangle {
+                                        radius: height / 2
+                                        implicitHeight: Math.round(22 * win.fontGrow)
+                                        implicitWidth: ueberVersion.implicitWidth + 18
+                                        color: Qt.alpha(win.glanzA, 0.16)
+                                        border.width: 1
+                                        border.color: Qt.alpha(win.glanzA, 0.40)
+                                        QQC2.Label {
+                                            id: ueberVersion
+                                            anchors.centerIn: parent
+                                            text: "Version " + aboutInfo.version
+                                            font.family: win.uiFont
+                                            font.pixelSize: win.px11
+                                            font.weight: Font.DemiBold
+                                            color: win.glanzText
+                                        }
+                                    }
+                                }
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                    font.family: win.uiFont
+                                    font.pixelSize: win.px13
+                                    color: win.textHell
+                                    text: win.trad("Your folders, drives, network locations, printers and devices in one window for KDE Plasma.")
+                                }
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                    font.family: win.uiFont
+                                    font.pixelSize: win.px12
+                                    color: win.textSecondary
+                                    text: win.trad("Made by Christian (elbecode-dev) with help from his son Leon, based on Fenestra “This PC” by naykkalak.")
+                                }
+                            }
+                        }
+                    }
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 2
+                        columnSpacing: 10
+                        rowSpacing: 10
+                        LinkKarte {
+                            objectName: "aboutWebsite"
+                            titel: win.trad("Website")
+                            text: "www.elbecode.dev"
+                            ziel: aboutInfo.website
+                            strich: "M21,12 A9,9 0 1 1 3,12 A9,9 0 1 1 21,12 Z M3,12 H21 M12,3 C17,8 17,16 12,21 C7,16 7,8 12,3 Z"
+                        }
+                        LinkKarte {
+                            objectName: "aboutMail"
+                            titel: win.trad("E-mail")
+                            text: aboutInfo.mail
+                            ziel: "mailto:" + aboutInfo.mail
+                            strich: "M5,5 H19 A2,2 0 0 1 21,7 V17 A2,2 0 0 1 19,19 H5 A2,2 0 0 1 3,17 V7 A2,2 0 0 1 5,5 Z M3.5,7 L12,13 L20.5,7"
+                        }
+                        LinkKarte {
+                            objectName: "aboutGithub"
+                            titel: "GitHub"
+                            text: "elbecode-dev/DriveDeck"
+                            ziel: aboutInfo.repository
+                            strich: "M8,7 L3,12 L8,17 M16,7 L21,12 L16,17 M13.5,4.5 L10.5,19.5"
+                        }
+                        LinkKarte {   // das Gelb von Buy Me a Coffee, wie das Schild auf der GitHub-Seite
+                            objectName: "aboutCoffee"
+                            titel: win.trad("Buy me a coffee")
+                            text: "buymeacoffee.com/elbecode"
+                            ziel: aboutInfo.coffee
+                            strich: "M4,9 H17 V15 A5,5 0 0 1 12,20 H9 A5,5 0 0 1 4,15 Z M17,10 H18.5 A2.75,2.75 0 0 1 18.5,15.5 H17 M8,3 V5.5 M12.5,3 V5.5"
+                            ton: "#1a1400"
+                            tinte: "#1a1400"
+                            tinteLeise: "#4a3d00"
+                            fuellung: pressed ? "#f0cf00" : hovered ? "#ffe433" : "#ffdd00"
+                            rand: "#e0c200"
+                        }
+                    }
+
+                    SectionLabel { text: win.trad("Licenses"); Layout.topMargin: 6 }
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 2
-                        QQC2.Label {
-                            text: "DriveDeck"
-                            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 2
-                            font.bold: true
-                        }
-                        QQC2.Label {
-                            text: win.trad("Version {version} · Plasma version").replace("{version}", aboutInfo.version)
-                            opacity: 0.75
+                        spacing: 0
+                        Repeater {
+                            model: aboutInfo.licenses
+                            delegate: ColumnLayout {
+                                id: lizenzZeile
+                                required property var modelData
+                                required property int index
+                                Layout.fillWidth: true
+                                spacing: 0
+                                Hairline { visible: lizenzZeile.index > 0 }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 5
+                                    Layout.bottomMargin: 5
+                                    spacing: 12
+                                    QQC2.Label {
+                                        text: lizenzZeile.modelData.name
+                                        textFormat: Text.PlainText
+                                        font.family: win.uiFont
+                                        font.pixelSize: win.px12
+                                        font.weight: Font.Medium
+                                        color: win.textHell
+                                    }
+                                    QQC2.Label {
+                                        Layout.fillWidth: true
+                                        text: lizenzZeile.modelData.by
+                                        textFormat: Text.PlainText
+                                        elide: Text.ElideRight
+                                        font.family: win.uiFont
+                                        font.pixelSize: win.px12
+                                        color: win.textSecondary
+                                    }
+                                    QQC2.Label {
+                                        text: lizenzZeile.modelData.license
+                                        textFormat: Text.PlainText
+                                        font.family: win.uiFont
+                                        font.pixelSize: win.px12
+                                        color: win.textSecondary
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-
-                Kirigami.Separator { Layout.fillWidth: true }
-
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    text: win.trad("A community fork of Fenestra “This PC” by naykkalak: your folders, drives, network locations, printers and devices in one window for KDE Plasma.")
-                }
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    text: win.trad("Author: {author}").replace("{author}", aboutInfo.auteur)
-                }
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    visible: aboutInfo.licence !== ""
-                    text: win.trad("License: {license}").replace("{license}", aboutInfo.licence)
-                }
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    opacity: 0.75
-                    text: win.trad("This software is neither affiliated with nor endorsed by Microsoft Corporation. Windows is a trademark of Microsoft Corporation.")
-                }
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    opacity: 0.75
-                    text: win.trad("Command bar icons: Fluent UI System Icons, © Microsoft Corporation, MIT license.")
-                }
-
-                Kirigami.Separator { Layout.fillWidth: true }
-
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    font: win.badgeFont
-                    opacity: 0.75
-                    text: "Qt " + aboutInfo.qt + " · PyQt6 " + aboutInfo.pyqt + " · Python " + aboutInfo.python
+                    Rectangle {
+                        Layout.fillWidth: true
+                        visible: aboutDialog.lizenzOffen
+                        implicitHeight: Math.round(220 * win.fontGrow)
+                        radius: 10
+                        color: win.groundColor
+                        border.width: 1
+                        border.color: win.hairline
+                        onVisibleChanged: if (visible) Qt.callLater(ueberZeigen)
+                        function ueberZeigen() {   // der Text steht unter der Liste : ins Bild rollen
+                            const fl = ueberScroll.contentItem as Flickable
+                            if (fl)
+                                fl.contentY = Math.max(0, Math.min(fl.contentHeight - fl.height, y - 30))
+                        }
+                        QQC2.ScrollView {
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            contentWidth: availableWidth
+                            QQC2.Label {
+                                objectName: "aboutLicenseText"
+                                width: parent ? parent.width - 14 : 0
+                                text: aboutDialog.lizenzOffen ? aboutDialog.lizenz : ""
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                font.family: win.uiFont
+                                font.pixelSize: win.px12
+                                color: win.textSecondary
+                            }
+                        }
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 2
+                        wrapMode: Text.Wrap
+                        font.family: win.uiFont
+                        font.pixelSize: win.px11
+                        color: win.textTertiary
+                        text: win.trad("This software is neither affiliated with nor endorsed by Microsoft Corporation. Windows is a trademark of Microsoft Corporation.")
+                    }
                 }
             }
         }
@@ -12109,7 +12668,55 @@ QQC2.ApplicationWindow {
                     width: setScroll.width - Math.max(16, Math.ceil(setScroll.QQC2.ScrollBar.vertical.implicitWidth) + 6)   // immer frei : kein Umbruch, wenn die Leiste erscheint
                     spacing: 8
 
-                    // 1 · Darstellung
+                    // 1 · Farben (wie in Flux, Flusel und TaskDeck)
+                    SectionLabel { text: win.trad("Design") }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Repeater {
+                            model: [{ code: "system", name: win.trad("System") }, { code: "light", name: win.trad("Light") },
+                                    { code: "dark", name: win.trad("Dark") }]
+                            delegate: WahlChip {
+                                required property var modelData
+                                objectName: "setDesign_" + modelData.code
+                                text: modelData.name
+                                gewaehlt: backend.appearance === modelData.code
+                                onClicked: backend.setAppearance(modelData.code)
+                            }
+                        }
+                    }
+                    SectionLabel { text: win.trad("Color theme"); Layout.topMargin: 4 }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Repeater {
+                            model: [{ code: "aurora", name: win.trad("Aurora") }, { code: "ocean", name: win.trad("Ocean") },
+                                    { code: "forest", name: win.trad("Forest") }, { code: "amber", name: win.trad("Amber") },
+                                    { code: "rose", name: win.trad("Rose") }, { code: "desktop", name: win.trad("Desktop") }]
+                            delegate: WahlChip {
+                                required property var modelData
+                                objectName: "setTheme_" + modelData.code
+                                text: modelData.name
+                                gewaehlt: backend.colorTheme === modelData.code
+                                punkte: {
+                                    const stand = backend.themeTones   // neu lesen, wenn sich die Farben von Plasma ändern
+                                    return backend.tonesOf(modelData.code, win.darkTheme)
+                                }
+                                onClicked: backend.setColorTheme(modelData.code)
+                            }
+                        }
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font: win.kvLabelFont
+                        color: win.textSecondary
+                        text: win.trad("“System” with “Desktop” uses the colors of your Plasma desktop.")
+                    }
+
+                    Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }
+
+                    // 2 · Darstellung
                     SectionLabel { text: win.trad("Appearance") }
                     RowLayout {
                         Layout.fillWidth: true
@@ -12285,13 +12892,13 @@ QQC2.ApplicationWindow {
 
                     Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }
 
-                    // 2 · Warnschwelle (derselbe Baustein steht im kleinen Fenster unter der Pille)
+                    // 3 · Warnschwelle (derselbe Baustein steht im kleinen Fenster unter der Pille)
                     SectionLabel { text: win.trad("Warning threshold for free space") }
                     WarnSchwelle { Layout.fillWidth: true }
 
                     Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }
 
-                    // 3 · Benachrichtigungen
+                    // 4 · Benachrichtigungen
                     SectionLabel { text: win.trad("Notifications") }
                     QQC2.Switch {
                         id: setNotify
@@ -15392,9 +15999,10 @@ QQC2.ApplicationWindow {
 
 
 APP_VERSION = '3.1.4'
-APP_AUTEUR = """Original Copyright (C) 2026 naykkalak
-Modified and maintained by Christian (2026), with help from his son Leon"""
-APP_LICENCE = 'GPL-3.0-or-later'
+APP_WEBSITE = "https://www.elbecode.dev"
+APP_MAIL = "hallo@elbecode.dev"
+APP_REPOSITORY = "https://github.com/elbecode-dev/DriveDeck"
+APP_KAFFEE = "https://buymeacoffee.com/elbecode"
 
 
 def app_icon_pfad():
@@ -15472,13 +16080,35 @@ def _in_zwischenablage(text):
         ablage.setText(text)
 
 
+def lizenztext():
+    """Die mitgelieferten Lizenztexte zum Lesen : harte Zeilenumbrüche innerhalb eines Absatzes entfallen."""
+    texte = []
+    for name in (os.path.join("icons", "LICENSE-Fluent-UI-System-Icons.txt"), "COPYING"):
+        for ordner in (SCRIPT_DIR, DATA_DIR):
+            text = _lire_texte(os.path.join(ordner, name))
+            if text:
+                titel = "Fluent UI System Icons\n\n" if name != "COPYING" else ""
+                texte.append(titel + "\n\n".join(" ".join(z.strip() for z in absatz.splitlines()) for absatz in re.split(r"\n\s*\n", text.strip())))
+                break
+    return "\n\n\n".join(texte)
+
+
 def about_info():
     """Informations affichées par « À propos de DriveDeck »."""
     from PyQt6.QtCore import PYQT_VERSION_STR, QT_VERSION_STR
     icone = app_icon_pfad()
-    return {"version": APP_VERSION, "auteur": APP_AUTEUR, "licence": {"GPL-3.0-or-later": tr("GPL-3.0 or later"), "GPL-3.0-only": tr("GPL-3.0 only")}.get(APP_LICENCE, APP_LICENCE),   # licenceTraduite
-            "qt": QT_VERSION_STR, "pyqt": PYQT_VERSION_STR,
-            "python": "%d.%d.%d" % sys.version_info[:3],
+    gpl = tr("GPL-3.0 or later")
+    lizenzen = [("DriveDeck " + APP_VERSION, "© 2026 Christian (elbecode-dev)", gpl),
+                ("Fenestra “This PC” 1.1", "© 2026 naykkalak", gpl),
+                ("Fluent UI System Icons", "© 2020 Microsoft Corporation", "MIT"),
+                ("Qt " + QT_VERSION_STR, "The Qt Company", "LGPL-3.0"),
+                ("PyQt6 " + PYQT_VERSION_STR, "Riverbank Computing", "GPL-3.0"),
+                ("Kirigami, qqc2-desktop-style", "KDE", "LGPL"),
+                ("Python %d.%d.%d" % sys.version_info[:3], "Python Software Foundation", "PSF-2.0")]
+    if HAS_NUMPY:
+        lizenzen.append(("NumPy", "NumPy Developers", "BSD-3-Clause"))
+    return {"version": APP_VERSION, "website": APP_WEBSITE, "mail": APP_MAIL, "repository": APP_REPOSITORY, "coffee": APP_KAFFEE,
+            "licenses": [{"name": n, "by": von, "license": lizenz} for n, von, lizenz in lizenzen],
             "icon": ("file://" + icone) if icone else ""}
 
 
@@ -15719,6 +16349,7 @@ def main():
     if _HASH_SEED_EIGEN:   # Qt hat den Startwert gelesen : gestartete Programme sollen ihn nicht erben
         os.environ.pop("QT_HASH_SEED", None)
     _profil("QApplication")
+    _PLASMA_DUNKEL[0] = app.palette().window().color().lightnessF() < 0.5
     ui_schrift, mono_schrift = schriften_aufloesen()
     if ui_schrift:   # globale Standardschrift ; die Größe bleibt die des Systems
         grundschrift = app.font()

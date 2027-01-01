@@ -19,9 +19,6 @@ msgstr "1 个更新"
 msgid "192.168.1.10, nas-name or smb://..."
 msgstr "192.168.1.10、NAS 名称或 smb://..."
 
-msgid "A community fork of Fenestra “This PC” by naykkalak: your folders, drives, network locations, printers and devices in one window for KDE Plasma."
-msgstr "由 naykkalak 开发的 Fenestra“此电脑”的社区分支：在 KDE Plasma 的一个窗口中查看你的文件夹、驱动器、网络位置、打印机和设备。"
-
 msgid "ADF duplex"
 msgstr "ADF 双面"
 
@@ -61,6 +58,9 @@ msgstr "即将用满"
 msgid "Always use the compact toolbar"
 msgstr "始终使用紧凑工具栏"
 
+msgid "Amber"
+msgstr "琥珀"
+
 msgid "Analyze storage"
 msgstr "分析存储空间"
 
@@ -79,8 +79,8 @@ msgstr "音频子系统"
 msgid "Audio, input and USB"
 msgstr "音频、输入和 USB"
 
-msgid "Author: {author}"
-msgstr "作者: {author}"
+msgid "Aurora"
+msgstr "极光"
 
 msgid "Available"
 msgstr "可用"
@@ -127,8 +127,14 @@ msgstr "构建"
 msgid "Built-in"
 msgstr "内置"
 
+msgid "Buy me a coffee"
+msgstr "请我喝杯咖啡"
+
 msgid "CD/DVD Drive"
 msgstr "CD/DVD 驱动器"
+
+msgid "Color theme"
+msgstr "颜色主题"
 
 msgid "CPU & Board"
 msgstr "CPU 和主板"
@@ -214,9 +220,6 @@ msgstr "点击复制"
 msgid "Close"
 msgstr "关闭"
 
-msgid "Command bar icons: Fluent UI System Icons, © Microsoft Corporation, MIT license."
-msgstr "命令栏图标: Fluent UI System Icons,© Microsoft Corporation,MIT 许可证。"
-
 msgid "Compatibility profile"
 msgstr "兼容性配置文件"
 
@@ -285,6 +288,12 @@ msgstr "自定义应用程序名称(例如 此电脑、CyberDeck)"
 
 msgid "Cyan"
 msgstr "青色"
+
+msgid "Dark"
+msgstr "深色"
+
+msgid "Design"
+msgstr "模式"
 
 msgid "DNS servers"
 msgstr "DNS 服务器"
@@ -376,6 +385,9 @@ msgstr "DriveDeck 会在所有支持的已挂载驱动器上运行“fstrim”�
 msgid "Driver"
 msgstr "驱动程序"
 
+msgid "E-mail"
+msgstr "电子邮件"
+
 msgid "Eject"
 msgstr "弹出"
 
@@ -445,6 +457,9 @@ msgstr "找不到文件夹"
 msgid "Folders ({n})"
 msgstr "文件夹({n})"
 
+msgid "Forest"
+msgstr "森林"
+
 msgid "Free"
 msgstr "可用"
 
@@ -453,9 +468,6 @@ msgstr "可用: {size}"
 
 msgid "GB"
 msgstr "GB"
-
-msgid "GPL-3.0 only"
-msgstr "仅 GPL-3.0"
 
 msgid "GPL-3.0 or later"
 msgstr "GPL-3.0 或更高版本"
@@ -492,6 +504,9 @@ msgstr "HDD"
 
 msgid "Health"
 msgstr "健康状况"
+
+msgid "Hide license text"
+msgstr "隐藏许可证文本"
 
 msgid "Hide serial number"
 msgstr "隐藏序列号"
@@ -556,8 +571,11 @@ msgstr "L1 指令"
 msgid "L3 cache"
 msgstr "L3 缓存"
 
-msgid "License: {license}"
-msgstr "许可证: {license}"
+msgid "Licenses"
+msgstr "许可证"
+
+msgid "Light"
+msgstr "浅色"
 
 msgid "Light cyan"
 msgstr "浅青色"
@@ -594,6 +612,9 @@ msgstr "位置不可用"
 
 msgid "MAC address"
 msgstr "MAC 地址"
+
+msgid "Made by Christian (elbecode-dev) with help from his son Leon, based on Fenestra “This PC” by naykkalak."
+msgstr "由 Christian (elbecode-dev) 在儿子 Leon 的帮助下制作，基于 naykkalak 的 Fenestra “This PC”。"
 
 msgid "Magenta"
 msgstr "品红色"
@@ -759,6 +780,9 @@ msgstr "通知"
 
 msgid "Notifications are working."
 msgstr "通知工作正常。"
+
+msgid "Ocean"
+msgstr "海洋"
 
 msgid "Offline"
 msgstr "脱机"
@@ -982,6 +1006,9 @@ msgstr "还原"
 msgid "Right now"
 msgstr "当前"
 
+msgid "Rose"
+msgstr "玫瑰"
+
 msgid "Running"
 msgstr "运行中"
 
@@ -1002,6 +1029,9 @@ msgstr "SATA 链路"
 
 msgid "SD card"
 msgstr "SD 卡"
+
+msgid "Show license text"
+msgstr "显示许可证文本"
 
 msgid "SMART health"
 msgstr "SMART 健康状况"
@@ -1378,9 +1408,6 @@ msgstr "显存类型"
 msgid "Vendor"
 msgstr "供应商"
 
-msgid "Version {version} · Plasma version"
-msgstr "版本 {version} · Plasma 版"
-
 msgid "Videos"
 msgstr "视频"
 
@@ -1404,6 +1431,9 @@ msgstr "警告阈值…"
 
 msgid "Wear"
 msgstr "磨损"
+
+msgid "Website"
+msgstr "网站"
 
 msgid "When a drive falls below the warning threshold or reports a SMART warning – at most once per drive and session."
 msgstr "当驱动器低于警告阈值或报告 SMART 警告时通知 – 每个驱动器每次会话最多一次。"
@@ -1656,3 +1686,9 @@ msgstr "{d} 天 {h} 小时 {m} 分"
 
 msgid "{h} h {m} min"
 msgstr "{h} 小时 {m} 分"
+
+msgid "“System” with “Desktop” uses the colors of your Plasma desktop."
+msgstr "“系统”搭配“桌面”时使用 Plasma 桌面的颜色。"
+
+msgid "Your folders, drives, network locations, printers and devices in one window for KDE Plasma."
+msgstr "您的文件夹、驱动器、网络位置、打印机和设备，尽在 KDE Plasma 的一个窗口中。"
