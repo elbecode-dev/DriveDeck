@@ -78,6 +78,21 @@ def split(left, right, target):
     save(result, target)
 
 
+def grid(pictures, target):
+    """Four windows in two rows, at half size."""
+    images = [QImage(p) for p in pictures]
+    w, h, gap = images[0].width() // 2, images[0].height() // 2, 16
+    result = QImage(2 * w + gap, 2 * h + gap, QImage.Format.Format_ARGB32_Premultiplied)
+    result.fill(0)
+    p = QPainter(result)
+    for i, image in enumerate(images):
+        p.drawImage((i % 2) * (w + gap), (i // 2) * (h + gap),
+                    image.scaled(w, h, transformMode=Qt.TransformationMode.SmoothTransformation))
+    p.end()
+    save(result, target)
+
+
+THEMES = (("aurora", "dark"), ("forest", "light"), ("amber", "dark"), ("rose", "dark"))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 app = QGuiApplication(sys.argv[:1])
 WIDE = ("--size", "1780x880")
@@ -96,10 +111,14 @@ for lang in ("en_US", "de_DE"):
                     pool.submit(take, raw("compact"), lang, "--size", "1180x860"),
                     pool.submit(take, raw("properties"), lang, "--size", "1400x1150", "--select", "--open", "properties",
                                 how="--dialog-shot"),
-                    pool.submit(take, raw("settings"), lang, "--size", "1400x1150", "--open", "settings", how="--dialog-shot")]
+                    pool.submit(take, raw("settings"), lang, "--size", "1400x1250", "--open", "settings", how="--dialog-shot")]
+            jobs += [pool.submit(take, raw(theme), lang, *WIDE,
+                                 'backend.setColorTheme("%s") || backend.setAppearance("%s") || 0' % (theme, design), how="--steps")
+                     for theme, design in THEMES]
             for job in jobs:
                 job.result()
         split(raw("dark"), raw("light"), os.path.join(target, "hero.webp"))
+        grid([raw(theme) for theme, _design in THEMES], os.path.join(target, "themes.webp"))
         for name in ("main", "light", "compact", "properties", "settings"):
             save(QImage(raw(name)), os.path.join(target, name + ".webp"))
         # Details for the small pictures: source, x, y, width, height

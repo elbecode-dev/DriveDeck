@@ -10,7 +10,9 @@ hidden and everything else works).
 
 ---
 
-## Unreleased
+## 3.2.0 – 2027-01-02
+
+Pick your colors: themes as in the sister apps, and a new "About" dialog.
 
 ### Added
 - **Color themes** in the settings, as in Flux, Flusel and TaskDeck: *Design* (System, Light, Dark) and *Color theme* (Aurora,

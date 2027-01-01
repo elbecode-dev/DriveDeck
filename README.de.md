@@ -94,6 +94,13 @@ Manche werden bei 50 % nervös. Andere nennen 3 GB frei „reichlich“. Stell d
 
 </div>
 
+### 🎨 Frische Farbe an die Wände
+
+<div align="center">
+<img src="docs/images/de/themes.webp" width="820" alt="Das Hauptfenster in vier Farbthemen: Aurora, Wald, Bernstein und Rose"><br>
+<sub>Aurora, Wald, Bernstein und Rose. Gestrichen wird mit einem Klick, nichts tropft, und die Nachbarn (deine anderen Programme) behalten ihre Farben.</sub>
+</div>
+
 ### ☀️ Für Leute, die die Vorhänge aufmachen
 
 <div align="center">
@@ -103,16 +110,17 @@ Manche werden bei 50 % nervös. Andere nennen 3 GB frei „reichlich“. Stell d
 
 ## 🆕 Frisch gestrichen
 
-**3.1.4** ist die aktuelle Version:
+**3.2.0** ist die aktuelle Version:
 
-- 👂 **Die Seitenleiste hört jetzt zu:** Klick dort auf ein schlafendes Laufwerk, und der Inspector bietet *Einbinden* an; Rechtsklick und Doppelklick gehen auch.
-- 💤 **Und wieder ab ins Bett:** *Aushängen* steht jetzt ebenfalls im Rechtsklickmenü der Seitenleiste.
+- 🎨 **Ein Farbkasten ist eingezogen:** hell oder dunkel, in Aurora, Ozean, Wald, Bernstein oder Rose. Oder einfach wie bisher in den Farben deines Plasma-Desktops.
+- 💌 **Eine neue Visitenkarte:** Im Über-Dialog stehen jetzt Website, E-Mail, GitHub, Kaffee und alle Lizenzen, und zwar im Sonntagsanzug.
 
 <details>
 <summary><b>Was davor geschah</b></summary>
 
 <br>
 
+- **3.1.4** hat der Seitenleiste das Zuhören beigebracht: Laufwerke lassen sich auch dort ein- und aushängen.
 - **3.1.3** startete schneller, brauchte rund ein Drittel weniger Prozessorzeit und kurierte den Schluckauf der Live-Diagramme.
 - **3.1.2** hat der Warnschwelle ein eigenes kleines Fenster spendiert.
 - **3.1.1** hat 20 Fehler aus einer großen Prüfung behoben, darunter beim sicheren Entfernen von Laufwerken mit mehreren Partitionen, und alles per Tastatur erreichbar gemacht.

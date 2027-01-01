@@ -94,6 +94,13 @@ Some people get nervous at 50 %. Others call 3 GB free "plenty". Set the slider 
 
 </div>
 
+### 🎨 A fresh coat of paint
+
+<div align="center">
+<img src="docs/images/en/themes.webp" width="820" alt="The main window in four color themes: Aurora, Forest, Amber and Rose"><br>
+<sub>Aurora, Forest, Amber and Rose. Painting takes one click, nothing drips, and the neighbors (your other programs) keep their colors.</sub>
+</div>
+
 ### ☀️ For people who open the curtains
 
 <div align="center">
@@ -103,16 +110,17 @@ Some people get nervous at 50 %. Others call 3 GB free "plenty". Set the slider 
 
 ## 🆕 Freshly painted
 
-**3.1.4** is the current version:
+**3.2.0** is the current version:
 
-- 👂 **The sidebar listens now:** click a sleeping drive there and the inspector offers *Mount*; right-click and double-click work too.
-- 💤 **And back to bed:** *Unmount* is in the sidebar's right-click menu as well.
+- 🎨 **A paint box moved in:** light or dark, in Aurora, Ocean, Forest, Amber or Rose. Or simply the colors of your Plasma desktop, as before.
+- 💌 **A new business card:** the "About" dialog now has website, e-mail, GitHub, coffee and every license, all in its Sunday best.
 
 <details>
 <summary><b>What happened before that</b></summary>
 
 <br>
 
+- **3.1.4** taught the sidebar to listen: drives can be mounted and unmounted there too.
 - **3.1.3** started faster, needed about a third less processor time and cured the live graphs of their hiccups.
 - **3.1.2** gave the warning threshold its own small window.
 - **3.1.1** fixed 20 bugs from a big audit, including safer removal of drives with several partitions, and made everything reachable by keyboard.

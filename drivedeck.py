@@ -7369,13 +7369,13 @@ QQC2.ApplicationWindow {
         id: cap
         property real anteil: 0
         property int stufe: 0
-        property bool ebene: false   // in scrollenden Dialogen : Qt lässt einen Verlauf, der außerhalb beginnt, sonst als Rest stehen
+        property bool ebene: false   // in scrollenden Dialogen : Qt lässt einen Verlauf, der außerhalb beginnt, sonst als Rest stehen ; dafür ohne Leuchten
         implicitHeight: 4
         radius: height / 2
+        layer.enabled: cap.ebene
         color: Qt.alpha(Kirigami.Theme.textColor, 0.10)   // Spur
         Item {
             id: capFill
-            layer.enabled: cap.ebene
             z: 1
             property real gezeigt: 0
             property bool gleiten: true   // unter 1 px springt der Balken : sonst 600 ms neu zeichnen für nichts Sichtbares
@@ -7411,7 +7411,7 @@ QQC2.ApplicationWindow {
         MultiEffect {   // Leuchten : weicher Schein um den gefüllten Teil, über der Spur, unter der Füllung
             anchors.fill: capFill
             source: capFill
-            visible: win.effekte && capFill.width > 2 && opacity > 0
+            visible: !cap.ebene && win.effekte && capFill.width > 2 && opacity > 0
             autoPaddingEnabled: false
             paddingRect: Qt.rect(24, 24, 24, 24)
             blurEnabled: true
@@ -15998,7 +15998,7 @@ QQC2.ApplicationWindow {
 """
 
 
-APP_VERSION = '3.1.4'
+APP_VERSION = '3.2.0'
 APP_WEBSITE = "https://www.elbecode.dev"
 APP_MAIL = "hallo@elbecode.dev"
 APP_REPOSITORY = "https://github.com/elbecode-dev/DriveDeck"

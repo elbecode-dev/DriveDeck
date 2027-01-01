@@ -7,6 +7,12 @@ Newest first. Every change in detail is in the [CHANGELOG](../CHANGELOG.md), the
 
 ## Highlights since 2.6
 
+**3.2.0**
+
+- 🎨 **Color themes:** light, dark or like the system, with Aurora, Ocean, Forest, Amber, Rose or the accent color of Plasma.
+  Everything changes at once, and your system settings stay untouched.
+- 💌 **New "About" dialog:** website, e-mail, GitHub, a coffee corner and all licenses with their full texts.
+
 **3.1.4**
 
 - 🔌 **Mount from the sidebar:** a click on an unmounted drive shows it in the inspector with its *Mount* button, and right-click
@@ -107,6 +113,11 @@ Newest first. Every change in detail is in the [CHANGELOG](../CHANGELOG.md), the
 - 🚀 **About twice as fast to start:** cached interface, scans after the first frame, dialogs created on demand.
 
 ## Release history
+
+### 3.2.0 – 2027-01-02
+
+Color themes in the settings (design and color theme, as in Flux, Flusel and TaskDeck) and a new "About" dialog with links and all
+licenses.
 
 ### 3.1.4 – 2027-01-01
 
