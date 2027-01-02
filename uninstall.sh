@@ -15,6 +15,7 @@ for arg in "$@"; do
 done
 
 DATA="$HOME/.local/share/drivedeck"
+[ -f "$DATA/start.py" ] && timeout 5 python3 "$DATA/start.py" --quit >/dev/null 2>&1 || true   # ends it if it runs hidden in the background
 rm -f "$HOME/.local/bin/drivedeck.py"
 rm -rf "$DATA/icons" "$DATA/locale" "$DATA/drivedeck.png" "$DATA/drivedeck.svg" "$DATA/start.py" "$DATA/COPYING"
 find "$HOME/.local/share/icons/hicolor" \( -name drivedeck.png -o -name drivedeck.svg \) -delete 2>/dev/null || true

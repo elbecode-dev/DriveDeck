@@ -12,6 +12,12 @@ hidden and everything else works).
 
 ## Unreleased
 
+### Added
+- **Quick start (optional, off by default):** with "Keep running in the background" in the settings, closing only hides the
+  window, and the next start shows it again at once instead of after about 0.3 seconds. The price is about 100 MB of memory.
+  While hidden, DriveDeck pauses its regular queries, as it does when minimized. Ctrl+Q, logging out and uninstalling end it
+  completely, and after an update the next start uses the new version.
+
 ### Changed
 - **Faster first start after an update:** `install.sh` now translates the interface during the installation (about one second,
   without a window). Before, the first start did this and took about 1.35 instead of 0.3 seconds.

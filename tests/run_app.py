@@ -21,6 +21,7 @@ import tempfile
 TESTS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TESTS)
 HARMLESS = ("Could not find any platform plugin",   # KWindowSystem on the offscreen platform
+            "This plugin does not support raise()",
             "QFont::fromString: Invalid description")
 
 parser = argparse.ArgumentParser()
@@ -39,7 +40,7 @@ parser.add_argument("--icon-theme", help="name of an installed icon theme")
 parser.add_argument("--opengl", action="store_true", help="draw with OpenGL (shadows and effects, for pictures)")
 parser.add_argument("--wait", type=int, default=2500, help="milliseconds to wait after the drives are listed")
 parser.add_argument("--steps", help="""JSON list of steps after the drives are listed: ["key", "Shift+F10"] presses a key,
-                    ["qml", "expression"] evaluates one (results in "steps"), ["shot", "out.png"] saves a picture,
+                    ["qml", "expression"] evaluates one (results in "steps"), ["shot", "out.png"] saves a picture, ["close", ""] closes the window,
                     ["click" | "right" | "double", "item"] uses the mouse in the middle of an item""")
 parser.add_argument("--font-size", type=int, help="size of the system font in points")
 parser.add_argument("--no-animations", action="store_true", help="animation speed \"instant\" as in the system settings")
@@ -154,7 +155,16 @@ class FirstValues(drivedeck.Backend):
 setattr(drivedeck, "Backend", FirstValues)
 
 
+main_window: list = []
+
+
 def window():
+    if not main_window:
+        main_window.append(find_window())
+    return main_window[0]   # also while it is hidden
+
+
+def find_window():
     return next(w for w in QApplication.topLevelWindows() if isinstance(w, QQuickWindow) and w.title() and w.isVisible()
                 and QQmlEngine.contextForObject(w) is not None)
 
@@ -240,6 +250,8 @@ def run_steps(steps):
             button = Qt.MouseButton.RightButton if kind == "right" else Qt.MouseButton.LeftButton
             for action in ("mouseClick", "mouseDClick") if kind == "double" else ("mouseClick",):
                 getattr(QTest, action)(window(), button, Qt.KeyboardModifier.NoModifier, QPoint(round(x), round(y)))
+        elif kind == "close":   # like the button in the title bar
+            window().close()
         elif kind == "shot":
             window().grabWindow().save(value)
     except Exception as error:

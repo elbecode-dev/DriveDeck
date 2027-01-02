@@ -4,6 +4,7 @@ import configparser
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,53 @@ from support import ROOT, load_app
 
 app = load_app()
 GIB = 1024 ** 3
+
+
+class RunningInstance(unittest.TestCase):
+    def test_answers(self):
+        new, old = (lambda: False), (lambda: True)
+        for line, hidden, outdated, expected in (
+                ("raise abc", False, new, ("ok", "raise abc")), ("raise", True, new, ("ok", "raise ")), ("", False, new, ("ok", "raise ")),
+                ("raise abc", True, old, ("old", "quit")), ("raise abc", False, old, ("ok", "raise abc")),
+                ("quit", True, new, ("old", "quit")), ("quit", False, new, ("ok", ""))):
+            self.assertEqual(app.instanz_befehl(line + "\n", hidden, outdated), expected, (line, hidden))
+
+    def test_hidden_window_searches_nothing_in_the_network(self):
+        for loop, work in (("_updateLoop", (app.subprocess, "run")), ("_scanLoop", (app, "detecter_scanners"))):
+            end = mock.Mock()
+            end.wait.return_value = False
+            end.is_set.side_effect = [False, True]   # the program ends while the loop is paused
+            backend = mock.Mock()
+            backend._bereit.return_value = True
+            with mock.patch.object(app, "_ENDE", end), mock.patch.object(app.shutil, "which", return_value="x"), \
+                    mock.patch.object(*work) as called:
+                getattr(app.Backend, loop)(backend)
+            backend._bereit.assert_called_once_with()
+            called.assert_not_called()
+
+    def test_starter_asks_the_running_program_first(self):
+        folder = tempfile.mkdtemp(prefix="dd-")
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        program = os.path.join(folder, "program.py")
+        with open(program, "w", encoding="utf-8") as f:
+            f.write("print('started')\n")
+        env = dict(os.environ, TMPDIR=folder, HOME=folder, XDG_ACTIVATION_TOKEN="token")
+        env.pop("DRIVEDECK_MULTI", None)
+
+        def launch():
+            return subprocess.Popen([sys.executable, os.path.join(ROOT, "assets", "start.py"), program], env=env,
+                                    stdout=subprocess.PIPE, text=True)
+        self.assertEqual(launch().communicate(timeout=20)[0], "started\n")   # nothing is running
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(os.path.join(folder, "drivedeck-%d" % os.getuid()))
+            server.listen()
+            server.settimeout(20)
+            for answer, expected in ((b"ok\n", ""), (b"", ""), (b"old\n", "started\n")):
+                process = launch()
+                with server.accept()[0] as connection:
+                    self.assertEqual(connection.recv(100), b"raise token\n")
+                    connection.sendall(answer)
+                self.assertEqual(process.communicate(timeout=20)[0], expected, answer)
 
 
 class ColorThemes(unittest.TestCase):

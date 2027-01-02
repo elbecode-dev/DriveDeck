@@ -216,7 +216,7 @@ Most USB enclosures only reveal it to an administrator. Select the drive and cli
 It is made for KDE Plasma 6, and that is the only place where we test it.
 
 **Does it keep running when I close it?**<br>
-No. Closed is closed.
+Only if you want it to. Normally, closed is closed. With "Keep running in the background" in the settings, DriveDeck just takes a nap behind the curtain: it opens again at once, but keeps about 100 MB of memory as a pillow. <kbd>Ctrl</kbd>+<kbd>Q</kbd> sends it home for good.
 
 **Does it help me plug in USB sticks the right way round?**<br>
 We are engineers, not magicians.
@@ -233,6 +233,7 @@ We are engineers, not magicians.
 | <kbd>Ctrl</kbd>+<kbd>I</kbd> | Show or hide the inspector on the right |
 | <kbd>Ctrl</kbd>+<kbd>F</kbd> | Search in the system information |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd> | Settings |
+| <kbd>Ctrl</kbd>+<kbd>Q</kbd> | Quit, really |
 | <kbd>Esc</kbd> | Clear the selection, close the dialog, take a deep breath |
 
 ## 🛠️ Lend a hand

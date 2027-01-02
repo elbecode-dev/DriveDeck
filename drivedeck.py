@@ -1715,6 +1715,7 @@ def lade_einstellungen():
             "color_theme": data.get("color_theme") if data.get("color_theme") in FARBTHEMEN else "desktop",   # Farben von Plasma oder ein eigenes Thema
             "custom_name": name_begrenzen(data.get("custom_name", "")),
             "compact_toolbar": data.get("compact_toolbar") is True,   # immer die kompakte Leiste (sonst nur, wenn das Ribbon nicht passt)
+            "keep_running": data.get("keep_running") is True,   # Warmstart : Schließen versteckt nur ; bewusst einschalten
             "notifications": data.get("notifications") is True,   # Desktop-Benachrichtigungen (Warnschwelle, SMART) : bewusst einschalten
             # Live-Anzeigen (Issue #4) : standardmäßig an, abschaltbar
             "title_monitor": data.get("title_monitor") is not False,   # CPU, RAM und Netz im Titelbalken
@@ -5047,6 +5048,7 @@ class Backend(QObject):
     tempUpdated = pyqtSignal(dict)
     dirsListed = pyqtSignal(str, list)
     ioUpdated = pyqtSignal(dict)
+    keepRunningChanged = pyqtSignal()
     raiseRequested = pyqtSignal()   # ein zweiter Start soll das vorhandene Fenster nach vorn holen
     pinsUpdated = pyqtSignal(int, list)
     statsChanged = pyqtSignal()
@@ -5443,6 +5445,8 @@ class Backend(QObject):
         if _ENDE.wait(10) or not shutil.which("checkupdates"):
             return
         while not _ENDE.is_set():
+            if self._bereit() and _ENDE.is_set():   # versteckt oder minimiert : nichts im Netz suchen
+                break
             try:
                 r = subprocess.run(["checkupdates"], capture_output=True, text=True, timeout=180)
                 if r.returncode in (0, 2):   # 0 : Liste der Updates, 2 : keine
@@ -6066,6 +6070,23 @@ class Backend(QObject):
             if ja:   # gleich prüfen : die Listen ändern sich evtl. lange nicht
                 self._warnungenPruefen(list(self._disks) + list(self._networks))
 
+    @pyqtProperty(bool, notify=keepRunningChanged)
+    def keepRunning(self):
+        """Nach dem Schließen versteckt weiterlaufen (Warmstart) ; aus : Schließen beendet das Programm."""
+        return self._einst["keep_running"]
+
+    @pyqtSlot(bool)
+    def setKeepRunning(self, ja):
+        if bool(ja) != self._einst["keep_running"]:
+            self._einst["keep_running"] = bool(ja)
+            self._verzoegert("einst", lambda: speichere_einstellungen(dict(self._einst)))
+            self.keepRunningChanged.emit()
+
+    @pyqtSlot(bool)
+    def setHidden(self, ja):
+        """Ohne sichtbares Fenster darf Qt das Programm nicht von selbst beenden."""
+        QApplication.setQuitOnLastWindowClosed(not ja)
+
     @pyqtSlot()
     def sendTestNotification(self):
         def senden():
@@ -6345,6 +6366,8 @@ class Backend(QObject):
         # installée et qu'aucun scanner n'a répondu, on réessaie chaque minute (10 fois au plus).
         essais_rapides = 0
         while not _ENDE.is_set():
+            if self._bereit() and _ENDE.is_set():   # versteckt oder minimiert : nichts im Netz suchen
+                break
             delai = 600
             try:
                 trouves = detecter_scanners()
@@ -7137,7 +7160,25 @@ QQC2.ApplicationWindow {
     minimumHeight: 520
     height: Math.max(520, winInit.h > 0 ? winInit.h : 584)
     // fenetreMemo : la taille est enregistrée à la fermeture (visibility 4 = fenêtre agrandie)
-    onClosing: backend.saveWindow(win.width, win.height, win.visibility === 4)
+    // Warmstart (Einstellung, sonst aus) : das Schließen-Kreuz versteckt das Fenster nur ; Strg+Q, Abmelden und SIGTERM beenden immer
+    property bool ganzBeenden: false
+    property bool warMaximiert: false
+    onClosing: (ereignis) => {
+        backend.saveWindow(win.width, win.height, win.visibility === 4)
+        if (!backend.keepRunning || win.ganzBeenden)
+            return
+        ereignis.accepted = false
+        win.warMaximiert = win.visibility === 4
+        backend.setHidden(true)
+        if (hwWinLoader.item !== null)
+            (hwWinLoader.item as Window).close()
+        win.hide()
+    }
+    function beenden() {
+        win.ganzBeenden = true
+        backend.setHidden(false)
+        win.close()
+    }
     // fensterAktiv : 0 = versteckt, 3 = minimiert -> Hintergrundabfragen ruhen, Endlos-Animationen stehen still
     readonly property bool fensterAktiv: win.visibility !== 0 && win.visibility !== 3
     // direkt aus visibility : die Property fensterAktiv ist beim Auslösen dieses Handlers noch nicht nachgezogen (Startfehler rc4)
@@ -10246,7 +10287,7 @@ QQC2.ApplicationWindow {
     Shortcut {
         sequence: "Ctrl+Q"
         context: Qt.ApplicationShortcut
-        onActivated: win.close()
+        onActivated: win.beenden()
     }
     Shortcut {
         sequence: "Ctrl+I"
@@ -10743,8 +10784,11 @@ QQC2.ApplicationWindow {
     Connections {
         target: backend
         function onRaiseRequested() {   // zweiter Start : vorhandenes Fenster zeigen (3 = minimiert)
-            if (win.visibility === 3 || !win.visible)
+            if (!win.visible && win.warMaximiert)
+                win.showMaximized()
+            else if (win.visibility === 3 || !win.visible)
                 win.showNormal()
+            backend.setHidden(false)
             win.raise()
             win.requestActivate()
         }
@@ -12818,7 +12862,7 @@ QQC2.ApplicationWindow {
                             onClicked: {
                                 backend.requestRestart()
                                 settingsDialog.close()
-                                win.close()
+                                win.beenden()
                             }
                         }
                     }
@@ -12898,7 +12942,27 @@ QQC2.ApplicationWindow {
 
                     Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }
 
-                    // 4 · Benachrichtigungen
+                    // 4 · Warmstart
+                    SectionLabel { text: win.trad("Quick start") }
+                    QQC2.Switch {
+                        id: setKeepRunning
+                        objectName: "setKeepRunning"
+                        Layout.fillWidth: true
+                        text: win.trad("Keep running in the background")
+                        checked: backend.keepRunning
+                        onToggled: { backend.setKeepRunning(checked); checked = Qt.binding(function() { return backend.keepRunning }) }
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font: win.kvLabelFont
+                        color: win.textSecondary
+                        text: win.trad("Closing then only hides the window, and DriveDeck opens again at once. This keeps about 100 MB of memory in use. Ctrl+Q quits completely.")
+                    }
+
+                    Hairline { Layout.topMargin: 8; Layout.bottomMargin: 8 }
+
+                    // 5 · Benachrichtigungen
                     SectionLabel { text: win.trad("Notifications") }
                     QQC2.Switch {
                         id: setNotify
@@ -16230,11 +16294,13 @@ def instance_existante(nom):
     sock = QLocalSocket()
     sock.connectToServer(nom)
     if sock.waitForConnected(300):
-        sock.write(b"raise\n")
+        sock.write(("raise %s\n" % os.environ.get("XDG_ACTIVATION_TOKEN", "")).encode("utf-8", "replace"))
         sock.flush()
         sock.waitForBytesWritten(300)
+        sock.waitForReadyRead(500)
+        antwort = bytes(sock.readAll()).strip()
         sock.disconnectFromServer()
-        return True
+        return antwort != b"old"   # « old » : ein verstecktes, inzwischen aktualisiertes DriveDeck macht Platz
     return False
 
 
@@ -16245,8 +16311,34 @@ def schriften_aufloesen():
     return ("Inter" if "Inter" in familien else ""), ("JetBrains Mono" if "JetBrains Mono" in familien else "")
 
 
-def serveur_instance(nom, backend):
-    """Lokaler Server : jeder weitere Start meldet sich hier und beendet sich dann."""
+def programm_stand():
+    """Datum und Größe von DriveDeck, PyQt6 und Qt : ändert sich etwas davon, ist ein versteckt laufendes DriveDeck veraltet."""
+    from PyQt6 import QtCore
+    stand = []
+    for pfad in (os.path.abspath(__file__), QtCore.__file__,
+                 os.path.join(QtCore.QLibraryInfo.path(QtCore.QLibraryInfo.LibraryPath.LibrariesPath), "libQt6Core.so.6")):
+        try:
+            st = os.stat(pfad)
+            stand.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            stand.append(None)
+    return stand
+
+
+def instanz_befehl(zeile, versteckt, veraltet):
+    """Antwort auf eine Zeile am lokalen Socket : (Antwort, Aktion). « raise <Token> » holt das Fenster ; ist es versteckt und das
+    Programm inzwischen aktualisiert, macht es der neuen Fassung Platz (« old »). « quit » beendet nur ein verstecktes DriveDeck."""
+    wort, _, rest = zeile.strip().partition(" ")
+    if wort == "quit":
+        return ("old", "quit") if versteckt else ("ok", "")
+    if versteckt and veraltet():
+        return "old", "quit"
+    return "ok", "raise " + rest.strip()
+
+
+def serveur_instance(nom, backend, versteckt=lambda: False, beenden=lambda: None):
+    """Lokaler Server : jeder weitere Start (auch assets/start.py, noch ohne Qt) meldet sich hier und beendet sich dann."""
+    stand = programm_stand()
     if QLocalServer is None:
         return None
     QLocalServer.removeServer(nom)   # alte Socket-Datei nach einem Absturz
@@ -16260,8 +16352,22 @@ def serveur_instance(nom, backend):
             c = srv.nextPendingConnection()
             if c is None:
                 break
+            zeile = ""
+            if c.canReadLine() or c.waitForReadyRead(200):
+                zeile = bytes(c.readLine(512)).decode("utf-8", "replace")
+            antwort, aktion = instanz_befehl(zeile, versteckt(), lambda: programm_stand() != stand)
+            if aktion == "quit":   # zuerst den Platz freigeben : der neue Start wartet, bis der Socket weg ist
+                srv.close()
+            c.write(antwort.encode("ascii") + b"\n")
+            c.waitForBytesWritten(200)
             c.close()
             c.deleteLater()
+            if aktion == "quit":
+                beenden()
+                return
+            token = aktion.partition(" ")[2]
+            if token:   # Erlaubnis des Starters, das Fenster nach vorn zu holen ; Qt liest sie bei requestActivate()
+                os.putenv("XDG_ACTIVATION_TOKEN", token)   # nicht os.environ : gestartete Programme sollen es nicht erben
             backend.raiseRequested.emit()
 
     srv.newConnection.connect(nouveau)
@@ -16414,7 +16520,9 @@ def main():
     _profil("icon theme, folders")
     backend = Backend(verzoegert=True, stats_vor=stats_vor)   # zeigt die Caches ; die Abfragen starten erst nach dem ersten Bild (siehe unten)
     _profil("backend (caches)")
-    serveur = None if os.environ.get("DRIVEDECK_MULTI") else serveur_instance(nom_instance, backend)   # Referenz halten
+    def versteckt():
+        return bool(engine.rootObjects()) and not app.quitOnLastWindowClosed()
+    serveur = None if os.environ.get("DRIVEDECK_MULTI") else serveur_instance(nom_instance, backend, versteckt, app.quit)   # Referenz halten
     ctx = engine.rootContext()
     if ctx is None:
         print("[drivedeck] loading the QML interface failed")
@@ -16506,13 +16614,21 @@ def main():
         referenzen.append(nachziehen)   # Referenz halten : ein Timer ohne Besitzer würde eingesammelt
         QTimer.singleShot(250, blur_versuchen)
         nach_erstem_bild.append(blur_versuchen)   # das Fenster steht : sofort versuchen, nicht erst nach 250 ms
-    # SIGTERM (kill, Abmelden) und SIGINT (Strg+C) wie das Schließen-Kreuz behandeln : das Fenster schließt, onClosing speichert
+    # SIGTERM (kill, Abmelden) und SIGINT (Strg+C) beenden wie Strg+Q, auch aus dem Hintergrund : das Fenster schließt, onClosing speichert
     # Größe und Zustand, danach läuft der geordnete Abbau unten. Python führt seine Handler erst im nächsten Python-Aufruf aus :
     # ein Socket, in den es jedes Signal schreibt, weckt dafür die Ereignisschleife (kein Timer, im Leerlauf kein Aufwachen).
     hauptfenster = cast(QWindow, engine.rootObjects()[0])
 
+    def ende():
+        if versteckt():   # Größe und Zustand sind schon seit dem Verstecken gespeichert
+            app.quit()
+        else:
+            hauptfenster.setProperty("ganzBeenden", True)
+            hauptfenster.close()
+
     def beenden(*_):
-        QTimer.singleShot(0, hauptfenster.close)
+        QTimer.singleShot(0, ende)
+    app.commitDataRequest.connect(lambda _sitzung: hauptfenster.setProperty("ganzBeenden", True))   # Abmelden (X11) schließt wirklich
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, beenden)
     sig_lesen, sig_schreiben = socket.socketpair()

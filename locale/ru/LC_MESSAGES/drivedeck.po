@@ -1692,3 +1692,12 @@ msgstr "«Система» вместе с «Рабочий стол» испо�
 
 msgid "Your folders, drives, network locations, printers and devices in one window for KDE Plasma."
 msgstr "Ваши папки, диски, сетевые расположения, принтеры и устройства в одном окне для KDE Plasma."
+
+msgid "Quick start"
+msgstr "Быстрый запуск"
+
+msgid "Keep running in the background"
+msgstr "Продолжать работу в фоне"
+
+msgid "Closing then only hides the window, and DriveDeck opens again at once. This keeps about 100 MB of memory in use. Ctrl+Q quits completely."
+msgstr "Тогда при закрытии окно только скрывается, и DriveDeck открывается снова мгновенно. При этом занято около 100 МБ памяти. Ctrl+Q полностью завершает программу."

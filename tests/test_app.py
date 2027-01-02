@@ -173,6 +173,23 @@ class Window(unittest.TestCase):
         self.assertEqual(light, ["#f8fbff", "#0f7b4a", False, "#0f7b4a"])
         self.assertEqual(after, before, "\"System\" with \"Desktop\" must give the colors of Plasma back")
 
+    def test_closing_only_hides_when_the_user_wants_it(self):
+        state = "[win.visible, win.visibility]"
+        result = self.steps([["qml", "backend.keepRunning"], ["qml", "backend.setKeepRunning(true) || 0"], ["qml", "win.openHardware() || 0"],
+                             ["close", ""], ["qml", state], ["qml", "hwWinLoader.item.visible"], ["qml", "backend.raiseRequested() || 0"],
+                             ["qml", state], ["qml", "win.showMaximized() || 0"], ["close", ""], ["qml", state],
+                             ["qml", "backend.raiseRequested() || 0"], ["qml", state]])
+        self.assertIs(result[0], False, "must be off until the user switches it on")
+        self.assertEqual(result[3], [False, 0])
+        self.assertIs(result[4], False)
+        self.assertEqual(result[6], [True, 2])
+        self.assertEqual(result[8], [False, 0])
+        self.assertEqual(result[10], [True, 4], "a maximized window comes back maximized")
+
+    def test_ctrl_q_always_quits(self):
+        report = start("--steps", json.dumps([["qml", "backend.setKeepRunning(true) || 0"], ["key", "Ctrl+Q"], ["qml", "1"], ["qml", "1"]]))
+        self.assertEqual(report["error"], "the application ended on its own")
+
     def test_about_dialog_shows_links_and_licenses(self):
         dialog = "aboutDialogLoader.item"
         fits, _, text, names = self.steps(

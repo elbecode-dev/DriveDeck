@@ -1692,3 +1692,12 @@ msgstr "«Sistema» con «Escritorio» usa los colores de tu escritorio Plasma."
 
 msgid "Your folders, drives, network locations, printers and devices in one window for KDE Plasma."
 msgstr "Tus carpetas, unidades, ubicaciones de red, impresoras y dispositivos en una sola ventana para KDE Plasma."
+
+msgid "Quick start"
+msgstr "Inicio rápido"
+
+msgid "Keep running in the background"
+msgstr "Seguir ejecutándose en segundo plano"
+
+msgid "Closing then only hides the window, and DriveDeck opens again at once. This keeps about 100 MB of memory in use. Ctrl+Q quits completely."
+msgstr "Al cerrar, la ventana solo se oculta y DriveDeck vuelve a abrirse al instante. A cambio, se mantienen ocupados unos 100 MB de memoria. Ctrl+Q cierra por completo."

@@ -276,7 +276,7 @@ timeout 60 python3 "$DATA/start.py" "$BIN/drivedeck.py" --warm-cache >/dev/null 
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true   # let Plasma see the new menu entry and icon
 
 echo "Done. Open \"DriveDeck\" from the application menu or the desktop shortcut."
-echo "If DriveDeck is already running, close it first, otherwise the old version stays open."
+echo "If a DriveDeck window is open, close it first, otherwise the old version stays open."
 echo "Tip: disk temperatures of SATA drives need the kernel module once:  sudo modprobe drivetemp"
 echo "To update later: download the new version (or git pull) and run this script again (your settings are kept)."
 

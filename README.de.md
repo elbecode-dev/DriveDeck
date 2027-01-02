@@ -216,7 +216,7 @@ Die meisten USB-Gehäuse verraten sie nur dem Administrator. Wähl das Laufwerk 
 Es ist für KDE Plasma 6 gemacht, und nur dort testen wir es.
 
 **Läuft es weiter, wenn ich es schließe?**<br>
-Nein. Zu ist zu.
+Nur, wenn du das willst. Normalerweise ist zu auch zu. Mit „Im Hintergrund weiterlaufen“ in den Einstellungen macht DriveDeck nur ein Nickerchen hinter dem Vorhang: Es ist sofort wieder da, behält aber etwa 100 MB Arbeitsspeicher als Kopfkissen. <kbd>Strg</kbd>+<kbd>Q</kbd> schickt es ganz nach Hause.
 
 **Hilft es mir, USB-Sticks richtig herum einzustecken?**<br>
 Wir sind Bastler, keine Zauberer.
@@ -233,6 +233,7 @@ Wir sind Bastler, keine Zauberer.
 | <kbd>Strg</kbd>+<kbd>I</kbd> | Detailspalte rechts ein- oder ausblenden |
 | <kbd>Strg</kbd>+<kbd>F</kbd> | In den Systeminfos suchen |
 | <kbd>Strg</kbd>+<kbd>,</kbd> | Einstellungen |
+| <kbd>Strg</kbd>+<kbd>Q</kbd> | Beenden, und zwar richtig |
 | <kbd>Esc</kbd> | Auswahl aufheben, Dialog schließen, tief durchatmen |
 
 ## 🛠️ Mitmachen

@@ -1692,3 +1692,12 @@ msgstr "‘Systeem’ met ‘Bureaublad’ gebruikt de kleuren van je Plasma-bur
 
 msgid "Your folders, drives, network locations, printers and devices in one window for KDE Plasma."
 msgstr "Je mappen, schijven, netwerklocaties, printers en apparaten in één venster voor KDE Plasma."
+
+msgid "Quick start"
+msgstr "Snel starten"
+
+msgid "Keep running in the background"
+msgstr "Op de achtergrond actief blijven"
+
+msgid "Closing then only hides the window, and DriveDeck opens again at once. This keeps about 100 MB of memory in use. Ctrl+Q quits completely."
+msgstr "Sluiten verbergt dan alleen het venster en DriveDeck opent meteen weer. Hierdoor blijft ongeveer 100 MB geheugen in gebruik. Ctrl+Q sluit volledig af."

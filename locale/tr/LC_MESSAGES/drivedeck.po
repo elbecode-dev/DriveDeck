@@ -1692,3 +1692,12 @@ msgstr "“Sistem” ile “Masaüstü”, Plasma masaüstünüzün renklerini k
 
 msgid "Your folders, drives, network locations, printers and devices in one window for KDE Plasma."
 msgstr "Klasörleriniz, sürücüleriniz, ağ konumlarınız, yazıcılarınız ve aygıtlarınız KDE Plasma için tek bir pencerede."
+
+msgid "Quick start"
+msgstr "Hızlı başlatma"
+
+msgid "Keep running in the background"
+msgstr "Arka planda çalışmaya devam et"
+
+msgid "Closing then only hides the window, and DriveDeck opens again at once. This keeps about 100 MB of memory in use. Ctrl+Q quits completely."
+msgstr "Kapatmak bu durumda yalnızca pencereyi gizler ve DriveDeck anında yeniden açılır. Bu sırada yaklaşık 100 MB bellek kullanılır. Ctrl+Q tamamen kapatır."

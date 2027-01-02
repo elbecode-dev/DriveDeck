@@ -1692,3 +1692,12 @@ msgstr "「系統」搭配「桌面」時使用 Plasma 桌面的色彩。"
 
 msgid "Your folders, drives, network locations, printers and devices in one window for KDE Plasma."
 msgstr "您的資料夾、磁碟機、網路位置、印表機和裝置，盡在 KDE Plasma 的單一視窗中。"
+
+msgid "Quick start"
+msgstr "快速啟動"
+
+msgid "Keep running in the background"
+msgstr "在背景繼續執行"
+
+msgid "Closing then only hides the window, and DriveDeck opens again at once. This keeps about 100 MB of memory in use. Ctrl+Q quits completely."
+msgstr "關閉時只會隱藏視窗，DriveDeck 可立即重新開啟。這會持續佔用約 100 MB 記憶體。按 Ctrl+Q 可完全結束。"
