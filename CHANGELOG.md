@@ -10,6 +10,14 @@ hidden and everything else works).
 
 ---
 
+## Unreleased
+
+### Changed
+- **Faster first start after an update:** `install.sh` now translates the interface during the installation (about one second,
+  without a window). Before, the first start did this and took about 1.35 instead of 0.3 seconds.
+
+---
+
 ## 3.2.0 – 2027-01-02
 
 Pick your colors: themes as in the sister apps, and a new "About" dialog.

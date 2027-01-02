@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Icons, shell scripts and the installer."""
 import glob
+import hashlib
 import os
 import re
 import shutil
@@ -78,6 +79,13 @@ class Installer(unittest.TestCase):
                          ".local/share/icons/hicolor/scalable/apps/drivedeck.svg",
                          ".local/share/icons/hicolor/16x16/apps/drivedeck.png"):
             self.assertIn(expected, files)
+        # the interface is translated already, where the program looks for it, and nothing else has been touched
+        cache = os.path.join(home, ".cache", "drivedeck")
+        interface = glob.glob(os.path.join(cache, "ui_*.qml"))
+        self.assertEqual(len(interface), 1)
+        code = hashlib.sha1(interface[0].encode("utf-8")).hexdigest() + ".qmlc"
+        self.assertTrue(os.path.exists(os.path.join(cache, "qmlcache", code)), "the first start would be slow")
+        self.assertFalse(os.path.exists(os.path.join(home, ".config", "drivedeck")))
         self.assertEqual(run("uninstall.sh").returncode, 0)
         self.assertEqual({f for f in installed() if not f.endswith(".mo") and not f.endswith(".po")}, set())
 

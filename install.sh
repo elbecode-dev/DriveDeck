@@ -270,6 +270,9 @@ if [ "$DESKTOP_ICON" = 1 ]; then
     echo "  desktop shortcut: $DESK/drivedeck.desktop"
 fi
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
+# Translate the interface now, without a window : otherwise the first start after every update takes a second longer.
+# Only a head start : if it fails, the first start does it as before.
+timeout 60 python3 "$DATA/start.py" "$BIN/drivedeck.py" --warm-cache >/dev/null 2>&1 || true
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true   # let Plasma see the new menu entry and icon
 
 echo "Done. Open \"DriveDeck\" from the application menu or the desktop shortcut."

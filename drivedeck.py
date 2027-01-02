@@ -16333,7 +16333,28 @@ def qml_netz_sperren(engine):
     return fabrik
 
 
+def cache_vorbereiten():
+    """--warm-cache (install.sh) : die Oberfläche nur übersetzen und den Bytecode ablegen, ohne Fenster, Backend oder Einstellungen.
+    Sonst übersetzt sie der erste Start nach der Installation (rund eine Sekunde). Liefert 0, wenn der Cache steht."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName(APP_ID)   # bestimmt den Ordner des Bytecodes
+    datei = qml_datei(QML)
+    if datei is None:
+        return 1
+    engine = QQmlApplicationEngine()
+    qml_netz_sperren(engine)
+    teil = QQmlComponent(engine, QUrl.fromLocalFile(datei), QQmlComponent.CompilationMode.PreferSynchronous)
+    fertig = teil.isReady()
+    if not fertig:
+        print("[drivedeck] preparing the QML cache failed:", teil.errorString().strip())
+    del teil, engine, app   # in dieser Reihenfolge : die Komponente gehört zur Engine
+    return 0 if fertig else 1
+
+
 def main():
+    if "--warm-cache" in sys.argv:
+        return cache_vorbereiten()
     if "--dump-qml" in sys.argv:   # Oberfläche als .qml-Datei ausgeben (Bearbeitung mit Syntaxfarben)
         sys.stdout.write(QML)
         return 0
