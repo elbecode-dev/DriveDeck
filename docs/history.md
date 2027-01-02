@@ -7,6 +7,12 @@ Newest first. Every change in detail is in the [CHANGELOG](../CHANGELOG.md), the
 
 ## Highlights since 2.6
 
+**3.3.0**
+
+- ⚡ **Quick start (optional):** with *Keep running in the background* in the settings, closing only hides the window, and it is back
+  at once. It is off by default and keeps about 100 MB of memory in use.
+- 🚀 **Faster first start after an update:** the installation already prepares the interface.
+
 **3.2.0**
 
 - 🎨 **Color themes:** light, dark or like the system, with Aurora, Ocean, Forest, Amber, Rose or the accent color of Plasma.
@@ -113,6 +119,11 @@ Newest first. Every change in detail is in the [CHANGELOG](../CHANGELOG.md), the
 - 🚀 **About twice as fast to start:** cached interface, scans after the first frame, dialogs created on demand.
 
 ## Release history
+
+### 3.3.0 – 2027-01-02
+
+Optional quick start from the background (off by default), a faster first start after an update, and the searches for package updates
+and scanners pause while the window is minimized or hidden.
 
 ### 3.2.0 – 2027-01-02
 

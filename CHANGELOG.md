@@ -10,7 +10,9 @@ hidden and everything else works).
 
 ---
 
-## Unreleased
+## 3.3.0 – 2027-01-02
+
+Opens at once, if you like: an optional quick start, and a faster first start after an update.
 
 ### Added
 - **Quick start (optional, off by default):** with "Keep running in the background" in the settings, closing only hides the
@@ -21,6 +23,8 @@ hidden and everything else works).
 ### Changed
 - **Faster first start after an update:** `install.sh` now translates the interface during the installation (about one second,
   without a window). Before, the first start did this and took about 1.35 instead of 0.3 seconds.
+- **Searches pause with the window:** the checks for package updates (`checkupdates`) and for scanners went on while the window
+  was minimized. Now they wait until it is visible again, like all other queries.
 
 ---
 

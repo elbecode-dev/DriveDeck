@@ -58,6 +58,9 @@ Everything DriveDeck can do, plainly and completely. For the short and cheerful 
   (CPU, RAM and network in the title bar or, with the system window frame, below the toolbar; drive temperature and drive activity on the cards – each can be switched off),
   the warning threshold and desktop notifications. `Esc` closes it; every control is reachable with Tab and has a
   screen-reader name.
+- **Quick start (optional).** With *Keep running in the background* in the settings, closing only hides the window and the next start
+  shows it again at once. It is off by default and keeps about 100 MB of memory in use; regular queries and notifications pause
+  while the window is hidden. `Ctrl+Q` quits completely.
 - **Desktop notifications (optional).** When switched on in the settings, DriveDeck notifies you once per drive and
   session when a drive or mounted share falls below the warning threshold, or when a drive reports a SMART warning or
   failure (`notify-send`, or the desktop notification service over D-Bus). *Send test notification* checks that they
@@ -130,7 +133,7 @@ Everything DriveDeck can do, plainly and completely. For the short and cheerful 
   [releases page](https://github.com/elbecode-dev/DriveDeck/releases). Network traffic only happens for things you
   set up or use: the network shares and printers you added (reachability checks in your local network) and printer
   discovery (Avahi). One exception: on Arch-based systems with `pacman-contrib` installed, DriveDeck runs
-  `checkupdates` at start and every two hours for the package update count in the toolbar, and `checkupdates`
+  `checkupdates` at start and, while its window is visible, every two hours for the package update count in the toolbar, and `checkupdates`
   downloads the package databases from your configured mirrors. The interface itself refuses to load
   anything from the network, so a drive, share or printer name containing web links cannot make it connect anywhere.
 - **All 13 languages are complete again:** the texts added by this fork are translated into German, Spanish, French,

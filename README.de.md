@@ -110,16 +110,17 @@ Manche werden bei 50 % nervös. Andere nennen 3 GB frei „reichlich“. Stell d
 
 ## 🆕 Frisch gestrichen
 
-**3.2.0** ist die aktuelle Version:
+**3.3.0** ist die aktuelle Version:
 
-- 🎨 **Ein Farbkasten ist eingezogen:** hell oder dunkel, in Aurora, Ozean, Wald, Bernstein oder Rose. Oder einfach wie bisher in den Farben deines Plasma-Desktops.
-- 💌 **Eine neue Visitenkarte:** Im Über-Dialog stehen jetzt Website, E-Mail, GitHub, Kaffee und alle Lizenzen, und zwar im Sonntagsanzug.
+- ⚡ **DriveDeck kann jetzt dösen:** Schalte in den Einstellungen „Im Hintergrund weiterlaufen“ ein, und das Fenster ist wieder da, bevor dein Finger die Maustaste loslässt. Ab Werk aus, denn 100 MB Arbeitsspeicher sind ein großes Kopfkissen.
+- 🚀 **Kein Morgenmuffel mehr:** Der erste Start nach einem Update ist so schnell wie jeder andere.
 
 <details>
 <summary><b>Was davor geschah</b></summary>
 
 <br>
 
+- **3.2.0** brachte den Farbkasten mit den Farbthemen und einen neuen Über-Dialog.
 - **3.1.4** hat der Seitenleiste das Zuhören beigebracht: Laufwerke lassen sich auch dort ein- und aushängen.
 - **3.1.3** startete schneller, brauchte rund ein Drittel weniger Prozessorzeit und kurierte den Schluckauf der Live-Diagramme.
 - **3.1.2** hat der Warnschwelle ein eigenes kleines Fenster spendiert.
@@ -194,7 +195,7 @@ Auf deinen Laufwerken liegt dein halbes Leben, von der Steuererklärung bis zum 
 <br>
 
 - Für die Freigaben und Drucker, die du eingerichtet hast, und um Drucker im lokalen Netz zu finden (Avahi).
-- Auf Arch-Systemen mit `pacman-contrib` ruft es beim Start und alle zwei Stunden `checkupdates` auf, um Paket-Updates zu zählen. Dabei werden die Paketdatenbanken von deinen eingestellten Spiegelservern geladen.
+- Auf Arch-Systemen mit `pacman-contrib` ruft es beim Start und, solange das Fenster sichtbar ist, alle zwei Stunden `checkupdates` auf, um Paket-Updates zu zählen. Dabei werden die Paketdatenbanken von deinen eingestellten Spiegelservern geladen.
 - Das war's. DriveDeck sucht nicht einmal nach eigenen Updates, und die Oberfläche weigert sich, irgendetwas aus dem Netz zu laden.
 
 </details>

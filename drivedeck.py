@@ -16062,7 +16062,7 @@ QQC2.ApplicationWindow {
 """
 
 
-APP_VERSION = '3.2.0'
+APP_VERSION = '3.3.0'
 APP_WEBSITE = "https://www.elbecode.dev"
 APP_MAIL = "hallo@elbecode.dev"
 APP_REPOSITORY = "https://github.com/elbecode-dev/DriveDeck"

@@ -110,16 +110,17 @@ Some people get nervous at 50 %. Others call 3 GB free "plenty". Set the slider 
 
 ## 🆕 Freshly painted
 
-**3.2.0** is the current version:
+**3.3.0** is the current version:
 
-- 🎨 **A paint box moved in:** light or dark, in Aurora, Ocean, Forest, Amber or Rose. Or simply the colors of your Plasma desktop, as before.
-- 💌 **A new business card:** the "About" dialog now has website, e-mail, GitHub, coffee and every license, all in its Sunday best.
+- ⚡ **DriveDeck can nap now:** switch on "Keep running in the background" in the settings, and the window is back before your finger leaves the mouse button. Off by default, because 100 MB of memory is a big pillow.
+- 🚀 **No more morning grogginess:** the first start after an update is as fast as any other.
 
 <details>
 <summary><b>What happened before that</b></summary>
 
 <br>
 
+- **3.2.0** brought the paint box with its color themes and a new "About" dialog.
 - **3.1.4** taught the sidebar to listen: drives can be mounted and unmounted there too.
 - **3.1.3** started faster, needed about a third less processor time and cured the live graphs of their hiccups.
 - **3.1.2** gave the warning threshold its own small window.
@@ -194,7 +195,7 @@ Your drives hold your whole life, from tax returns to cat pictures. So these are
 <br>
 
 - For the network shares and printers you added, and to look for printers in your local network (Avahi).
-- On Arch-based systems with `pacman-contrib`, it runs `checkupdates` at start and every two hours to count package updates. That downloads the package databases from the mirrors you configured.
+- On Arch-based systems with `pacman-contrib`, it runs `checkupdates` at start and, while its window is visible, every two hours to count package updates. That downloads the package databases from the mirrors you configured.
 - That's it. DriveDeck does not even look for its own updates, and the interface refuses to load anything from the network.
 
 </details>
